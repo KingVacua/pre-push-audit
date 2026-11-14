@@ -116,6 +116,12 @@ to_commit() {  # resolve any sha-ish to a commit sha, or empty
   git rev-parse --verify --quiet "$1^{commit}" 2>/dev/null || true
 }
 
+npm_ready() {  # true when npm scripts can run without spurious failure
+  # (fresh clones without node_modules fail lint/test scripts that need deps)
+  [ -d node_modules ] && return 0
+  ! grep -qE '"(dev)?[Dd]ependencies"' package.json 2>/dev/null
+}
+
 # ── Gate 1: pending merge conflicts ───────────────────────────────────────────
 check_conflicts() {
   local gitdir in_progress="" unmerged markers
@@ -233,7 +239,7 @@ check_lint() {
 
   # JavaScript / TypeScript
   if [ -f package.json ]; then
-    if grep -q '"lint"' package.json 2>/dev/null && command -v npm >/dev/null 2>&1; then
+    if npm_ready && grep -q '"lint"' package.json 2>/dev/null && command -v npm >/dev/null 2>&1; then
       ran=$((ran+1))
       run_step "$LINT_TIMEOUT" npm run lint --silent
       if [ "$STEP_STATUS" -eq 0 ]; then sum+="npm lint ok; "
@@ -324,7 +330,7 @@ check_lint() {
 check_tests() {
   local label=""
 
-  if   [ -f package.json ] && grep -q '"test"' package.json 2>/dev/null && command -v npm >/dev/null 2>&1; then
+  if   [ -f package.json ] && npm_ready && grep -q '"test"' package.json 2>/dev/null && command -v npm >/dev/null 2>&1; then
     label="npm test";  run_step "$TEST_TIMEOUT" env CI=true npm test --silent
   elif [ -f Makefile ] && grep -qE '^test:' Makefile 2>/dev/null; then
     label="make test"; run_step "$TEST_TIMEOUT" make test
