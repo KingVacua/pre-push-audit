@@ -1,6 +1,8 @@
-# Runs the workflow checker on every KingVacua repo once a week, writes
+# Runs the workflow checker on every KingVacua repo once a week, reads the repo
+# contract to see what each repo still needs written, writes
 # `reports/weekly-audit.md`, and keeps one issue named "Weekly workflow audit"
-# as the place to read the findings. With no finding it closes that issue.
+# as the place to read both. With no finding and no open need it closes that
+# issue.
 #
 # The run needs no secret. The repos are public, so the clone works without a
 # token; when `UPTIME_TOKEN` exists the clone uses it and also reads private
@@ -46,7 +48,8 @@ jobs:
           else
             echo "No UPTIME_TOKEN: reading the public repos without a token."
           fi
-          work="$(mktemp -d)"
+          work="$PWD/clones"
+          mkdir -p "$work"
           : > "$work/findings.txt"
           : > "$work/skipped.txt"
           checked=0
@@ -86,35 +89,76 @@ jobs:
               echo "No finding. Every workflow file passes rules P1 to P19."
             fi
           } > reports/weekly-audit.md
-          cat reports/weekly-audit.md >> "$GITHUB_STEP_SUMMARY"
+          cp "$work/findings-only.txt" reports/weekly-audit-findings.txt
           echo "findings=${findings}" >> "$GITHUB_OUTPUT"
+
+      - name: Read the contract and write the needs list
+        id: contract
+        run: |
+          set -Eeuo pipefail
+          # Exit 1 only means "something is still open"; that is a report, not a
+          # failed run, so the code is kept for the summary and not raised.
+          code=0
+          python3 scripts/contract.py state clones --out status/contract-state.json || code=$?
+          needs=$(python3 -c "import json;print(json.load(open('status/contract-state.json'))['open'])")
+          python3 - <<'PY' > reports/contract-needs.md
+          import json
+          import pathlib
+
+          data = json.loads(pathlib.Path("status/contract-state.json").read_text())
+          lines = ["", "## Needs writing", ""]
+          if not data["needs"]:
+              lines.append("Nothing to write. Every repo has what the contract asks for.")
+          else:
+              lines += ["| Repo | What | Rule | When | Who |", "| --- | --- | --- | --- | --- |"]
+              for need in data["needs"]:
+                  what = need["path"] or need["need"]
+                  lines.append(
+                      "| %s | `%s` | %s | %s | %s |"
+                      % (need["repo"], what, need["rule"] or "-", need["when"], need["who"])
+                  )
+              lines.append("")
+              for note in data["messages"]:
+                  lines.append("- **%s** %s" % (note["to"], note["text"]))
+          lines.append("")
+          print("\n".join(lines))
+          PY
+          cat reports/contract-needs.md >> reports/weekly-audit.md
+          cat reports/contract-needs.md >> "$GITHUB_STEP_SUMMARY"
+          echo "needs=${needs}" >> "$GITHUB_OUTPUT"
+          echo "Contract run exit code: ${code} (1 means a need is still open)."
 
       - name: Open, update or close the issue
         env:
           GH_TOKEN: ${{ github.token }}
           FINDINGS: ${{ steps.check.outputs.findings }}
+          NEEDS: ${{ steps.contract.outputs.needs }}
         run: |
           set -Eeuo pipefail
+          title='Weekly workflow audit'
           number=$(gh issue list --state open --limit 50 --json number,title \
             --jq '.[] | select(.title == "Weekly workflow audit") | .number' | head -1 || true)
-          if [ "$FINDINGS" -eq 0 ]; then
-            echo "No finding this week."
+          if [ "$FINDINGS" -eq 0 ] && [ "$NEEDS" -eq 0 ]; then
+            echo "No finding and no open need this week."
             if [ -n "$number" ]; then
-              gh issue close "$number" --comment "No finding on this run. Every workflow file passes rules P1 to P19."
+              gh issue close "$number" --comment "No finding and no open need on this run. Every workflow file passes rules P1 to P19, and every repo has what the contract asks for."
             fi
             exit 0
           fi
           if [ -n "$number" ]; then
             gh issue edit "$number" --body-file reports/weekly-audit.md
-            gh issue comment "$number" --body "Findings refreshed by run ${GITHUB_RUN_ID}."
+            gh issue comment "$number" --body "Refreshed by run ${GITHUB_RUN_ID}: ${FINDINGS} finding(s), ${NEEDS} open need(s)."
           else
-            gh issue create --title "Weekly workflow audit" --body-file reports/weekly-audit.md
+            gh issue create --title "$title" --body-file reports/weekly-audit.md
           fi
 
       - name: Keep the report in the run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: weekly-audit
-          path: reports/weekly-audit.md
+          path: |
+            reports/weekly-audit*.md
+            reports/contract-needs.md
+            status/contract-state.json
           retention-days: 90
           if-no-files-found: error
