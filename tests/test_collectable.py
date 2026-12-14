@@ -14,15 +14,26 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def hidden_tests(folder=HERE):
     """Classes in the folder that hold tests and would not be collected."""
-    hidden = []
+    trees = {}
     for name in sorted(os.listdir(folder)):
-        if not (name.startswith("test_") and name.endswith(".py")):
+        if not name.endswith(".py"):
             continue
         with open(os.path.join(folder, name), encoding="utf-8") as handle:
-            tree = ast.parse(handle.read())
-        classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
-        for node in classes.values():
-            if _holds_tests(node) and not _is_case(node, classes):
+            trees[name] = ast.parse(handle.read())
+    # A base class can sit in a helper module such as contract_fixture.py, so
+    # collect every class in the folder before resolving the bases.
+    classes = {
+        node.name: node
+        for tree in trees.values()
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+    }
+    hidden = []
+    for name, tree in trees.items():
+        if not name.startswith("test_"):
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef) and _holds_tests(node) and not _is_case(node, classes):
                 hidden.append(f"{name}: class {node.name} is not a unittest.TestCase")
     return hidden
 
@@ -32,7 +43,7 @@ def _holds_tests(node):
 
 
 def _is_case(node, classes, seen=()):
-    """True when the class, or a base class in the same file, is a TestCase."""
+    """True when the class, or one of its bases in the folder, is a TestCase."""
     for base in node.bases:
         name = base.attr if isinstance(base, ast.Attribute) else getattr(base, "id", "")
         if name.endswith("TestCase"):
