@@ -31,9 +31,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # One value to change. 08:00-09:00 UTC is 02:00-03:00 America/Chicago in
-  # winter. In summer the same clock hour is 07:00-08:00 UTC.
-  MAINTENANCE_WINDOW_UTC: '08:00-09:00'
+  # The maintenance window, as a local clock time in one time zone. The script
+  # works out the UTC range for the day it runs, so this stays 02:00-03:00 in
+  # winter and in summer: 08:00-09:00 UTC in CST, 07:00-08:00 UTC in CDT.
+  MAINTENANCE_WINDOW: '02:00-03:00'
+  MAINTENANCE_TZ: 'America/Chicago'
   UPTIME_TABLE: uptime/health-table.json
   UPTIME_STATUS: status/health.json
   UPTIME_STATE: status/heal.json
@@ -63,7 +65,8 @@ jobs:
             --table "$UPTIME_TABLE" \
             --out "$UPTIME_STATUS" \
             --state "$UPTIME_STATE" \
-            --window "$MAINTENANCE_WINDOW_UTC" || status=$?
+            --window "$MAINTENANCE_WINDOW" \
+            --tz "$MAINTENANCE_TZ" || status=$?
           if [ "$status" -eq 2 ]; then
             echo "::warning title=API limit::The token reached its API limit. The run stopped cleanly after writing the status file."
             exit 0
@@ -85,7 +88,7 @@ jobs:
           # The token reaches git through the environment, never argv.
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$UPTIME_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${UPTIME_TOKEN}")"
           git push --quiet origin HEAD:main
 
   maintain:
@@ -109,7 +112,8 @@ jobs:
           fi
           python3 scripts/uptime.py maintain \
             --table "$UPTIME_TABLE" \
-            --window "$MAINTENANCE_WINDOW_UTC"
+            --window "$MAINTENANCE_WINDOW" \
+            --tz "$MAINTENANCE_TZ"
 
       - name: Commit the schedule table when it changed
         env:
@@ -125,5 +129,5 @@ jobs:
             commit -q -m "uptime: refresh the schedule table"
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$UPTIME_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${UPTIME_TOKEN}")"
           git push --quiet origin HEAD:main
