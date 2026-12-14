@@ -101,7 +101,18 @@ class HealTest(unittest.TestCase):
         state = {"reruns": {}, "dispatches": {}}
         report = self_check.assess(REPO, WORKFLOWS, [run(minutes_ago=1000)], NOW)
         self.assertEqual(self_check.heal(client, report, state, NOW), 1)
-        self.assertEqual(client.calls[0][1], "/repos/%s/actions/workflows/Apollyon heartbeat/dispatches" % REPO)
+        self.assertEqual(client.calls[0][1], "/repos/%s/actions/workflows/heartbeat.yml/dispatches" % REPO)
+
+    def test_a_display_name_with_a_space_never_reaches_the_url(self):
+        # The dispatch endpoint takes the file name. A display name with a space
+        # in it is not a valid URL path, and the run failed on exactly that.
+        client = FakeClient()
+        state = {"reruns": {}, "dispatches": {}}
+        report = self_check.assess(REPO, WORKFLOWS, [], NOW)
+        self_check.heal(client, report, state, NOW)
+        path = client.calls[0][1]
+        self.assertNotIn(" ", path)
+        self.assertTrue(path.endswith("/heartbeat.yml/dispatches"))
 
     def test_a_workflow_that_cannot_be_dispatched_is_skipped(self):
         client = FakeClient(fail_dispatch=True)
@@ -232,6 +243,14 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("secrets.", text)
         self.assertIn("actions: write", text)
         self.assertIn("contents: write", text)
+
+    def test_the_rendered_keepalive_step_stages_the_file_before_committing(self):
+        # A commit with nothing staged exits 1, and the keepalive run failed on
+        # exactly that.
+        target = self.render()
+        with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("git add -- .github/keepalive.md", text)
 
     def test_the_rendered_workflow_passes_every_rule(self):
         target = self.render()

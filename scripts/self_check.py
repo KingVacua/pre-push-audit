@@ -256,7 +256,7 @@ def assess(repo, workflows, runs, now):
     for workflow in workflows:
         run = by_file.get(workflow["path"])
         if run is None:
-            late.append({"workflow": workflow["name"], "last": None, "reason": "no run on main"})
+            late.append({"workflow": workflow["name"], "file": workflow["file"], "last": None, "reason": "no run on main"})
             continue
         started = run.get("created_at") or run.get("run_started_at") or ""
         age = None
@@ -268,7 +268,7 @@ def assess(repo, workflows, runs, now):
         if run.get("conclusion") in FAILED:
             failed.append({"workflow": workflow["name"], "run_id": run["id"], "conclusion": run["conclusion"]})
         elif age is not None and workflow["period_minutes"] and age > 2 * workflow["period_minutes"]:
-            late.append({"workflow": workflow["name"], "last": started, "reason": "quiet for %d minutes" % age})
+            late.append({"workflow": workflow["name"], "file": workflow["file"], "last": started, "reason": "quiet for %d minutes" % age})
     return {
         "repo": repo,
         "newest": None if newest is None else {
@@ -317,9 +317,12 @@ def heal(client, report, state, now):
         key = "%s|%s|%s" % (report["repo"], item["workflow"], now.strftime("%Y-%m-%d"))
         if used >= MAX_HEALS_PER_RUN or key in state["dispatches"]:
             continue
+        # The dispatch endpoint takes the workflow file name, not its display
+        # name: a name with a space in it is not a valid URL path.
+        target = item.get("file") or item["workflow"]
         try:
             client.post(
-                "/repos/%s/actions/workflows/%s/dispatches" % (report["repo"], item["workflow"]),
+                "/repos/%s/actions/workflows/%s/dispatches" % (report["repo"], target),
                 {"ref": "main"},
             )
         except RuntimeError as error:
@@ -522,6 +525,11 @@ jobs:
     if: github.event.schedule == '{cron}' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Both jobs push to main. This group makes them take turns, so one push
+    # never races the other.
+    concurrency:
+      group: self-check-push
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
@@ -567,6 +575,9 @@ jobs:
     if: github.event.schedule == '{keepalive_cron}' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: self-check-push
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
@@ -580,6 +591,7 @@ jobs:
             echo "The keepalive file already has this month's line."
             exit 0
           fi
+          git add -- .github/keepalive.md
           git -c user.name=self-check -c user.email=self-check@invalid \\
             commit -q -m "keepalive: monthly touch"
           export GIT_CONFIG_COUNT=1
