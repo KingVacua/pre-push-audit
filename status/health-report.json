@@ -1,0 +1,247 @@
+{
+  "schema_version": 1,
+  "changed_at": "2026-12-14T22:11:45Z",
+  "window_local": "02:00-03:00",
+  "window_tz": "America/Chicago",
+  "window_utc": "08:00-09:00 UTC",
+  "maintenance": false,
+  "repos": [
+    {
+      "repo": "KingVacua/ApollyonCore",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/Helios",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/Orca",
+      "state": "ok",
+      "checked_at": "2026-12-14T21:54:10Z",
+      "maintenance": false,
+      "newest": {
+        "workflow": "CI",
+        "sha": "056e2d8",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-14T21:54:00Z"
+      },
+      "failed": [
+        {
+          "workflow": "proof-fail",
+          "run_id": 49399424559,
+          "conclusion": "failure"
+        }
+      ],
+      "late": [],
+      "healed": [],
+      "skipped": []
+    },
+    {
+      "repo": "KingVacua/StepOne",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/Stocks-Financial",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/VacuaInterval",
+      "state": "ok",
+      "checked_at": "2026-12-14T22:09:04Z",
+      "maintenance": false,
+      "newest": {
+        "workflow": "self-check",
+        "sha": "3392819",
+        "conclusion": "pending",
+        "started_at": "2026-12-14T22:08:58Z"
+      },
+      "failed": [],
+      "late": [
+        {
+          "workflow": "Apollyon read-only observer",
+          "file": "apollyon-observer.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "Apollyon OPEN world writing batch",
+          "file": "apollyon-world-work.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "BOOK-VACUA acceptance evidence",
+          "file": "book-vacua-acceptance-evidence.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "BOOK-VACUA adaptive operations",
+          "file": "book-vacua-adaptive.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "BOOK-VACUA visual asset audit",
+          "file": "book-vacua-visual-assets.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "CI incident reporting",
+          "file": "ci-response-events.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "Database hygiene audit",
+          "file": "database-hygiene-audit.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "Read-Write Governance Observer",
+          "file": "read-write-governance-observer.yml",
+          "last": null,
+          "reason": "no run on main"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "Apollyon read-only observer",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "Apollyon OPEN world writing batch",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "BOOK-VACUA acceptance evidence",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "BOOK-VACUA adaptive operations",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "BOOK-VACUA visual asset audit",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "CI incident reporting",
+          "action": "dispatch"
+        }
+      ],
+      "skipped": []
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-Canon",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-GraphicNovel",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-RiftWardens",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/apollyon-core",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/automations",
+      "state": "ok",
+      "checked_at": "2026-12-14T21:56:04Z",
+      "maintenance": false,
+      "newest": {
+        "workflow": "self-check",
+        "sha": "e8d1672",
+        "conclusion": "pending",
+        "started_at": "2026-12-14T21:55:55Z"
+      },
+      "failed": [],
+      "late": [
+        {
+          "workflow": "schedule",
+          "last": "2026-12-14T09:59:43Z",
+          "reason": "quiet for 716 minutes"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "schedule",
+          "action": "dispatch"
+        }
+      ],
+      "skipped": []
+    },
+    {
+      "repo": "KingVacua/db-hygiene-audit",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/my-device",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/pre-push-audit",
+      "state": "ok",
+      "checked_at": "2026-12-14T21:56:00Z",
+      "maintenance": false,
+      "newest": {
+        "workflow": "self-check",
+        "sha": "1979f44",
+        "conclusion": "pending",
+        "started_at": "2026-12-14T21:55:55Z"
+      },
+      "failed": [],
+      "late": [
+        {
+          "workflow": "uptime",
+          "file": "heartbeat.yml",
+          "last": null,
+          "reason": "no run on main"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "uptime",
+          "action": "dispatch"
+        }
+      ],
+      "skipped": []
+    },
+    {
+      "repo": "KingVacua/vacua-bridge",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/vacua-inbox",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/vacua-prompt-library",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    },
+    {
+      "repo": "KingVacua/vacua-site",
+      "state": "missing",
+      "reason": "no status/health.json on main"
+    }
+  ]
+}
