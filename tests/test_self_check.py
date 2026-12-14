@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/self_check.py: one repo heals itself with its own token."""
+
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+
+import check_all  # noqa: E402
+import self_check  # noqa: E402
+
+NOW = dt.datetime(2026, 12, 14, 12, 0, tzinfo=dt.timezone.utc)
+REPO = "KingVacua/Orca"
+WORKFLOWS = [{"name": "Apollyon heartbeat", "file": "heartbeat.yml",
+              "path": ".github/workflows/heartbeat.yml", "cron": "13 */6 * * *",
+              "period_minutes": 360}]
+
+
+class FakeClient:
+    """Records every call, and answers like the API would."""
+
+    def __init__(self, runs=None, workflows=None, fail_dispatch=False):
+        self.calls = []
+        self.runs = runs or []
+        self.workflows = workflows or []
+        self.fail_dispatch = fail_dispatch
+
+    def get(self, path):
+        self.calls.append(("GET", path))
+        if path.startswith("/repos/%s/actions/runs" % REPO):
+            return {"workflow_runs": self.runs}
+        if path.startswith("/repos/%s/actions/workflows" % REPO):
+            return {"workflows": self.workflows}
+        return None
+
+    def post(self, path, data=None):
+        self.calls.append(("POST", path))
+        if self.fail_dispatch and path.endswith("/dispatches"):
+            raise RuntimeError("HTTP 404 on POST " + path)
+        return {}
+
+    def put(self, path, data=None):
+        self.calls.append(("PUT", path))
+        return {}
+
+
+def run(conclusion="success", minutes_ago=10, run_id=7):
+    started = (NOW - dt.timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"id": run_id, "name": "Apollyon heartbeat", "path": ".github/workflows/heartbeat.yml",
+            "conclusion": conclusion, "created_at": started, "head_sha": "abcdef1234567"}
+
+
+class AssessTest(unittest.TestCase):
+    def test_a_failed_run_is_reported(self):
+        report = self_check.assess(REPO, WORKFLOWS, [run("failure")], NOW)
+        self.assertEqual(len(report["failed"]), 1)
+        self.assertEqual(report["failed"][0]["run_id"], 7)
+
+    def test_a_quiet_workflow_is_late(self):
+        report = self_check.assess(REPO, WORKFLOWS, [run(minutes_ago=1000)], NOW)
+        self.assertEqual(len(report["late"]), 1)
+        self.assertIn("quiet for", report["late"][0]["reason"])
+
+    def test_a_workflow_with_no_run_is_late(self):
+        report = self_check.assess(REPO, WORKFLOWS, [], NOW)
+        self.assertEqual(report["late"][0]["reason"], "no run on main")
+
+    def test_a_healthy_run_is_quiet(self):
+        report = self_check.assess(REPO, WORKFLOWS, [run()], NOW)
+        self.assertEqual(report["failed"], [])
+        self.assertEqual(report["late"], [])
+
+
+class HealTest(unittest.TestCase):
+    def test_a_failed_run_is_re_run_once(self):
+        client = FakeClient()
+        state = {"reruns": {}, "dispatches": {}}
+        report = self_check.assess(REPO, WORKFLOWS, [run("failure")], NOW)
+        self.assertEqual(self_check.heal(client, report, state, NOW), 1)
+        self.assertEqual(client.calls, [("POST", "/repos/%s/actions/runs/7/rerun" % REPO)])
+        self.assertEqual(report["healed"][0]["action"], "rerun")
+
+    def test_the_same_run_is_not_re_run_twice(self):
+        client = FakeClient()
+        state = {"reruns": {}, "dispatches": {}}
+        report = self_check.assess(REPO, WORKFLOWS, [run("failure")], NOW)
+        self_check.heal(client, report, state, NOW)
+        again = self_check.assess(REPO, WORKFLOWS, [run("failure")], NOW)
+        self.assertEqual(self_check.heal(client, again, state, NOW), 0)
+        self.assertEqual(len(client.calls), 1)
+
+    def test_a_quiet_workflow_is_dispatched(self):
+        client = FakeClient()
+        state = {"reruns": {}, "dispatches": {}}
+        report = self_check.assess(REPO, WORKFLOWS, [run(minutes_ago=1000)], NOW)
+        self.assertEqual(self_check.heal(client, report, state, NOW), 1)
+        self.assertEqual(client.calls[0][1], "/repos/%s/actions/workflows/Apollyon heartbeat/dispatches" % REPO)
+
+    def test_a_workflow_that_cannot_be_dispatched_is_skipped(self):
+        client = FakeClient(fail_dispatch=True)
+        state = {"reruns": {}, "dispatches": {}}
+        report = self_check.assess(REPO, WORKFLOWS, [run(minutes_ago=1000)], NOW)
+        self.assertEqual(self_check.heal(client, report, state, NOW), 0)
+        self.assertEqual(len(report["skipped"]), 1)
+        self.assertIn("404", report["skipped"][0]["reason"])
+
+    def test_a_workflow_github_switched_off_is_switched_on(self):
+        client = FakeClient(workflows=[{
+            "id": 42, "path": ".github/workflows/heartbeat.yml", "state": "disabled_inactivity",
+        }])
+        state = {"reruns": {}, "dispatches": {}}
+        healed = self_check.enable_disabled(client, REPO, WORKFLOWS, state, NOW)
+        self.assertEqual(healed[0]["action"], "enable")
+        self.assertEqual(client.calls, [("GET", "/repos/%s/actions/workflows?per_page=100" % REPO),
+                                        ("PUT", "/repos/%s/actions/workflows/42/enable" % REPO)])
+
+    def test_an_active_workflow_is_left_alone(self):
+        client = FakeClient(workflows=[{
+            "id": 42, "path": ".github/workflows/heartbeat.yml", "state": "active",
+        }])
+        state = {"reruns": {}, "dispatches": {}}
+        self.assertEqual(self_check.enable_disabled(client, REPO, WORKFLOWS, state, NOW), [])
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+        folder = os.path.join(self.root, ".github", "workflows")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "heartbeat.yml"), "w", encoding="utf-8") as handle:
+            handle.write(textwrap.dedent("""
+                name: Apollyon heartbeat
+                on:
+                  schedule:
+                    - cron: '13 */6 * * *'
+                jobs:
+                  a:
+                    runs-on: ubuntu-latest
+                    steps:
+                      - run: echo ok
+                """))
+        self.status = os.path.join(self.root, "status", "health.json")
+        self.state = os.path.join(self.root, "status", "heal.json")
+
+    def args(self, window="02:00-03:00"):
+        return self_check.argparse.Namespace(
+            repo=REPO, root=self.root, status=self.status, state=self.state,
+            window=window, tz="America/Chicago", summary="",
+        )
+
+    def test_a_run_writes_the_status_file_for_this_repo_only(self):
+        client = FakeClient(runs=[run("failure")])
+        self.assertEqual(self_check.run(self.args(), now=NOW, client=client), 0)
+        with open(self.status, encoding="utf-8") as handle:
+            payload = json.load(handle)
+        self.assertEqual(payload["repo"], REPO)
+        self.assertEqual(len(payload["repos"]), 1)
+        self.assertEqual(payload["repos"][0]["healed"][0]["action"], "rerun")
+
+    def test_inside_the_window_it_writes_status_and_heals_nothing(self):
+        inside = dt.datetime(2026, 12, 14, 8, 30, tzinfo=dt.timezone.utc)
+        client = FakeClient(runs=[run("failure")])
+        self.assertEqual(self_check.run(self.args(), now=inside, client=client), 0)
+        self.assertEqual(client.calls, [])
+        with open(self.status, encoding="utf-8") as handle:
+            payload = json.load(handle)
+        self.assertTrue(payload["maintenance"])
+        self.assertEqual(payload["repos"][0]["skipped"][0]["reason"],
+                         "maintenance window: status only")
+
+    def test_the_second_run_does_not_heal_again(self):
+        client = FakeClient(runs=[run("failure")])
+        self_check.run(self.args(), now=NOW, client=client)
+        again = FakeClient(runs=[run("failure")])
+        self_check.run(self.args(), now=NOW, client=again)
+        self.assertEqual([call for call in again.calls if call[0] == "POST"], [])
+
+
+class KeepaliveTest(unittest.TestCase):
+    def test_one_line_is_added_and_only_once(self):
+        text = self_check.keepalive_text("", "2026-12-01")
+        self.assertIn("- 2026-12-01 monthly keepalive", text)
+        self.assertIsNone(self_check.keepalive_text(text, "2026-12-01"))
+
+    def test_a_new_month_adds_a_new_line(self):
+        text = self_check.keepalive_text("", "2026-12-01")
+        later = self_check.keepalive_text(text, "2027-01-01")
+        self.assertIn("2026-12-01", later)
+        self.assertIn("2027-01-01", later)
+
+
+class RenderTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = os.path.join(self.tmp.name, "out")
+        self.contract = os.path.join(self.tmp.name, "contract.json")
+        self.table = os.path.join(self.tmp.name, "table.json")
+        with open(self.contract, "w", encoding="utf-8") as handle:
+            json.dump({"schema_version": 1, "repos": {REPO: {}}}, handle)
+        with open(self.table, "w", encoding="utf-8") as handle:
+            json.dump({"schema_version": 1, "repos": [{
+                "repo": REPO,
+                "workflows": WORKFLOWS,
+                "self_check": {"cron": "9,24,39,54 * * * *", "keepalive_cron": "7 4 1 * *"},
+            }]}, handle)
+
+    def render(self):
+        args = self_check.argparse.Namespace(contract=self.contract, table=self.table, out=self.out)
+        self.assertEqual(self_check.render(args, now=NOW), 0)
+        return os.path.join(self.out, "Orca")
+
+    def test_both_files_are_written(self):
+        target = self.render()
+        self.assertTrue(os.path.isfile(os.path.join(target, ".github", "workflows", "self-check.yml")))
+        self.assertTrue(os.path.isfile(os.path.join(target, ".github", "self-check", "self_check.py")))
+
+    def test_the_rendered_workflow_uses_only_its_own_token(self):
+        target = self.render()
+        with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("${{ github.token }}", text)
+        self.assertNotIn("secrets.", text)
+        self.assertIn("actions: write", text)
+        self.assertIn("contents: write", text)
+
+    def test_the_rendered_workflow_passes_every_rule(self):
+        target = self.render()
+        # The repo also needs a workflow that runs on a workflow-only change (P9).
+        with open(os.path.join(target, ".github", "workflows", "ci.yml"), "w", encoding="utf-8") as handle:
+            handle.write(textwrap.dedent("""
+                name: ci
+                on: [push, pull_request]
+                permissions: {contents: read}
+                concurrency:
+                  group: ci-${{ github.ref }}
+                  cancel-in-progress: true
+                jobs:
+                  a:
+                    runs-on: ubuntu-latest
+                    timeout-minutes: 5
+                    steps:
+                      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+                        with:
+                          persist-credentials: false
+                      - run: echo ok
+                """))
+        subprocess.run(["git", "init", "-q", target], check=False, capture_output=True)
+        findings = [f for f in check_all.check_repo(target, REPO) if "self-check.yml" in f[0]]
+        self.assertEqual(findings, [], "\n".join("%s:%d %s %s" % f for f in findings))
+
+    def test_a_repo_outside_the_contract_is_refused(self):
+        with open(self.table, "w", encoding="utf-8") as handle:
+            json.dump({"schema_version": 1, "repos": [{
+                "repo": "KingVacua/Elsewhere",
+                "self_check": {"cron": "9,24,39,54 * * * *", "keepalive_cron": "7 4 1 * *"},
+            }]}, handle)
+        with self.assertRaises(SystemExit):
+            self.render()
+
+
+if __name__ == "__main__":
+    unittest.main()

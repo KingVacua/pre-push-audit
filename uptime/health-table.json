@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-14T18:10:00Z",
+  "generated_at": "2026-12-14T21:30:16Z",
   "repos": [
     {
       "repo": "KingVacua/Orca",
@@ -11,9 +11,26 @@
           "cron": "13 */6 * * *",
           "period_minutes": 360,
           "requires": []
+        },
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "9,24,39,54 * * * *",
+          "period_minutes": 15,
+          "requires": []
+        },
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "7 4 1 * *",
+          "period_minutes": 44640,
+          "requires": []
         }
       ],
-      "missing_secrets": []
+      "self_check": {
+        "cron": "9,24,39,54 * * * *",
+        "keepalive_cron": "7 4 1 * *"
+      }
     },
     {
       "repo": "KingVacua/VacuaInterval",
@@ -79,11 +96,26 @@
           "cron": "12,42 * * * *",
           "period_minutes": 30,
           "requires": []
+        },
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "9,24,39,54 * * * *",
+          "period_minutes": 15,
+          "requires": []
+        },
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "8 4 1 * *",
+          "period_minutes": 44640,
+          "requires": []
         }
       ],
-      "missing_secrets": [
-        "NOTION_TOKEN"
-      ]
+      "self_check": {
+        "cron": "9,24,39,54 * * * *",
+        "keepalive_cron": "8 4 1 * *"
+      }
     },
     {
       "repo": "KingVacua/automations",
@@ -107,9 +139,26 @@
             "GH_TOKEN",
             "GITHUB_TOKEN"
           ]
+        },
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "9,24,39,54 * * * *",
+          "period_minutes": 15,
+          "requires": []
+        },
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "8 4 1 * *",
+          "period_minutes": 44640,
+          "requires": []
         }
       ],
-      "missing_secrets": []
+      "self_check": {
+        "cron": "9,24,39,54 * * * *",
+        "keepalive_cron": "8 4 1 * *"
+      }
     },
     {
       "repo": "KingVacua/pre-push-audit",
@@ -119,30 +168,43 @@
           "path": ".github/workflows/check-workflows.yml",
           "cron": "23 3 * * *",
           "period_minutes": 1440,
-          "requires": []
+          "requires": [
+            "GH_TOKEN"
+          ]
         },
         {
           "name": "uptime",
           "path": ".github/workflows/heartbeat.yml",
           "cron": "2,17,32,47 * * * *",
           "period_minutes": 15,
-          "requires": [
-            "UPTIME_TOKEN"
-          ]
+          "requires": []
         },
         {
-          "name": "uptime",
-          "path": ".github/workflows/heartbeat.yml",
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "9,24,39,54 * * * *",
+          "period_minutes": 15,
+          "requires": []
+        },
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
           "cron": "7 4 1 * *",
           "period_minutes": 44640,
-          "requires": [
-            "UPTIME_TOKEN"
-          ]
+          "requires": []
+        },
+        {
+          "name": "weekly-audit",
+          "path": ".github/workflows/weekly-audit.yml",
+          "cron": "11 9 * * 1",
+          "period_minutes": 10080,
+          "requires": []
         }
       ],
-      "missing_secrets": [
-        "UPTIME_TOKEN"
-      ]
+      "self_check": {
+        "cron": "9,24,39,54 * * * *",
+        "keepalive_cron": "7 4 1 * *"
+      }
     }
   ]
 }

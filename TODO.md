@@ -1,7 +1,7 @@
 # To-do list
 
 Project: the KingVacua GitHub repositories. 18 repos, branch main, owner KingVacua.
-Kept for Jermont Powell. Last update: 2026-12-14 21:30.
+Kept for Jermont Powell. Last update: 2026-12-14 22:20.
 
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
@@ -10,6 +10,7 @@ https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 
 Newest first. Ask a reader for this section to see what is new.
 
+- 2026-12-14 22:20: no secret is needed for uptime or for Notion. Each repo with a schedule now heals itself: its own `self-check.yml` runs with its own token, re-runs or re-enables its own workflows, and writes its own `status/health.json`. The heartbeat here only reads those files and writes one report. The Notion step in VacuaInterval skips cleanly when the key is absent. 135 tests.
 - 2026-12-14 21:30: the `workflow checker` on main was red at the step `Check every repository`, because that step stopped on a missing `GH_TOKEN` secret before it checked anything. It now reads the 18 repositories from `contract/contract.json`, so no secret is needed. That let the check run for the first time: it found one real gap, `apollyon-core` had no workflow, and that repo now has `ci.yml`. 121 tests.
 - 2026-12-14 18:40: the repos now share one contract. `contract/contract.json` says what each repo must have, when to write it and who writes it. `status/contract-state.json` holds the open items and one short note per reader. First run: 18 repos, 2 ready, 17 open (16 keepalive files, 1 dependabot file). 110 tests.
 - 2026-12-14 12:45: the 24/7 layer is built. A heartbeat runs every 15 minutes and writes status/health.json. A weekly workflow audit runs on Mondays and opens an issue. The checker now holds 19 rules, with 84 tests.
@@ -17,12 +18,11 @@ Newest first. Ask a reader for this section to see what is new.
 - 2026-12-14 12:00: the hardening batch finished. 19 pull requests merged on 18 repos.
 - 2026-12-14 11:06: file created with the audit findings.
 
-Status: every repo has a workflow. `apollyon-core` got `ci.yml` on 2026-12-14.
+Status: every repo has a workflow. Each repo with a schedule heals itself with its own token, so no secret is needed for that.
 
 ## 1. Waiting on Jermont
 
-- [ ] Add UPTIME_TOKEN to pre-push-audit. Fine-grained, Contents read and write plus Actions read and write on all repos. The heartbeat cannot read or restart anything without it.
-- [ ] Add NOTION_TOKEN to VacuaInterval. The drift check cannot pass without it.
+- [ ] Optional: add NOTION_TOKEN to VacuaInterval. Nothing waits on it. The file check runs without it, and the Notion compare turns on by itself once the key exists. The key needs one Notion integration that has access to his page, shared with the page in Notion.
 - [ ] Turn on branch protection or a ruleset for main. No repo has one. Orca heartbeat writes to main.
 - [ ] Decide what apollyon-core is for. It now has CI that checks its keepalive and dependabot files, so the checker is quiet. Add the test command to that job when code lands.
 - [ ] Go live with vacua-site: a Resend account and key, the Render blueprint click, then move the free database to a paid plan before sharing the link.
@@ -31,7 +31,7 @@ Status: every repo has a workflow. `apollyon-core` got `ci.yml` on 2026-12-14.
 ## 2. Then
 
 - [ ] Add a check that a repository new on GitHub is in the contract. `scripts/repo_list.py` warns in the run log; nothing stops a new repo from waiting.
-- [ ] Add the other 12 repos to `uptime/health-table.json`, so the heartbeat writes their keepalive file itself.
+- [ ] When a repo gains a `schedule:`, add it to `uptime/health-table.json` with a `self_check` plan, then run `python3 scripts/self_check.py render`. The other 14 repos have no schedule, so they need no self-check.
 - [ ] One playable chapter in RiftWardens, so the game and the book open together.
 - [ ] Fix the Orca README test count. It says 17 standard-library tests, the real count is 88.
 - [ ] Delete the stale branch chore/pin-actions-to-shas in 10 repos.
