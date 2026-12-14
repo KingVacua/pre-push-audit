@@ -80,10 +80,25 @@ jobs:
               --canonical "$CANONICAL_HOOK" >> findings.txt || true
             # StepOne keeps its own copy of the checker so it can run offline.
             # P21 fails this run when that copy drifts from the canonical file,
-            # and when the copy is gone.
+            # when the copy is gone, and when the check itself cannot run: a run
+            # that stops with an error prints no finding, so this step prints one.
             if [ "$repo" = "KingVacua/StepOne" ]; then
+              # BEGIN P21 STEP
+              p21_report="$(mktemp)"
+              p21_code=0
               python3 scripts/check_checker_drift.py "$target" --repo-name "$repo" \
-                --canonical "$PWD/scripts/check_workflows.py" --required >> findings.txt || true
+                --canonical "$PWD/scripts/check_workflows.py" --required \
+                > "$p21_report" 2>&1 || p21_code=$?
+              # Only a line with the rule name counts as a finding. A failed run
+              # without one is a crash, and a crash must fail this run too.
+              grep "P21 " "$p21_report" >> findings.txt || true
+              if [ "$p21_code" -ne 0 ] && ! grep -q "P21 " "$p21_report"; then
+                printf '%s\n' "$repo/scripts/check_workflows.py:1: P21 the check did not run (exit $p21_code). A run that fails is not a clean run. Read the log and fix scripts/check_checker_drift.py." >> findings.txt
+              fi
+              cat "$p21_report"
+              echo "P21 exit code: $p21_code"
+              rm -f "$p21_report"
+              # END P21 STEP
             fi
           done < repos.txt
 
