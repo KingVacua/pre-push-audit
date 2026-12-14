@@ -74,10 +74,9 @@ jobs:
           : > findings.txt
           : > clone-errors.txt
           CANONICAL_HOOK="$PWD/hooks/pre-push-audit.sh"
-          # The token authenticates the first request through the environment,
-          # not argv, so no other process on the runner can read it from a
-          # command line. An anonymous clone is throttled, and the credential
-          # helper only answers after a 401, which arrives as a hard failure.
+          # The token goes to git through the environment, not argv, so no other
+          # process on the runner can read it from a command line. The header
+          # authenticates the first request, as actions/checkout does.
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
