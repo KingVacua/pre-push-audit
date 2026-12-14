@@ -1,8 +1,9 @@
 # Tests the workflow files of every KingVacua repo against rules P1-P20, and
 # compares each repo's copy of the pre-push hook with the canonical copy (P10).
 # `scripts/check_all.py` runs P1-P9 from check_workflows.py, P11-P19 from
-# hardening_rules.py and P20 from collect_rules.py. Then it checks the repo
-# contract and lists what each repo still needs written.
+# hardening_rules.py and P20 from collect_rules.py. Then it compares StepOne's
+# copy of the checker with the canonical copy (P21), checks the repo contract
+# and lists what each repo still needs written.
 # Report only: it clones the repos read-only and never pushes to them.
 name: workflow checker
 
@@ -77,6 +78,13 @@ jobs:
             python3 scripts/check_all.py "$target" --repo-name "$repo" >> findings.txt || true
             python3 scripts/check_hook_drift.py "$target" --repo-name "$repo" \
               --canonical "$CANONICAL_HOOK" >> findings.txt || true
+            # StepOne keeps its own copy of the checker so it can run offline.
+            # P21 fails this run when that copy drifts from the canonical file,
+            # and when the copy is gone.
+            if [ "$repo" = "KingVacua/StepOne" ]; then
+              python3 scripts/check_checker_drift.py "$target" --repo-name "$repo" \
+                --canonical "$PWD/scripts/check_workflows.py" --required >> findings.txt || true
+            fi
           done < repos.txt
 
           python3 - <<'PY'
