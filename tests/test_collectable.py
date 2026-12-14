@@ -3,6 +3,10 @@
 The runner collects a class only when it subclasses unittest.TestCase.
 ``DriftTest`` and ``P1Test`` are collected by that base alone: if one of them
 lost it, its tests would vanish with no error and the suite would still pass.
+
+A base class that comes from another file is trusted, because the guard cannot
+see its parents. A base class in the same file, or no base at all, is followed
+to the end.
 """
 
 import ast
@@ -22,7 +26,7 @@ def hidden_tests(folder=HERE):
             tree = ast.parse(handle.read())
         classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
         for node in classes.values():
-            if _holds_tests(node) and not _is_case(node, classes):
+            if _holds_tests(node) and _case_state(node, classes) is False:
                 hidden.append(f"{name}: class {node.name} is not a unittest.TestCase")
     return hidden
 
@@ -31,15 +35,26 @@ def _holds_tests(node):
     return any(isinstance(item, ast.FunctionDef) and item.name.startswith("test") for item in node.body)
 
 
-def _is_case(node, classes, seen=()):
-    """True when the class, or a base class in the same file, is a TestCase."""
+def _case_state(node, classes, seen=()):
+    """True for a TestCase, False for a plain class, None for a base elsewhere."""
+    if not node.bases:
+        return False
+    unknown = False
     for base in node.bases:
         name = base.attr if isinstance(base, ast.Attribute) else getattr(base, "id", "")
         if name.endswith("TestCase"):
             return True
-        if name in classes and name not in seen and _is_case(classes[name], classes, seen + (name,)):
-            return True
-    return False
+        if name == "object":
+            continue
+        if name in classes and name not in seen:
+            state = _case_state(classes[name], classes, seen + (name,))
+            if state is True:
+                return True
+            if state is None:
+                unknown = True
+        else:
+            unknown = True
+    return None if unknown else False
 
 
 class CollectableTest(unittest.TestCase):
