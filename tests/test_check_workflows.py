@@ -51,7 +51,11 @@ class WorkflowTest(unittest.TestCase):
         self.addCleanup(self.repo.close)
 
     def workflow(self, body, name="ci.yml"):
-        self.repo.write(".github/workflows/" + name, body)
+        """Write a workflow. A triggers block is added when the body has none."""
+        text = textwrap.dedent(body).lstrip("\n")
+        if not any(line.startswith("on:") for line in text.splitlines()):
+            text = "on: [push, pull_request]\n" + text
+        self.repo.write(".github/workflows/" + name, text)
 
 
 class ReaderTest(unittest.TestCase):
@@ -284,7 +288,9 @@ class P7Test(WorkflowTest):
             """
             on:
               push:
-                paths: ['app/**']
+                paths: ['app/**', '.github/workflows/**']
+              pull_request:
+                paths: ['app/**', '.github/workflows/**']
             jobs:
               t:
                 steps:
@@ -299,7 +305,9 @@ class P7Test(WorkflowTest):
             """
             on:
               push:
-                paths: ['tests/**', 'app/**']
+                paths: ['tests/**', 'app/**', '.github/workflows/**']
+              pull_request:
+                paths: ['tests/**', 'app/**', '.github/workflows/**']
             jobs:
               t:
                 steps:
@@ -316,7 +324,9 @@ class P7NoTestsTest(WorkflowTest):
             """
             on:
               push:
-                paths: ['app/**']
+                paths: ['app/**', '.github/workflows/**']
+              pull_request:
+                paths: ['app/**', '.github/workflows/**']
             jobs:
               t:
                 steps:
@@ -374,6 +384,97 @@ class P8Test(WorkflowTest):
             """
         )
         self.assertEqual(self.repo.rules(), ["P8"])
+
+
+class P9Test(WorkflowTest):
+    def test_flags_path_filters_that_exclude_workflow_files(self):
+        self.workflow(
+            """
+            on:
+              push:
+                paths: ['usages/**']
+              pull_request:
+                paths: ['usages/**']
+            jobs:
+              t:
+                steps:
+                  - run: echo ok
+            """
+        )
+        rules = [f[2] for f in self.repo.findings() if f[2] == "P9"]
+        self.assertEqual(rules, ["P9", "P9"])
+        messages = " ".join(f[3] for f in self.repo.findings() if f[2] == "P9")
+        self.assertIn("a pull request", messages)
+        self.assertIn("a direct push to main", messages)
+        self.assertIn("'.github/workflows/**'", messages)
+
+    def test_accepts_a_filter_that_covers_workflow_files(self):
+        self.workflow(
+            """
+            on:
+              push:
+                paths: ['usages/**', '.github/workflows/**']
+              pull_request:
+                paths: ['usages/**', '.github/workflows/**']
+            jobs:
+              t:
+                steps:
+                  - run: echo ok
+            """
+        )
+        self.assertEqual(self.repo.rules(), [])
+
+    def test_accepts_no_filter(self):
+        self.workflow(
+            """
+            on: [push, pull_request]
+            jobs:
+              t:
+                steps:
+                  - run: echo ok
+            """
+        )
+        self.assertEqual(self.repo.rules(), [])
+
+    def test_flags_a_push_that_skips_main(self):
+        self.workflow(
+            """
+            on:
+              push:
+                branches: [dev]
+              pull_request:
+            jobs:
+              t:
+                steps:
+                  - run: echo ok
+            """
+        )
+        findings = [f for f in self.repo.findings() if f[2] == "P9"]
+        self.assertEqual(len(findings), 1)
+        self.assertIn("a direct push to main", findings[0][3])
+
+    def test_flags_a_repo_with_no_workflow(self):
+        rules = self.repo.rules()
+        self.assertEqual(rules, ["P9"])
+        self.assertIn("no workflow file exists", self.repo.findings()[0][3])
+
+    def test_line_points_at_the_on_block(self):
+        self.workflow(
+            """
+            name: t
+            on:
+              pull_request:
+                paths: ['docs/**']
+              push:
+            jobs:
+              t:
+                steps:
+                  - run: echo ok
+            """
+        )
+        findings = [f for f in self.repo.findings() if f[2] == "P9"]
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0][1], 3)
 
 
 class OutputTest(WorkflowTest):
