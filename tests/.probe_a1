@@ -1,0 +1,1 @@
+"""Fails when a class in tests/ holds tests the runner would not collect.
