@@ -74,9 +74,13 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19 |
 | `scripts/check_all.py` | Runs both rule sets; this is the entry point |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
+| `scripts/contract.py` | Repo contract: what each repo needs, when to write it, who writes it |
+| `contract/contract.json` | The one list of needs per repo, and the templates for each file |
+| `contract/templates/` | The exact text of each file a tool may write |
+| `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Heartbeat, self-heal and keepalive |
 | `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P19 (`check_all.py`) on every KingVacua repo |
-| `.github/workflows/weekly-audit.yml` | Monday run of the checker on all 18 repos; writes `reports/weekly-audit.md` and keeps one issue |
+| `.github/workflows/weekly-audit.yml` | Monday run of the checker and the contract on all 18 repos; writes `reports/weekly-audit.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime heartbeat, self-heal, monthly keepalive |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
 
@@ -107,6 +111,32 @@ P11–P19 are in `scripts/hardening_rules.py` and tested in `tests/test_hardenin
 | P17 | No two scheduled workflows in one repo start on the same minute. |
 | P18 | A repo that depends on a `schedule:` has a keepalive: a file or a job that writes `.github/keepalive.md`, or a scheduled job that commits. |
 | P19 | Every `uses:` pinned to a SHA carries the release in a comment, for example `# v4.2.2`. |
+
+## Repo contract and message channel
+
+`contract/contract.json` is the one list of what each repo must have. Every
+wrong file, every missing file and every owner-only setting is written there
+once, with a `when` (weekly, on-change or manual) and a `who` (bot or owner).
+
+Every tool asks the same file, so nothing has to guess:
+
+```bash
+python3 scripts/contract.py check                 # the contract is consistent
+python3 scripts/contract.py plan . --all          # what this checkout still needs
+python3 scripts/contract.py state clones --out status/contract-state.json
+python3 scripts/contract.py message               # the short notes only
+python3 scripts/contract.py render . --out out/contract --dry-run
+```
+
+`state` writes `status/contract-state.json`: one list of open needs plus one
+short message per reader, each with a due date. The nightly checker and the
+Monday audit both write it and read it, so both report the same thing. `render`
+writes the exact files into `out/contract/` with a `manifest.json`; it never
+writes into a repo, and it never writes a protected path (the data path filters
+in `my-device` and `vacua-inbox`).
+
+See [contract/README.md](contract/README.md) for the schema and for how to add a
+repo.
 
 ## Requirements
 
