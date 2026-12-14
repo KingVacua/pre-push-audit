@@ -2,7 +2,7 @@
 
 Date: 2026-12-14. Rule file: `scripts/collect_rules.py`, run by
 `scripts/check_all.py` with rules P1 to P19. Tests: `tests/test_collect_rules.py`,
-12 tests. The suite went from 121 tests to 133.
+12 tests. The suite went from 135 tests to 147 when this branch took in `main`.
 
 ## What the rule does
 

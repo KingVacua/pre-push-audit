@@ -79,11 +79,19 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `contract/contract.json` | The one list of needs per repo, and the templates for each file |
 | `contract/templates/` | The exact text of each file a tool may write |
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
-| `scripts/uptime.py` | Heartbeat, self-heal and keepalive |
+| `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
+| `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
 | `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker and the contract on all 18 repos; writes `reports/weekly-audit.md` and keeps one issue |
-| `.github/workflows/heartbeat.yml` | Uptime heartbeat, self-heal, monthly keepalive |
+| `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
+
+Each repository with a `schedule:` workflow heals itself: its own
+`.github/workflows/self-check.yml` runs with its own `GITHUB_TOKEN`, re-runs or
+re-enables its own workflows, and writes its own `status/health.json`. The
+heartbeat here only reads those files from the public raw URL. If a repository
+is made private, its status file cannot be read without a token: add `GH_TOKEN`
+to the heartbeat then, and the report names that repository until you do.
 
 ## Checker rules
 
