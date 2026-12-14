@@ -1,4 +1,5 @@
-# Tests the workflow files of every KingVacua repo against rules P1-P9.
+# Tests the workflow files of every KingVacua repo against rules P1-P9, and
+# compares each repo's copy of the pre-push hook with the canonical copy (P10).
 # Report only: it clones the repos read-only and never pushes to them.
 name: workflow checker
 
@@ -72,6 +73,7 @@ jobs:
           mkdir -p clones
           : > findings.txt
           : > clone-errors.txt
+          CANONICAL_HOOK="$PWD/hooks/pre-push-audit.sh"
           while read -r repo; do
             [ -n "$repo" ] || continue
             target="clones/${repo#*/}"
@@ -81,6 +83,8 @@ jobs:
               continue
             fi
             python3 scripts/check_workflows.py "$target" --repo-name "$repo" >> findings.txt || true
+            python3 scripts/check_hook_drift.py "$target" --repo-name "$repo" \
+              --canonical "$CANONICAL_HOOK" >> findings.txt || true
           done < repos.txt
 
           python3 - <<'PY'
