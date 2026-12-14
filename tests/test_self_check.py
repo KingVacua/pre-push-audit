@@ -252,6 +252,20 @@ class RenderTest(unittest.TestCase):
             text = handle.read()
         self.assertIn("git add -- .github/keepalive.md", text)
 
+    def test_the_rendered_push_keeps_the_token_out_of_argv(self):
+        # The first real run failed with "could not read Username": the
+        # GIT_CONFIG_* environment did not reach git. The header now goes into
+        # the local config file, and the token never appears in a command line.
+        target = self.render()
+        with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("git config --local http.https://github.com/.extraheader", text)
+        self.assertIn("printf 'x-access-token:%s' \"$GH_TOKEN\"", text)
+        self.assertNotIn("GIT_CONFIG_VALUE_0", text)
+        for line in text.splitlines():
+            if "git push" in line:
+                self.assertNotIn("token", line)
+
     def test_the_rendered_workflow_passes_every_rule(self):
         target = self.render()
         # The repo also needs a workflow that runs on a workflow-only change (P9).
