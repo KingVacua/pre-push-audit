@@ -103,6 +103,8 @@ Python test files, not workflow YAML, so it sits in a file of its own.
 `scripts/check_all.py` runs all three.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
+A run of `check_checker_drift.py` that stops with an error prints a P21 finding, and the
+nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 
 | Rule | Check |
 | --- | --- |
@@ -126,7 +128,7 @@ both compare one file with the canonical copy in this repo, and the nightly run 
 | P18 | A repo that depends on a `schedule:` has a keepalive: a file or a job that writes `.github/keepalive.md`, or a scheduled job that commits. |
 | P19 | Every `uses:` pinned to a SHA carries the release in a comment, for example `# v4.2.2`. |
 | P20 | Every test class and test function in a repo is one the runner collects: a class starts with `Test` or subclasses `unittest.TestCase`, and a test function sits in a `test_*.py` or `*_test.py` file. |
-| P21 | StepOne's `scripts/check_workflows.py` matches the canonical copy, and it is present (`check_checker_drift.py`). |
+| P21 | StepOne's `scripts/check_workflows.py` matches the canonical copy, and it is present. A check that cannot run fails the nightly run (`check_checker_drift.py`). |
 
 ## Repo contract and message channel
 

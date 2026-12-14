@@ -11,15 +11,17 @@ finding too, for a repo that must keep one copy, such as KingVacua/StepOne.
 
 When the canonical copy is missing, cannot be read or was not given, the check
 reports a finding for that path. A wrong path must fail the run instead of
-letting every repo pass.
+letting every repo pass. When the check itself fails, it prints a finding too
+and the traceback to stderr, because a run that fails must never look clean.
 
-Exit 1 when a copy differs, a required copy is missing or the canonical copy is
-unusable, 0 otherwise.
+Exit 1 when a copy differs, a required copy is missing, the canonical copy is
+unusable or the check itself fails, 0 otherwise.
 """
 
 import argparse
 import os
 import sys
+import traceback
 
 CHECKER = "scripts/check_workflows.py"
 SOURCE = "KingVacua/pre-push-audit"
@@ -45,6 +47,19 @@ def unusable(reason, path):
         "Point --canonical at %s in %s." % (reason, CHECKER, SOURCE)
     )
     return "%s:1: %s" % (label, message)
+
+
+def failed(error):
+    """Return one finding that says the check itself failed.
+
+    A run that stops with an error must print a finding, so the nightly run
+    fails instead of showing the same output as a clean run.
+    """
+    message = (
+        "P21 the check itself failed (%s: %s). A run that fails is not a clean run. "
+        "Read the log and fix scripts/check_checker_drift.py." % (type(error).__name__, error)
+    )
+    return "checker:1: %s" % message
 
 
 def check(root, canonical, repo_name="", required=False):
@@ -98,7 +113,11 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
-    findings = check(args.root, args.canonical, args.repo_name, args.required)
+    try:
+        findings = check(args.root, args.canonical, args.repo_name, args.required)
+    except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
+        traceback.print_exc()
+        findings = [failed(error)]
     for finding in findings:
         print(finding)
     print("%d findings" % len(findings))
