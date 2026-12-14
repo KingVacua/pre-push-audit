@@ -1,8 +1,8 @@
-# Tests the workflow files of every KingVacua repo against rules P1-P19, and
+# Tests the workflow files of every KingVacua repo against rules P1-P20, and
 # compares each repo's copy of the pre-push hook with the canonical copy (P10).
-# `scripts/check_all.py` runs P1-P9 from check_workflows.py and P11-P19 from
-# hardening_rules.py. Then it checks the repo contract and lists what each repo
-# still needs written.
+# `scripts/check_all.py` runs P1-P9 from check_workflows.py, P11-P19 from
+# hardening_rules.py and P20 from collect_rules.py. Then it checks the repo
+# contract and lists what each repo still needs written.
 # Report only: it clones the repos read-only and never pushes to them.
 name: workflow checker
 
