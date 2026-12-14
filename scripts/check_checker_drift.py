@@ -78,7 +78,7 @@ def check(root, canonical, repo_name="", required=False):
         return []
     message = (
         "P21 %s differs from the canonical copy (%d bytes here, %d bytes there). "
-        "Copy %s from %s over it, or remove the local copy."
+        "Copy %s from %s over it."
         % (CHECKER, len(mine), len(theirs), CHECKER, SOURCE)
     )
     return ["%s:%d: %s" % (label, first_different_line(mine, theirs), message)]
