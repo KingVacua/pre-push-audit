@@ -1,1 +1,163 @@
+# Pre-Push Audit Gate — VacuaInterval
+
+A Git `pre-push` hook that blocks any push until the repository passes a
+five-point audit: merge-conflict state, working-tree cleanliness, branch
+divergence against the remote, linters, and the local test suite.
+
+## What it enforces
+
+1. **Merge conflicts** — no merge/cherry-pick/revert in progress, no unmerged
+   paths, no leftover conflict markers, and a *trial merge* against the remote
+   (`git merge-tree`) that predicts conflicts before you pull.
+2. **Working tree** — nothing staged or unstaged. Untracked files warn only.
+3. **Divergence** — the pushed branch must not be behind the remote; if it is,
+   the hook tells you whether `git pull --rebase` will conflict.
+4. **Linters** — `npm run lint`, eslint, prettier, ruff, flake8,
+   golangci-lint, `go vet`, and shellcheck — auto-detected, run only against
+   the files the push actually carries.
+5. **Tests** — `npm test`, `make test`, `pytest`, `go test ./...`, or
+   `cargo test`, auto-detected, with a timeout.
+
+Failures print the exact problem plus the command output tail, then block the
+push with a per-gate summary table.
+
+## Install
+
+```bash
+cd your-repo
+/path/to/pre-push-audit/install.sh          # installs .git/hooks/pre-push
+./install.sh audit                          # optional: verify with a manual run
+```
+
+Any pre-existing `pre-push` hook is backed up, not overwritten
+(`install.sh uninstall` restores it).
+
+## Manual audit (no push)
+
+```bash
+./install.sh audit                          # or: bash hooks/pre-push-audit.sh --check
+```
+
+Runs every gate against the current branch and its upstream. Useful in CI —
+see `ci-audit.yml` (copy to `.github/workflows/`).
+
+## Configure
+
+Copy `.pre-push-audit.conf.example` to `.pre-push-audit.conf` at the repo root
+and uncomment what you want to change: enable/disable individual gates, set
+timeouts, or point the audit log elsewhere. Environment switches also work for
+one-off runs: `PRE_PUSH_AUDIT_SKIP_TESTS=1 git push ...`.
+
+## Break-glass
+
+`git push --no-verify` skips the hook entirely. Use sparingly — the CI copy of
+the audit still runs server-side, and each attempt is recorded.
+
+## Audit log
+
+Every attempt appends one JSON line to `.git/pre-push-audit.log`:
+
+```json
+{"ts":"2026-11-14T18:22:31Z","result":"blocked","fails":["tests — make test exited 2"],"warnings":1}
+```
+
+## Files
+
+| File | Purpose |
+|------|---------|
+| `hooks/pre-push-audit.sh` | The audit engine (installed as `.git/hooks/pre-push`) |
+| `install.sh` | install / audit / status / uninstall |
+| `.pre-push-audit.conf.example` | Configuration template |
+| `CHECKLIST.md` | Human checklist mirroring the automated gates |
+| `ci-audit.yml` | Copy-and-go GitHub Actions workflow for other repositories |
+| `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
+| `scripts/hardening_rules.py` | Workflow checker — rules P11–P19 |
+| `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
+| `scripts/check_all.py` | Runs every rule set; this is the entry point |
+| `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
+| `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
+| `scripts/contract.py` | Repo contract: what each repo needs, when to write it, who writes it |
+| `contract/contract.json` | The one list of needs per repo, and the templates for each file |
+| `contract/templates/` | The exact text of each file a tool may write |
+| `status/contract-state.json` | The shared state: every open need and a short message per reader |
+| `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
+| `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10 and P21 |
+| `.github/workflows/weekly-audit.yml` | Monday run of the checker and the contract on all 18 repos; writes `reports/weekly-audit.md` and keeps one issue |
+| `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
+| `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
+
+Each repository with a `schedule:` workflow heals itself: its own
+`.github/workflows/self-check.yml` runs with its own `GITHUB_TOKEN`, re-runs or
+re-enables its own workflows, and writes its own `status/health.json`. The
+heartbeat here only reads those files from the public raw URL. If a repository
+is made private, its status file cannot be read without a token: add `GH_TOKEN`
+to the heartbeat then, and the report names that repository until you do.
+
+## Checker rules
+
+P1–P9 are in `scripts/check_workflows.py` and tested in `tests/test_check_workflows.py`.
+P11–P19 are in `scripts/hardening_rules.py` and tested in `tests/test_hardening_rules.py`.
+P20 is in `scripts/collect_rules.py` and tested in `tests/test_collect_rules.py`; it reads
+Python test files, not workflow YAML, so it sits in a file of its own.
+`scripts/check_all.py` runs all three.
+P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
+both compare one file with the canonical copy in this repo, and the nightly run calls them.
+A run of `check_checker_drift.py` that stops with an error prints a P21 finding, and the
+nightly step prints one too, so a broken run fails the nightly run and never looks clean.
+
+| Rule | Check |
+| --- | --- |
+| P1 | A check must match a marker, not exact content text. |
+| P2 | Every `uses:` action is pinned to a full 40-character SHA. |
+| P3 | Every pip requirement is pinned with `==`. |
+| P4 | Every shell script a workflow runs is mode 100755 in git. |
+| P5 | A later step that needs an earlier step checks that it ran. |
+| P6 | A test job runs where its package is importable. |
+| P7 | A `paths:` filter includes the test files it gates. |
+| P8 | A step that needs a token fails when the token is empty. |
+| P9 | A change that touches only `.github/workflows/**` starts a job on a pull request and on a push to main. |
+| P10 | A repo's `hooks/pre-push-audit.sh` matches the canonical copy (`check_hook_drift.py`). |
+| P11 | Every workflow has a `permissions:` block, at the top or on every job. |
+| P12 | Every job has `timeout-minutes`, unless it calls a reusable workflow with `uses:` at job level. |
+| P13 | Every workflow has `concurrency:`; a job that writes never sets `cancel-in-progress: true`. |
+| P14 | A checkout in a job that never pushes sets `persist-credentials: false`. |
+| P15 | No secret on a command line: a secret comes from `env:` only, and no step echoes one. |
+| P16 | A step that guards on a secret names that secret in its failure message. |
+| P17 | No two scheduled workflows in one repo start on the same minute. |
+| P18 | A repo that depends on a `schedule:` has a keepalive: a file or a job that writes `.github/keepalive.md`, or a scheduled job that commits. |
+| P19 | Every `uses:` pinned to a SHA carries the release in a comment, for example `# v4.2.2`. |
+| P20 | Every test class and test function in a repo is one the runner collects: a class starts with `Test` or subclasses `unittest.TestCase`, and a test function sits in a `test_*.py` or `*_test.py` file. |
 | P21 | StepOne's `scripts/check_workflows.py` matches the canonical copy, and it is present. A check that cannot run fails the nightly run (`check_checker_drift.py`). |
+
+## Repo contract and message channel
+
+`contract/contract.json` is the one list of what each repo must have. Every
+wrong file, every missing file and every owner-only setting is written there
+once, with a `when` (weekly, on-change or manual) and a `who` (bot or owner).
+
+Every tool asks the same file, so nothing has to guess:
+
+```bash
+python3 scripts/contract.py check                 # the contract is consistent
+python3 scripts/contract.py plan . --all          # what this checkout still needs
+python3 scripts/contract.py state clones --out status/contract-state.json
+python3 scripts/contract.py message               # the short notes only
+python3 scripts/contract.py render . --out out/contract --dry-run
+```
+
+`state` writes `status/contract-state.json`: one list of open needs plus one
+short message per reader, each with a due date. The nightly checker and the
+Monday audit both write it and read it, so both report the same thing. `render`
+writes the exact files into `out/contract/` with a `manifest.json`; it never
+writes into a repo, and it never writes a protected path (the data path filters
+in `my-device` and `vacua-inbox`).
+
+See [contract/README.md](contract/README.md) for the schema and for how to add a
+repo.
+
+## Requirements
+
+- bash 3.2+ (macOS default works), git 2.20+
+- The trial-merge conflict prediction needs git 2.38+; older git falls back to
+  a plain behind/ahead check with a warning.
