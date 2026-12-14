@@ -1,7 +1,7 @@
 # To-do list
 
 Project: the KingVacua GitHub repositories. 18 repos, branch main, owner KingVacua.
-Kept for Jermont Powell. Last update: 2026-12-14 12:00.
+Kept for Jermont Powell. Last update: 2026-12-14 12:05.
 
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
@@ -9,6 +9,8 @@ https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 ## Recent changes
 
 Newest first. Each line says what changed and when. Ask a reader for this section to see what is new.
+
+- 2026-12-14 12:05: fixed the rule label on the pins line. Pins are P2 in the checker, not P10; P10 is the new hook drift check.
 
 - 2026-12-14 12:00: the hardening batch is done. 19 pull requests merged on 18 repos. Main is green everywhere. The 24/7 layer is being built now.
 - 2026-12-14 11:25: added this Recent changes section.
@@ -52,7 +54,7 @@ Status: the repos are green. The audit found 172 small gaps. All of them are fix
 - [x] Add a release comment to 68 pinned actions.
 - [x] Move 3 schedule collisions and 3 jobs that started at minute 00.
 - [x] Add .github/dependabot.yml to 17 repos. The first grouped updates open this week.
-- [x] Pin all actions to a full commit SHA (P10).
+- [x] Pin all actions to a full commit SHA (P2).
 - [x] Every repo runs a workflow check when a workflow file changes, on pull request and on push to main (P9).
 - [x] Run the checker on all 17 repos: 0 findings (was 52).
 - [x] Fix the Godot headless job in VacuaInterval-RiftWardens.
