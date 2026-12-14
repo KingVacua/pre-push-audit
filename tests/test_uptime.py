@@ -61,15 +61,42 @@ def entry(period=360, requires=None, missing=None):
 
 
 class WindowTest(unittest.TestCase):
-    def test_inside_and_outside(self):
-        window = "08:00-09:00"
-        self.assertTrue(uptime.in_window(dt.datetime(2026, 12, 14, 8, 30, tzinfo=dt.timezone.utc), window))
-        self.assertFalse(uptime.in_window(dt.datetime(2026, 12, 14, 9, 0, tzinfo=dt.timezone.utc), window))
-        self.assertFalse(uptime.in_window(dt.datetime(2026, 12, 14, 7, 59, tzinfo=dt.timezone.utc), window))
+    def test_winter_day_gives_08_to_09_utc(self):
+        # 2026-01-15 is CST, UTC-6: 02:00-03:00 local is 08:00-09:00 UTC.
+        start, end = uptime.local_day_range(
+            dt.datetime(2026, 1, 15, 12, 0, tzinfo=dt.timezone.utc), "02:00-03:00", "America/Chicago"
+        )
+        self.assertEqual(start.hour, 8)
+        self.assertEqual(end.hour, 9)
+        self.assertEqual(uptime.window_label(start, end), "08:00-09:00 UTC")
+
+    def test_summer_day_gives_07_to_08_utc(self):
+        # 2026-07-15 is CDT, UTC-5: 02:00-03:00 local is 07:00-08:00 UTC.
+        start, end = uptime.local_day_range(
+            dt.datetime(2026, 7, 15, 12, 0, tzinfo=dt.timezone.utc), "02:00-03:00", "America/Chicago"
+        )
+        self.assertEqual(start.hour, 7)
+        self.assertEqual(end.hour, 8)
+        self.assertEqual(uptime.window_label(start, end), "07:00-08:00 UTC")
+
+    def test_inside_and_outside_in_both_seasons(self):
+        window, tz = "02:00-03:00", "America/Chicago"
+        winter = dt.datetime(2026, 1, 15, 8, 30, tzinfo=dt.timezone.utc)
+        summer = dt.datetime(2026, 7, 15, 7, 30, tzinfo=dt.timezone.utc)
+        self.assertTrue(uptime.in_window(winter, window, tz))
+        self.assertTrue(uptime.in_window(summer, window, tz))
+        # 08:30 UTC is 03:30 CDT in summer, so it is outside the window.
+        self.assertFalse(uptime.in_window(dt.datetime(2026, 7, 15, 8, 30, tzinfo=dt.timezone.utc), window, tz))
+        self.assertFalse(uptime.in_window(dt.datetime(2026, 1, 15, 9, 0, tzinfo=dt.timezone.utc), window, tz))
+        self.assertFalse(uptime.in_window(dt.datetime(2026, 1, 15, 7, 59, tzinfo=dt.timezone.utc), window, tz))
 
     def test_bad_window_is_loud(self):
         with self.assertRaises(ValueError):
             uptime.parse_window("2am")
+
+    def test_bad_time_zone_is_loud(self):
+        with self.assertRaises(ValueError):
+            uptime.local_day_range(NOW, "02:00-03:00", "Mars/Olympus")
 
 
 class CronTest(unittest.TestCase):
@@ -147,13 +174,16 @@ class HealthRunTest(unittest.TestCase):
             summary = os.path.join(workdir, "summary.md")
             client = Fake({"/repos/KingVacua/Orca/actions/runs?branch=main&per_page=30":
                            {"workflow_runs": [run(conclusion="failure")]}})
+            # 08:30 UTC on 2026-12-14 is 02:30 in Chicago: inside the window.
             payload, limit = uptime.run_health(
                 client, {"repos": [entry()]},
                 dt.datetime(2026, 12, 14, 8, 30, tzinfo=dt.timezone.utc),
-                "08:00-09:00",
+                "02:00-03:00", "America/Chicago",
                 {"out": out, "state": state, "summary": summary},
             )
             self.assertTrue(payload["maintenance"])
+            self.assertEqual(payload["window_utc"], "08:00-09:00 UTC")
+            self.assertEqual(payload["window_tz"], "America/Chicago")
             self.assertFalse(limit)
             self.assertEqual(len(payload["repos"]), 1)
             self.assertEqual(payload["repos"][0]["healed"], [])
@@ -168,7 +198,8 @@ class StatusTest(unittest.TestCase):
     def test_file_changes_only_when_the_repos_change(self):
         with tempfile.TemporaryDirectory() as workdir:
             path = os.path.join(workdir, "health.json")
-            first = {"window_utc": "08:00-09:00", "maintenance": False,
+            first = {"window_local": "02:00-03:00", "window_tz": "America/Chicago",
+                     "window_utc": "08:00-09:00 UTC", "maintenance": False,
                      "changed_at": "2026-12-14T12:00:00Z",
                      "repos": [{"repo": "KingVacua/Orca", "late": []}]}
             self.assertTrue(uptime.write_status(path, first))

@@ -1,5 +1,7 @@
-# Tests the workflow files of every KingVacua repo against rules P1-P9, and
+# Tests the workflow files of every KingVacua repo against rules P1-P19, and
 # compares each repo's copy of the pre-push hook with the canonical copy (P10).
+# `scripts/check_all.py` runs P1-P9 from check_workflows.py and P11-P19 from
+# hardening_rules.py.
 # Report only: it clones the repos read-only and never pushes to them.
 name: workflow checker
 
@@ -79,7 +81,7 @@ jobs:
           # authenticates the first request, as actions/checkout does.
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${GH_TOKEN}")"
           while read -r repo; do
             [ -n "$repo" ] || continue
             target="clones/${repo#*/}"
@@ -87,7 +89,7 @@ jobs:
               echo "$repo" >> clone-errors.txt
               continue
             fi
-            python3 scripts/check_workflows.py "$target" --repo-name "$repo" >> findings.txt || true
+            python3 scripts/check_all.py "$target" --repo-name "$repo" >> findings.txt || true
             python3 scripts/check_hook_drift.py "$target" --repo-name "$repo" \
               --canonical "$CANONICAL_HOOK" >> findings.txt || true
           done < repos.txt
