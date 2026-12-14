@@ -8,7 +8,11 @@ The rule is P10. It compares hooks/pre-push-audit.sh with the canonical copy,
 byte for byte, and reports the first line that differs. A repo without the hook
 is skipped, so the rule reports drift only and never a missing hook.
 
-Exit 1 when a copy differs, 0 otherwise.
+When the canonical copy is missing, cannot be read or was not given, the check
+reports a finding for that path. A wrong path must fail the run instead of
+letting every repo pass.
+
+Exit 1 when a copy differs or the canonical copy is unusable, 0 otherwise.
 """
 
 import argparse
@@ -30,18 +34,34 @@ def first_different_line(mine, theirs):
     return min(line, len(mine_lines), len(theirs_lines))
 
 
+def unusable(reason, path):
+    """Return one finding that says the canonical copy cannot be used."""
+    label = path or "canonical copy"
+    message = (
+        "P10 %s. Drift cannot be checked, so no repo was compared. "
+        "Point --canonical at hooks/pre-push-audit.sh in KingVacua/pre-push-audit." % reason
+    )
+    return "%s:1: %s" % (label, message)
+
+
 def check(root, canonical, repo_name=""):
     """Return a list of finding lines in the format the checker uses."""
     if not canonical:
-        return []
+        return [unusable("no canonical copy was given", None)]
+    try:
+        with open(canonical, "rb") as handle:
+            theirs = handle.read()
+    except FileNotFoundError:
+        return [unusable("%s does not exist" % canonical, canonical)]
+    except OSError as error:
+        return [unusable("%s cannot be read (%s)" % (canonical, error.strerror or error), canonical)]
+
     path = os.path.join(root, HOOK)
     if not os.path.isfile(path):
         return []
     try:
         with open(path, "rb") as handle:
             mine = handle.read()
-        with open(canonical, "rb") as handle:
-            theirs = handle.read()
     except OSError:
         return []
     if mine == theirs:

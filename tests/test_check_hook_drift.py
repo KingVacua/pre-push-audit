@@ -53,9 +53,35 @@ class DriftTest(unittest.TestCase):
     def test_accepts_a_repo_without_the_hook(self):
         self.assertEqual(drift.check(self.repo, self.canonical, "o/r"), [])
 
-    def test_does_nothing_without_a_canonical_copy(self):
-        self.hook("#!/bin/sh\n")
-        self.assertEqual(drift.check(self.repo, "", "o/r"), [])
+    def test_flags_a_missing_canonical_even_without_a_hook(self):
+        missing = os.path.join(self.tmp, "nope.sh")
+        found = drift.check(self.repo, missing, "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("does not exist", found[0])
+
+    def test_flags_a_canonical_copy_that_is_missing(self):
+        missing = os.path.join(self.tmp, "nope.sh")
+        self.hook(CANONICAL)
+        found = drift.check(self.repo, missing, "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("%s:1: P10 " % missing, found[0])
+        self.assertIn("does not exist", found[0])
+        self.assertIn("Drift cannot be checked", found[0])
+
+    def test_flags_a_canonical_copy_that_cannot_be_read(self):
+        folder = os.path.join(self.tmp, "folder")
+        os.makedirs(folder)
+        self.hook(CANONICAL)
+        found = drift.check(self.repo, folder, "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("cannot be read", found[0])
+        self.assertIn("Drift cannot be checked", found[0])
+
+    def test_flags_a_missing_canonical_argument(self):
+        self.hook(CANONICAL)
+        found = drift.check(self.repo, "", "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("no canonical copy was given", found[0])
 
     def test_script_exit_codes(self):
         script = os.path.join(ROOT, "scripts", "check_hook_drift.py")
@@ -76,6 +102,18 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(bad.returncode, 1)
         self.assertIn(": P10 ", bad.stdout)
         self.assertIn("1 findings", bad.stdout)
+
+    def test_script_fails_on_a_wrong_canonical_path(self):
+        script = os.path.join(ROOT, "scripts", "check_hook_drift.py")
+        self.hook(CANONICAL)
+        wrong = subprocess.run(
+            [sys.executable, script, self.repo, "--canonical", os.path.join(self.tmp, "gone.sh")],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(wrong.returncode, 1)
+        self.assertIn("does not exist", wrong.stdout)
+        self.assertIn("1 findings", wrong.stdout)
 
 
 if __name__ == "__main__":
