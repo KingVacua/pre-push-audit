@@ -1,7 +1,7 @@
 # To-do list
 
 Project: the KingVacua GitHub repositories. 18 repos, branch main, owner KingVacua.
-Kept for Jermont Powell. Last update: 2026-12-14 21:30.
+Kept for Jermont Powell. Last update: 2026-12-14 21:40.
 
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
@@ -10,6 +10,7 @@ https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 
 Newest first. Ask a reader for this section to see what is new.
 
+- 2026-12-14 21:40: new rule P20. The checker now reads the tests of every one of the 18 repos and reports a test class or a test function that the runner would skip, such as a class whose name does not start with `Test` and that is no `unittest.TestCase`. Before this, a repo needed its own copy of the guard. The rule found nothing on the 18 repos today, so no repo needs a change. 133 tests.
 - 2026-12-14 21:30: the `workflow checker` on main was red at the step `Check every repository`, because that step stopped on a missing `GH_TOKEN` secret before it checked anything. It now reads the 18 repositories from `contract/contract.json`, so no secret is needed. That let the check run for the first time: it found one real gap, `apollyon-core` had no workflow, and that repo now has `ci.yml`. 121 tests.
 - 2026-12-14 18:40: the repos now share one contract. `contract/contract.json` says what each repo must have, when to write it and who writes it. `status/contract-state.json` holds the open items and one short note per reader. First run: 18 repos, 2 ready, 17 open (16 keepalive files, 1 dependabot file). 110 tests.
 - 2026-12-14 12:45: the 24/7 layer is built. A heartbeat runs every 15 minutes and writes status/health.json. A weekly workflow audit runs on Mondays and opens an issue. The checker now holds 19 rules, with 84 tests.
@@ -43,7 +44,7 @@ Status: every repo has a workflow. `apollyon-core` got `ci.yml` on 2026-12-14.
 - [x] Harden: permissions, secrets off the command line, fail-loud secret guards, concurrency, timeouts, wider scopes cut, 68 pins commented, schedules spaced, Dependabot in 17 repos.
 - [x] 24/7 layer: heartbeat every 15 minutes, self-heal once, monthly keepalive, maintenance window 02:00 to 03:00 America/Chicago, no two jobs on the same minute.
 - [x] Weekly workflow audit on Mondays, with an issue when it finds something.
-- [x] 19 workflow rules with 84 tests, run in the nightly check and the weekly audit.
+- [x] 20 workflow rules with 133 tests, run in the nightly check and the weekly audit.
 - [x] One repo contract with a state file every tool reads, a renderer with a manifest, 25 tests, and a protected-path guard for my-device and vacua-inbox.
 - [x] vacua-site: confirmation email, one canon panel, /healthz readiness, DEPLOY.md, 29 tests.
 - [x] Pin all actions to a full commit SHA (P10).

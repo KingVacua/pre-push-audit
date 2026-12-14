@@ -72,14 +72,15 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `ci-audit.yml` | Copy-and-go GitHub Actions workflow for other repositories |
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19 |
-| `scripts/check_all.py` | Runs both rule sets; this is the entry point |
+| `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
+| `scripts/check_all.py` | Runs every rule set; this is the entry point |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/contract.py` | Repo contract: what each repo needs, when to write it, who writes it |
 | `contract/contract.json` | The one list of needs per repo, and the templates for each file |
 | `contract/templates/` | The exact text of each file a tool may write |
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Heartbeat, self-heal and keepalive |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P19 (`check_all.py`) on every KingVacua repo |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker and the contract on all 18 repos; writes `reports/weekly-audit.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime heartbeat, self-heal, monthly keepalive |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
@@ -88,7 +89,9 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 
 P1–P9 are in `scripts/check_workflows.py` and tested in `tests/test_check_workflows.py`.
 P11–P19 are in `scripts/hardening_rules.py` and tested in `tests/test_hardening_rules.py`.
-`scripts/check_all.py` runs both.
+P20 is in `scripts/collect_rules.py` and tested in `tests/test_collect_rules.py`; it reads
+Python test files, not workflow YAML, so it sits in a file of its own.
+`scripts/check_all.py` runs all three.
 
 | Rule | Check |
 | --- | --- |
@@ -111,6 +114,7 @@ P11–P19 are in `scripts/hardening_rules.py` and tested in `tests/test_hardenin
 | P17 | No two scheduled workflows in one repo start on the same minute. |
 | P18 | A repo that depends on a `schedule:` has a keepalive: a file or a job that writes `.github/keepalive.md`, or a scheduled job that commits. |
 | P19 | Every `uses:` pinned to a SHA carries the release in a comment, for example `# v4.2.2`. |
+| P20 | Every test class and test function in a repo is one the runner collects: a class starts with `Test` or subclasses `unittest.TestCase`, and a test function sits in a `test_*.py` or `*_test.py` file. |
 
 ## Repo contract and message channel
 
