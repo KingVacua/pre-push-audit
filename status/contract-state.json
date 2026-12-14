@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-14T20:15:28Z",
+  "contract": "contract/contract.json",
+  "repos_checked": 18,
+  "repos_ready": 2,
+  "open": 17,
+  "needs": [
+    {
+      "repo": "KingVacua/ApollyonCore",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/Helios",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/Orca",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/StepOne",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/Stocks-Financial",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-Canon",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-GraphicNovel",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-RiftWardens",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/apollyon-core",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/apollyon-core",
+      "need": "dependabot",
+      "path": ".github/dependabot.yml",
+      "rule": null,
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/dependabot.yml from contract/templates/dependabot.yml."
+    },
+    {
+      "repo": "KingVacua/db-hygiene-audit",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/my-device",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/pre-push-audit",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/vacua-bridge",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/vacua-inbox",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/vacua-prompt-library",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    },
+    {
+      "repo": "KingVacua/vacua-site",
+      "need": "keepalive",
+      "path": ".github/keepalive.md",
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "state": "missing",
+      "action": "Write .github/keepalive.md from contract/templates/keepalive.md."
+    }
+  ],
+  "messages": [
+    {
+      "to": "bot",
+      "when": "weekly",
+      "due": "2026-12-21T09:11Z",
+      "count": 17,
+      "text": "Write 17 file(s) by the Monday run at 2026-12-21T09:11Z: KingVacua/ApollyonCore/.github/keepalive.md, KingVacua/Helios/.github/keepalive.md, KingVacua/Orca/.github/keepalive.md, KingVacua/StepOne/.github/keepalive.md, and 13 more. Use `python3 scripts/contract.py render <checkout> --out out/contract`."
+    }
+  ]
+}

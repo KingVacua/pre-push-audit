@@ -1,7 +1,8 @@
 # Tests the workflow files of every KingVacua repo against rules P1-P19, and
 # compares each repo's copy of the pre-push hook with the canonical copy (P10).
 # `scripts/check_all.py` runs P1-P9 from check_workflows.py and P11-P19 from
-# hardening_rules.py.
+# hardening_rules.py. Then it checks the repo contract and lists what each repo
+# still needs written.
 # Report only: it clones the repos read-only and never pushes to them.
 name: workflow checker
 
@@ -35,6 +36,9 @@ jobs:
 
       - name: Test the checker
         run: python3 -m unittest discover -s tests -v
+
+      - name: Check the repo contract
+        run: python3 scripts/contract.py check
 
       - name: Check every repository
         env:
@@ -131,3 +135,13 @@ jobs:
 
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
           exit "$(cat exit-code.txt)"
+
+      - name: List what each repo needs to have written
+        run: |
+          set -Eeuo pipefail
+          # A need that is still open is a report, not a failed run. The exit code
+          # stays in the log so a real contract error is visible.
+          code=0
+          python3 scripts/contract.py state clones --out status/contract-state.json || code=$?
+          python3 scripts/contract.py message --state status/contract-state.json >> "$GITHUB_STEP_SUMMARY" || true
+          echo "Contract run exit code: ${code} (1 means a need is still open)."
