@@ -119,9 +119,7 @@
           "path": ".github/workflows/check-workflows.yml",
           "cron": "23 3 * * *",
           "period_minutes": 1440,
-          "requires": [
-            "GH_TOKEN"
-          ]
+          "requires": []
         },
         {
           "name": "uptime",
@@ -143,7 +141,7 @@
         }
       ],
       "missing_secrets": [
-        "GH_TOKEN"
+        "UPTIME_TOKEN"
       ]
     }
   ]

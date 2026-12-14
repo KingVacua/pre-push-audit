@@ -1,7 +1,7 @@
 # To-do list
 
 Project: the KingVacua GitHub repositories. 18 repos, branch main, owner KingVacua.
-Kept for Jermont Powell. Last update: 2026-12-14 18:40.
+Kept for Jermont Powell. Last update: 2026-12-14 21:30.
 
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
@@ -10,27 +10,27 @@ https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 
 Newest first. Ask a reader for this section to see what is new.
 
+- 2026-12-14 21:30: the `workflow checker` on main was red at the step `Check every repository`, because that step stopped on a missing `GH_TOKEN` secret before it checked anything. It now reads the 18 repositories from `contract/contract.json`, so no secret is needed. That let the check run for the first time: it found one real gap, `apollyon-core` had no workflow, and that repo now has `ci.yml`. 121 tests.
 - 2026-12-14 18:40: the repos now share one contract. `contract/contract.json` says what each repo must have, when to write it and who writes it. `status/contract-state.json` holds the open items and one short note per reader. First run: 18 repos, 2 ready, 17 open (16 keepalive files, 1 dependabot file). 110 tests.
 - 2026-12-14 12:45: the 24/7 layer is built. A heartbeat runs every 15 minutes and writes status/health.json. A weekly workflow audit runs on Mondays and opens an issue. The checker now holds 19 rules, with 84 tests.
 - 2026-12-14 12:28: vacua-site is ready to go live. Signup sends one confirmation email. The canon panel is built but off, because Canon has no approved character yet.
 - 2026-12-14 12:00: the hardening batch finished. 19 pull requests merged on 18 repos.
 - 2026-12-14 11:06: file created with the audit findings.
 
-Status: main is green in every repo with a workflow. One repo, apollyon-core, has no workflow at all.
+Status: every repo has a workflow. `apollyon-core` got `ci.yml` on 2026-12-14.
 
 ## 1. Waiting on Jermont
 
-- [ ] Add GH_TOKEN to pre-push-audit. The nightly checker and the heartbeat stop at this guard and show red until it exists.
 - [ ] Add UPTIME_TOKEN to pre-push-audit. Fine-grained, Contents read and write plus Actions read and write on all repos. The heartbeat cannot read or restart anything without it.
 - [ ] Add NOTION_TOKEN to VacuaInterval. The drift check cannot pass without it.
 - [ ] Turn on branch protection or a ruleset for main. No repo has one. Orca heartbeat writes to main.
-- [ ] Decide what apollyon-core is for. It has no workflow, so it is the one finding the weekly audit reports. Add a test command and it gets CI.
+- [ ] Decide what apollyon-core is for. It now has CI that checks its keepalive and dependabot files, so the checker is quiet. Add the test command to that job when code lands.
 - [ ] Go live with vacua-site: a Resend account and key, the Render blueprint click, then move the free database to a paid plan before sharing the link.
 - [ ] Give one canon character, a name and one line. The site panel and the game chapter both wait on this.
 
 ## 2. Then
 
-- [ ] Write the 16 missing `.github/keepalive.md` files, and `.github/dependabot.yml` in apollyon-core. `python3 scripts/contract.py render <checkout> --out out/contract` writes the exact text.
+- [ ] Add a check that a repository new on GitHub is in the contract. `scripts/repo_list.py` warns in the run log; nothing stops a new repo from waiting.
 - [ ] Add the other 12 repos to `uptime/health-table.json`, so the heartbeat writes their keepalive file itself.
 - [ ] One playable chapter in RiftWardens, so the game and the book open together.
 - [ ] Fix the Orca README test count. It says 17 standard-library tests, the real count is 88.
@@ -38,6 +38,7 @@ Status: main is green in every repo with a workflow. One repo, apollyon-core, ha
 
 ## 3. Done
 
+- [x] Write the 17 missing contract files (16 keepalive files, this repo's included, and apollyon-core's dependabot file), one pull request per repo. 18 repos ready, 0 open.
 - [x] Audit all 18 repos: 172 findings, every one fixed or reported.
 - [x] Harden: permissions, secrets off the command line, fail-loud secret guards, concurrency, timeouts, wider scopes cut, 68 pins commented, schedules spaced, Dependabot in 17 repos.
 - [x] 24/7 layer: heartbeat every 15 minutes, self-heal once, monthly keepalive, maintenance window 02:00 to 03:00 America/Chicago, no two jobs on the same minute.

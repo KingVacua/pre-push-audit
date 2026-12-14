@@ -45,47 +45,28 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: |
           set -Eeuo pipefail
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error title=GH_TOKEN missing::Add a GH_TOKEN secret that can read every repository."
-            {
-              echo '## Workflow checker skipped'
-              echo ''
-              echo 'The `GH_TOKEN` secret is not set in this repository, so this run had no token to list or clone the other repos.'
-              echo 'It stopped before it touched any other repository. No repo was changed and no finding was produced.'
-              echo ''
-              echo 'To turn the check on, add a repository secret named `GH_TOKEN` (a fine-grained token with Contents: read on every KingVacua repo). The next run will then check all repositories.'
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
 
-          python3 - <<'PY' > repos.txt
-          import json, os, urllib.request
-          request = urllib.request.Request(
-              "https://api.github.com/user/repos?per_page=100&affiliation=owner&sort=full_name",
-              headers={
-                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
-                  "Accept": "application/vnd.github+json",
-                  "User-Agent": "pre-push-audit-workflow-checker",
-              },
-          )
-          with urllib.request.urlopen(request) as response:
-              for repo in json.load(response):
-                  if repo.get("fork") or repo.get("archived"):
-                      continue
-                  print(repo["full_name"])
-          PY
+          # The repositories come from the contract, so this step needs no token.
+          # `repo_list.py` also asks GitHub, without a token, for the public
+          # repositories of the owner, and warns about one that the contract does
+          # not list yet. No repository is skipped in silence.
+          python3 scripts/repo_list.py --contract contract/contract.json > repos.txt
 
           echo "Repositories to check: $(wc -l < repos.txt)"
           mkdir -p clones
           : > findings.txt
           : > clone-errors.txt
           CANONICAL_HOOK="$PWD/hooks/pre-push-audit.sh"
-          # The token goes to git through the environment, not argv, so no other
-          # process on the runner can read it from a command line. The header
-          # authenticates the first request, as actions/checkout does.
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${GH_TOKEN}")"
+          # A public repository clones without a token. The token is optional and is
+          # used only when a repository is private. It goes to git through the
+          # environment, not argv, so no other process on the runner can read it
+          # from a command line. The header authenticates the first request, as
+          # actions/checkout does.
+          if [ -n "${GH_TOKEN:-}" ]; then
+            export GIT_CONFIG_COUNT=1
+            export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${GH_TOKEN}")"
+          fi
           while read -r repo; do
             [ -n "$repo" ] || continue
             target="clones/${repo#*/}"
@@ -114,6 +95,11 @@ jobs:
           lines.append("- Findings: %d" % len(findings))
           if clones:
               lines.append("- Clone errors: %s" % ", ".join(clones))
+              lines.append("")
+              lines.append(
+                  "A repository that does not clone is private, renamed or gone. A private "
+                  "repository needs a `GH_TOKEN` secret with Contents: read."
+              )
           if rules:
               lines.append("")
               lines.append("| Rule | Findings |")
