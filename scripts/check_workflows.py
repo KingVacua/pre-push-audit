@@ -16,6 +16,8 @@ Rules:
     P6 A test job must run where its package is importable.
     P7 A `paths:` filter must include the test files it gates.
     P8 A step that needs a token must fail when the token is empty.
+    P9 A change that touches only .github/workflows/** must start a job on a
+       pull request and on a direct push to main.
 
 Plain Python 3, no third-party packages. The reader below handles only the
 subset of YAML that GitHub workflows use: block maps, block lists, `|` and `>`
@@ -800,6 +802,95 @@ def check_p8(doc):
     return out
 
 
+# Paths that stand for a change which touches only workflow files.
+WORKFLOW_CHANGE_PATHS = (".github/workflows/validate.yml", ".github/workflows/ci.yaml")
+
+
+def _trigger_events(triggers):
+    """Event names listed under `on:`, plus the node for each event."""
+    if isinstance(triggers, list):
+        return {e for e in triggers if isinstance(e, str)}, {}
+    if isinstance(triggers, str):
+        return {triggers}, {}
+    if isinstance(triggers, dict):
+        return set(triggers), triggers
+    return set(), {}
+
+
+def _matches_any(patterns, path):
+    return any(isinstance(p, str) and not p.startswith("!") and glob_match(p, path) for p in patterns)
+
+
+def starts_for_workflow_change(triggers, event):
+    """True when a change that touches only a workflow file starts `event`."""
+    events, config = _trigger_events(triggers)
+    if event not in events:
+        return False
+    node = config.get(event)
+    if not isinstance(node, dict):
+        return True  # no filter: the event runs on every change
+    paths = node.get("paths")
+    if isinstance(paths, list) and paths:
+        if not any(_matches_any(paths, path) for path in WORKFLOW_CHANGE_PATHS):
+            return False
+    ignored = node.get("paths-ignore")
+    if isinstance(ignored, list) and ignored:
+        if all(_matches_any(ignored, path) for path in WORKFLOW_CHANGE_PATHS):
+            return False
+    if event == "push":
+        branches = node.get("branches")
+        if isinstance(branches, list) and branches and not _matches_any(branches, "main"):
+            return False
+        unpushed = node.get("branches-ignore")
+        if isinstance(unpushed, list) and unpushed and _matches_any(unpushed, "main"):
+            return False
+    return True
+
+
+def check_p9(docs, repo_name):
+    """A change that touches only workflow files must start a job.
+
+    `docs` holds (relative path, output label, parsed doc) for every workflow
+    file in the repo, because this rule needs all of them at once. Returns
+    (label, line, rule, message) because a repo with no workflow file has no
+    label of its own.
+    """
+    out = []
+    if not docs:
+        return [
+            (
+                "%s/.github/workflows/" % repo_name if repo_name else ".github/workflows/",
+                1,
+                "P9",
+                "no workflow file exists, so a change that touches only .github/workflows/** "
+                "starts no job on a pull request or on a direct push to main. Add "
+                ".github/workflows/ci.yml with `on: [push, pull_request]` and a job that runs on it.",
+            )
+        ]
+    for event, human in (("pull_request", "a pull request"), ("push", "a direct push to main")):
+        if any(starts_for_workflow_change(doc.data.get("on"), event) for _rel, _label, doc in docs):
+            continue
+        listed = [d for d in docs if event in _trigger_events(d[2].data.get("on"))[0]]
+        for rel, label, doc in (listed or docs[:1]):
+            events = _trigger_events(doc.data.get("on"))[0]
+            if event in events:
+                what = "the %s trigger of %s is filtered out" % (event, rel)
+                fix = "Add '.github/workflows/**' to its paths list, or remove the paths filter."
+            else:
+                what = "%s has no %s trigger" % (rel, event)
+                fix = "Add `%s:` to its `on:` block." % event
+            out.append(
+                (
+                    label,
+                    doc.line(("on", event)),
+                    "P9",
+                    "a change that touches only .github/workflows/** starts no job on %s: %s. %s"
+                    % (human, what, fix),
+                )
+            )
+    return out
+
+
 # --------------------------------------------------------------------------- #
 # Runner
 # --------------------------------------------------------------------------- #
@@ -814,11 +905,13 @@ def workflow_files(root):
 
 def check_repo(root, repo_name):
     findings = []
+    docs = []
     for path in workflow_files(root):
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         label = "%s/%s" % (repo_name, rel) if repo_name else rel
         with open(path, encoding="utf-8") as handle:
             doc = load_yaml(handle.read())
+        docs.append((rel, label, doc))
         for group in (
             check_p1(doc),
             check_p2(doc),
@@ -831,6 +924,8 @@ def check_repo(root, repo_name):
         ):
             for line, rule, message in group:
                 findings.append((label, int(line), rule, message))
+    for label, line, rule, message in check_p9(docs, repo_name):
+        findings.append((label, int(line), rule, message))
     unique, seen = [], set()
     for finding in findings:
         if finding in seen:
