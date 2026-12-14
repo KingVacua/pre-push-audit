@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run every workflow rule on one repository checkout.
 
-P1 to P9 live in `check_workflows.py`, P11 to P19 in `hardening_rules.py`. This
-file runs both and prints one list.
+P1 to P9 live in `check_workflows.py`, P11 to P19 in `hardening_rules.py`, and
+P20 in `collect_rules.py`. This file runs all three and prints one list.
 
 Usage:
     python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name]
@@ -20,12 +20,17 @@ import os
 import sys
 
 import check_workflows
+import collect_rules
 import hardening_rules
 
 
 def check_repo(root, repo_name):
-    """Every finding in one checkout, from both rule sets, in one sorted list."""
-    findings = check_workflows.check_repo(root, repo_name) + hardening_rules.check_repo(root, repo_name)
+    """Every finding in one checkout, from every rule set, in one sorted list."""
+    findings = (
+        check_workflows.check_repo(root, repo_name)
+        + hardening_rules.check_repo(root, repo_name)
+        + collect_rules.check_repo(root, repo_name)
+    )
     unique, seen = [], set()
     for finding in findings:
         if finding in seen:

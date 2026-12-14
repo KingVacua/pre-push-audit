@@ -1,4 +1,4 @@
-# Runs the workflow checker on every KingVacua repo once a week, reads the repo
+# Runs the workflow checker (rules P1 to P20) on every KingVacua repo once a week, reads the repo
 # contract to see what each repo still needs written, writes
 # `reports/weekly-audit.md`, and keeps one issue named "Weekly workflow audit"
 # as the place to read both. With no finding and no open need it closes that
@@ -74,7 +74,7 @@ jobs:
               cat "$work/findings-only.txt"
               echo '```'
             else
-              echo "No finding. Every workflow file passes rules P1 to P19."
+              echo "No finding. Every workflow file passes rules P1 to P20, and every test class is collected."
             fi
           } > reports/weekly-audit.md
           cp "$work/findings-only.txt" reports/weekly-audit-findings.txt
@@ -129,7 +129,7 @@ jobs:
           if [ "$FINDINGS" -eq 0 ] && [ "$NEEDS" -eq 0 ]; then
             echo "No finding and no open need this week."
             if [ -n "$number" ]; then
-              gh issue close "$number" --comment "No finding and no open need on this run. Every workflow file passes rules P1 to P19, and every repo has what the contract asks for."
+              gh issue close "$number" --comment "No finding and no open need on this run. Every workflow file passes rules P1 to P20, every test class is collected, and every repo has what the contract asks for."
             fi
             exit 0
           fi
