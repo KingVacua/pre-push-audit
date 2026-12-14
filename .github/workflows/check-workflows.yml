@@ -9,3 +9,114 @@ on:
     # Every night at 03:00 UTC.
     - cron: '0 3 * * *'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-checker
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: Test the checker
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Check every repository
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error title=GH_TOKEN missing::Add a GH_TOKEN secret that can read every repository."
+            {
+              echo '## Workflow checker skipped'
+              echo ''
+              echo 'The `GH_TOKEN` secret is not set in this repository, so this run had no token to list or clone the other repos.'
+              echo 'It stopped before it touched any other repository. No repo was changed and no finding was produced.'
+              echo ''
+              echo 'To turn the check on, add a repository secret named `GH_TOKEN` (a fine-grained token with Contents: read on every KingVacua repo). The next run will then check all repositories.'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          python3 - <<'PY' > repos.txt
+          import json, os, urllib.request
+          request = urllib.request.Request(
+              "https://api.github.com/user/repos?per_page=100&affiliation=owner&sort=full_name",
+              headers={
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json",
+                  "User-Agent": "pre-push-audit-workflow-checker",
+              },
+          )
+          with urllib.request.urlopen(request) as response:
+              for repo in json.load(response):
+                  if repo.get("fork") or repo.get("archived"):
+                      continue
+                  print(repo["full_name"])
+          PY
+
+          echo "Repositories to check: $(wc -l < repos.txt)"
+          mkdir -p clones
+          : > findings.txt
+          : > clone-errors.txt
+          while read -r repo; do
+            [ -n "$repo" ] || continue
+            target="clones/${repo#*/}"
+            if ! git -c http.extraheader="Authorization: Bearer ${GH_TOKEN}" \
+                 clone --depth 1 --quiet "https://github.com/${repo}.git" "$target"; then
+              echo "$repo" >> clone-errors.txt
+              continue
+            fi
+            python3 scripts/check_workflows.py "$target" --repo-name "$repo" >> findings.txt || true
+          done < repos.txt
+
+          python3 - <<'PY'
+          import pathlib
+          findings = [line for line in pathlib.Path("findings.txt").read_text().splitlines() if ": P" in line]
+          clones = [line for line in pathlib.Path("clone-errors.txt").read_text().splitlines() if line.strip()]
+          checked = len([line for line in pathlib.Path("repos.txt").read_text().splitlines() if line.strip()])
+
+          rules = {}
+          for line in findings:
+              rule = line.split(": ")[1].split(" ")[0]
+              rules[rule] = rules.get(rule, 0) + 1
+
+          lines = ["# Workflow checker", ""]
+          lines.append("- Repositories checked: %d" % checked)
+          lines.append("- Findings: %d" % len(findings))
+          if clones:
+              lines.append("- Clone errors: %s" % ", ".join(clones))
+          if rules:
+              lines.append("")
+              lines.append("| Rule | Findings |")
+              lines.append("| --- | --- |")
+              for rule in sorted(rules):
+                  lines.append("| %s | %d |" % (rule, rules[rule]))
+          lines.append("")
+          if findings:
+              lines.append("```")
+              lines.extend(findings)
+              lines.append("```")
+          else:
+              lines.append("No finding. Every workflow file passes the rules.")
+          text = "\n".join(lines) + "\n"
+          pathlib.Path("summary.md").write_text(text)
+          print(text)
+          pathlib.Path("exit-code.txt").write_text("1" if findings or clones else "0")
+          PY
+
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$(cat exit-code.txt)"
