@@ -40,6 +40,14 @@ jobs:
           set -Eeuo pipefail
           if [ -z "${GH_TOKEN:-}" ]; then
             echo "::error title=GH_TOKEN missing::Add a GH_TOKEN secret that can read every repository."
+            {
+              echo '## Workflow checker skipped'
+              echo ''
+              echo 'The `GH_TOKEN` secret is not set in this repository, so this run had no token to list or clone the other repos.'
+              echo 'It stopped before it touched any other repository. No repo was changed and no finding was produced.'
+              echo ''
+              echo 'To turn the check on, add a repository secret named `GH_TOKEN` (a fine-grained token with Contents: read on every KingVacua repo). The next run will then check all repositories.'
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
