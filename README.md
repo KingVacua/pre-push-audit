@@ -73,6 +73,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P10 on every KingVacua repo |
+| `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
 
 ## Requirements
 
