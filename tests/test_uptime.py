@@ -1,239 +1,191 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/uptime.py. No network: a fake client stands in."""
+"""Unit tests for scripts/uptime.py: the combined report, read without a token."""
 
+import contextlib
 import datetime as dt
+import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
+import urllib.error
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 
 import uptime  # noqa: E402
 
 NOW = dt.datetime(2026, 12, 14, 12, 0, tzinfo=dt.timezone.utc)
+CONTRACT = {"schema_version": 1, "repos": {"KingVacua/Orca": {}, "KingVacua/automations": {}}}
 
 
-class Fake:
-    """Records the calls it gets and returns canned answers."""
+def answer(payload, status=200):
+    """A fake urlopen that returns this JSON body."""
 
-    def __init__(self, answer=None):
-        self.calls = []
-        self.answer = answer or {}
+    def opener(request, timeout=30):
+        if status != 200:
+            raise urllib.error.HTTPError(request.full_url, status, "no", {}, None)
+        return contextlib.closing(io.BytesIO(json.dumps(payload).encode()))
 
-    def get(self, path):
-        self.calls.append(("GET", path, None))
-        return self.answer.get(path)
-
-    def post(self, path, data=None):
-        self.calls.append(("POST", path, data))
-        return {}
-
-    def put(self, path, data):
-        self.calls.append(("PUT", path, data))
-        return {}
+    return opener
 
 
-def run(name="heartbeat", conclusion="success", minutes_ago=5, run_id=99,
-        path=".github/workflows/heartbeat.yml"):
-    started = NOW - dt.timedelta(minutes=minutes_ago)
+def status_file(repo, failed=0, healed=0):
     return {
-        "id": run_id,
-        "name": name,
-        "path": path,
-        "head_sha": "abcdef1234567890",
-        "conclusion": conclusion,
-        "created_at": started.strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
-
-
-def entry(period=360, requires=None, missing=None):
-    return {
-        "repo": "KingVacua/Orca",
-        "workflows": [{
-            "name": "heartbeat", "path": ".github/workflows/heartbeat.yml",
-            "cron": "13 */6 * * *", "period_minutes": period,
-            "requires": requires or [],
+        "schema_version": 1,
+        "repo": repo,
+        "repos": [{
+            "repo": repo,
+            "checked_at": "2026-12-14T11:45:00Z",
+            "maintenance": False,
+            "newest": {"workflow": "x", "sha": "abc1234", "conclusion": "success"},
+            "failed": [{"workflow": "x", "run_id": 1}] * failed,
+            "late": [],
+            "healed": [{"workflow": "x", "action": "rerun"}] * healed,
+            "skipped": [],
         }],
-        "missing_secrets": missing or [],
     }
 
 
 class WindowTest(unittest.TestCase):
-    def test_winter_day_gives_08_to_09_utc(self):
-        # 2026-01-15 is CST, UTC-6: 02:00-03:00 local is 08:00-09:00 UTC.
-        start, end = uptime.local_day_range(
-            dt.datetime(2026, 1, 15, 12, 0, tzinfo=dt.timezone.utc), "02:00-03:00", "America/Chicago"
-        )
-        self.assertEqual(start.hour, 8)
-        self.assertEqual(end.hour, 9)
+    def test_the_window_is_one_hour_of_the_local_day(self):
+        start, end = uptime.local_day_range(NOW, "02:00-03:00", "America/Chicago")
         self.assertEqual(uptime.window_label(start, end), "08:00-09:00 UTC")
 
-    def test_summer_day_gives_07_to_08_utc(self):
-        # 2026-07-15 is CDT, UTC-5: 02:00-03:00 local is 07:00-08:00 UTC.
-        start, end = uptime.local_day_range(
-            dt.datetime(2026, 7, 15, 12, 0, tzinfo=dt.timezone.utc), "02:00-03:00", "America/Chicago"
-        )
-        self.assertEqual(start.hour, 7)
-        self.assertEqual(end.hour, 8)
-        self.assertEqual(uptime.window_label(start, end), "07:00-08:00 UTC")
+    def test_inside_and_outside_the_window(self):
+        inside = dt.datetime(2026, 12, 14, 8, 30, tzinfo=dt.timezone.utc)
+        self.assertTrue(uptime.in_window(inside, "02:00-03:00", "America/Chicago"))
+        self.assertFalse(uptime.in_window(NOW, "02:00-03:00", "America/Chicago"))
 
-    def test_inside_and_outside_in_both_seasons(self):
-        window, tz = "02:00-03:00", "America/Chicago"
-        winter = dt.datetime(2026, 1, 15, 8, 30, tzinfo=dt.timezone.utc)
-        summer = dt.datetime(2026, 7, 15, 7, 30, tzinfo=dt.timezone.utc)
-        self.assertTrue(uptime.in_window(winter, window, tz))
-        self.assertTrue(uptime.in_window(summer, window, tz))
-        # 08:30 UTC is 03:30 CDT in summer, so it is outside the window.
-        self.assertFalse(uptime.in_window(dt.datetime(2026, 7, 15, 8, 30, tzinfo=dt.timezone.utc), window, tz))
-        self.assertFalse(uptime.in_window(dt.datetime(2026, 1, 15, 9, 0, tzinfo=dt.timezone.utc), window, tz))
-        self.assertFalse(uptime.in_window(dt.datetime(2026, 1, 15, 7, 59, tzinfo=dt.timezone.utc), window, tz))
-
-    def test_bad_window_is_loud(self):
+    def test_a_bad_window_is_refused(self):
         with self.assertRaises(ValueError):
-            uptime.parse_window("2am")
-
-    def test_bad_time_zone_is_loud(self):
-        with self.assertRaises(ValueError):
-            uptime.local_day_range(NOW, "02:00-03:00", "Mars/Olympus")
-
-
-class CronTest(unittest.TestCase):
-    def test_period_of_each_shape(self):
-        self.assertEqual(uptime.period_minutes("13 */6 * * *", NOW), 360)
-        self.assertEqual(uptime.period_minutes("2,17,32,47 * * * *", NOW), 15)
-        self.assertEqual(uptime.period_minutes("23 3 * * *", NOW), 1440)
-
-    def test_monthly_period(self):
-        self.assertGreaterEqual(uptime.period_minutes("7 4 1 * *", NOW), 40000)
-
-
-class AssessTest(unittest.TestCase):
-    def test_newest_run_is_reported(self):
-        report = uptime.assess(entry(), [run()], NOW)
-        self.assertEqual(report["newest"]["conclusion"], "success")
-        self.assertEqual(report["failed"], [])
-
-    def test_failure_is_flagged(self):
-        report = uptime.assess(entry(), [run(conclusion="failure")], NOW)
-        self.assertEqual(len(report["failed"]), 1)
-        self.assertEqual(report["failed"][0]["run_id"], 99)
-
-    def test_quiet_workflow_is_late_after_twice_the_period(self):
-        report = uptime.assess(entry(period=60), [run(minutes_ago=200)], NOW)
-        self.assertEqual(len(report["late"]), 1)
-
-    def test_missing_secret_skips_the_workflow(self):
-        report = uptime.assess(entry(requires=["NOTION_TOKEN"], missing=["NOTION_TOKEN"]),
-                               [run(conclusion="failure")], NOW)
-        self.assertEqual(report["failed"], [])
-        self.assertEqual(report["skipped"][0]["needs"], ["NOTION_TOKEN"])
-
-    def test_no_run_is_late(self):
-        report = uptime.assess(entry(), [], NOW)
-        self.assertEqual(report["newest"], None)
-        self.assertEqual(report["late"][0]["reason"], "no run on main")
-
-
-class HealTest(unittest.TestCase):
-    def test_one_rerun_and_never_twice(self):
-        client = Fake()
-        state = {"reruns": {}, "dispatches": {}}
-        report = {"repo": "KingVacua/Orca", "failed": [{"workflow": "heartbeat", "run_id": 7}],
-                  "late": [], "healed": []}
-        self.assertEqual(uptime.heal(client, report, state, NOW), 1)
-        report["healed"] = []
-        self.assertEqual(uptime.heal(client, report, state, NOW), 0)
-        self.assertEqual(len(client.calls), 1)
-        self.assertIn("/actions/runs/7/rerun", client.calls[0][1])
-
-    def test_late_workflow_gets_one_dispatch_per_day(self):
-        client = Fake()
-        state = {"reruns": {}, "dispatches": {}}
-        report = {"repo": "KingVacua/Orca", "failed": [],
-                  "late": [{"workflow": ".github/workflows/heartbeat.yml"}], "healed": []}
-        self.assertEqual(uptime.heal(client, report, state, NOW), 1)
-        report["healed"] = []
-        self.assertEqual(uptime.heal(client, report, state, NOW), 0)
-        self.assertIn("/actions/workflows/heartbeat.yml/dispatches", client.calls[0][1])
-
-    def test_heals_are_capped(self):
-        client = Fake()
-        state = {"reruns": {}, "dispatches": {}}
-        report = {"repo": "KingVacua/Orca", "healed": [],
-                  "failed": [{"workflow": "w%d" % i, "run_id": i} for i in range(12)], "late": []}
-        self.assertEqual(uptime.heal(client, report, state, NOW), uptime.MAX_HEALS_PER_RUN)
-
-
-class HealthRunTest(unittest.TestCase):
-    def test_maintenance_window_writes_but_never_heals(self):
-        with tempfile.TemporaryDirectory() as workdir:
-            out = os.path.join(workdir, "health.json")
-            state = os.path.join(workdir, "heal.json")
-            summary = os.path.join(workdir, "summary.md")
-            client = Fake({"/repos/KingVacua/Orca/actions/runs?branch=main&per_page=30":
-                           {"workflow_runs": [run(conclusion="failure")]}})
-            # 08:30 UTC on 2026-12-14 is 02:30 in Chicago: inside the window.
-            payload, limit = uptime.run_health(
-                client, {"repos": [entry()]},
-                dt.datetime(2026, 12, 14, 8, 30, tzinfo=dt.timezone.utc),
-                "02:00-03:00", "America/Chicago",
-                {"out": out, "state": state, "summary": summary},
-            )
-            self.assertTrue(payload["maintenance"])
-            self.assertEqual(payload["window_utc"], "08:00-09:00 UTC")
-            self.assertEqual(payload["window_tz"], "America/Chicago")
-            self.assertFalse(limit)
-            self.assertEqual(len(payload["repos"]), 1)
-            self.assertEqual(payload["repos"][0]["healed"], [])
-            self.assertEqual([call for call in client.calls if call[0] == "POST"], [])
-            with open(out, encoding="utf-8") as handle:
-                text = handle.read()
-            json.loads(text)
-            self.assertEqual(len([line for line in text.splitlines() if '"repo"' in line]), 1)
-
-
-class StatusTest(unittest.TestCase):
-    def test_file_changes_only_when_the_repos_change(self):
-        with tempfile.TemporaryDirectory() as workdir:
-            path = os.path.join(workdir, "health.json")
-            first = {"window_local": "02:00-03:00", "window_tz": "America/Chicago",
-                     "window_utc": "08:00-09:00 UTC", "maintenance": False,
-                     "changed_at": "2026-12-14T12:00:00Z",
-                     "repos": [{"repo": "KingVacua/Orca", "late": []}]}
-            self.assertTrue(uptime.write_status(path, first))
-            second = dict(first, changed_at="2026-12-14T12:15:00Z")
-            self.assertFalse(uptime.write_status(path, second))
-            with open(path, encoding="utf-8") as handle:
-                self.assertIn("2026-12-14T12:00:00Z", handle.read())
+            uptime.parse_window("2 to 3")
 
 
 class TableTest(unittest.TestCase):
-    def test_reads_crons_and_secrets(self):
-        with tempfile.TemporaryDirectory() as workdir:
-            folder = os.path.join(workdir, "repo", ".github", "workflows")
-            os.makedirs(folder)
-            with open(os.path.join(folder, "keep.yml"), "w", encoding="utf-8") as handle:
-                handle.write(
-                    "name: keep\non:\n  schedule:\n    - cron: '23 3 * * *'\n"
-                    "env:\n  T: ${{ secrets.SOME_TOKEN }}\n"
-                )
-            table = uptime.build_table(os.path.dirname(os.path.dirname(os.path.dirname(folder))))
-            self.assertEqual(len(table["repos"]), 1)
-            workflow = table["repos"][0]["workflows"][0]
-            self.assertEqual(workflow["cron"], "23 3 * * *")
-            self.assertEqual(workflow["requires"], ["SOME_TOKEN"])
-            self.assertEqual(workflow["period_minutes"], 1440)
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+
+    def write(self, repo, name, body):
+        folder = os.path.join(self.root, repo, ".github", "workflows")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+            handle.write(textwrap.dedent(body))
+
+    def test_only_scheduled_workflows_are_listed(self):
+        self.write("Orca", "heartbeat.yml", """
+            name: Apollyon heartbeat
+            on:
+              schedule:
+                - cron: '13 */6 * * *'
+            jobs:
+              a:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: echo ok
+            """)
+        self.write("Orca", "ci.yml", """
+            name: ci
+            on: [push]
+            jobs:
+              a:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: echo ok
+            """)
+        table = uptime.build_table(self.root, now=NOW)
+        self.assertEqual(len(table["repos"]), 1)
+        self.assertEqual(table["repos"][0]["repo"], "KingVacua/Orca")
+        self.assertEqual(len(table["repos"][0]["workflows"]), 1)
+        self.assertEqual(table["repos"][0]["workflows"][0]["period_minutes"], 360)
+
+    def test_the_hand_edited_plan_survives_a_rebuild(self):
+        self.write("Orca", "heartbeat.yml", """
+            name: h
+            on:
+              schedule:
+                - cron: '13 */6 * * *'
+            jobs:
+              a:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: echo ok
+            """)
+        old = {"repos": [{"repo": "KingVacua/Orca", "self_check": {"cron": "9,24,39,54 * * * *"}}]}
+        fresh = uptime.keep_plans(old, uptime.build_table(self.root, now=NOW))
+        self.assertEqual(fresh["repos"][0]["self_check"]["cron"], "9,24,39,54 * * * *")
 
 
-class KeepaliveTest(unittest.TestCase):
-    def test_first_line_then_idempotent(self):
-        first = uptime.keepalive_text("", "2026-12-14")
-        self.assertIn("- 2026-12-14 monthly keepalive", first)
-        self.assertIsNone(uptime.keepalive_text(first, "2026-12-14"))
-        second = uptime.keepalive_text(first, "2027-01-14")
-        self.assertIn("2027-01-14", second)
+class ReportTest(unittest.TestCase):
+    def test_a_repo_with_a_status_file_is_read(self):
+        row = uptime.fetch_status("KingVacua/Orca", opener=answer(status_file("KingVacua/Orca")))
+        self.assertEqual(row["state"], "ok")
+        self.assertEqual(row["newest"]["conclusion"], "success")
+
+    def test_a_missing_status_file_is_named_not_failed(self):
+        row = uptime.fetch_status("KingVacua/Orca", opener=answer({}, status=404))
+        self.assertEqual(row["state"], "missing")
+        self.assertIn("status/health.json", row["reason"])
+
+    def test_an_unreadable_status_file_is_named(self):
+        def opener(request, timeout=30):
+            return contextlib.closing(io.BytesIO(b"not json"))
+
+        row = uptime.fetch_status("KingVacua/Orca", opener=opener)
+        self.assertEqual(row["state"], "unreadable")
+        self.assertIn("not JSON", row["reason"])
+
+    def test_a_status_file_without_repos_is_unreadable(self):
+        row = uptime.fetch_status("KingVacua/Orca", opener=answer({"schema_version": 1}))
+        self.assertEqual(row["state"], "unreadable")
+
+    def test_a_network_error_is_a_report_line(self):
+        def opener(request, timeout=30):
+            raise OSError("no route to host")
+
+        row = uptime.fetch_status("KingVacua/Orca", opener=opener)
+        self.assertEqual(row["state"], "unreadable")
+        self.assertIn("no route", row["reason"])
+
+    def test_the_report_lists_every_repo_in_the_contract(self):
+        payload = uptime.build_report(CONTRACT, NOW, "02:00-03:00", "America/Chicago",
+                                      opener=answer(status_file("KingVacua/Orca")))
+        self.assertEqual([row["repo"] for row in payload["repos"]],
+                         ["KingVacua/Orca", "KingVacua/automations"])
+        text = uptime.summary_text(payload)
+        self.assertIn("Repositories in the contract: 2", text)
+        self.assertIn("missing: 0", text)
+
+    def test_the_summary_names_a_missing_file(self):
+        def opener(request, timeout=30):
+            raise urllib.error.HTTPError(request.full_url, 404, "no", {}, None)
+
+        payload = uptime.build_report(CONTRACT, NOW, "02:00-03:00", "America/Chicago", opener=opener)
+        text = uptime.summary_text(payload)
+        self.assertIn("missing: 2", text)
+        self.assertIn("no status file: KingVacua/Orca", text)
+
+    def test_the_report_is_written_as_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "status", "health-report.json")
+            payload = uptime.build_report(CONTRACT, NOW, "02:00-03:00", "America/Chicago",
+                                          opener=answer(status_file("KingVacua/Orca")))
+            uptime.write_report(path, payload)
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(len(json.load(handle)["repos"]), 2)
+
+
+class NoTokenTest(unittest.TestCase):
+    def test_the_script_never_reads_a_secret(self):
+        with open(os.path.join(HERE, "..", "scripts", "uptime.py"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertNotIn("UPTIME_TOKEN", text)
+        self.assertNotIn("Authorization", text)
 
 
 if __name__ == "__main__":

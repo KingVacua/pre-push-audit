@@ -5,8 +5,7 @@
 # issue.
 #
 # The run needs no secret. The repos are public, so the clone works without a
-# token; when `UPTIME_TOKEN` exists the clone uses it and also reads private
-# repos. The issue is opened with this repository's own token.
+# token. The issue is opened with this repository's own token.
 name: weekly-audit
 
 on:
@@ -35,19 +34,8 @@ jobs:
 
       - name: Check every repo and write reports/weekly-audit.md
         id: check
-        env:
-          UPTIME_TOKEN: ${{ secrets.UPTIME_TOKEN }}
         run: |
           set -Eeuo pipefail
-          token="${UPTIME_TOKEN:-}"
-          if [ -n "$token" ]; then
-            # The token reaches git through the environment, never argv.
-            export GIT_CONFIG_COUNT=1
-            export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
-            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${token}")"
-          else
-            echo "No UPTIME_TOKEN: reading the public repos without a token."
-          fi
           work="$PWD/clones"
           mkdir -p "$work"
           : > "$work/findings.txt"

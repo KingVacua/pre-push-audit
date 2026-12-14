@@ -1,133 +1,66 @@
-# Keeps the KingVacua automation running: a heartbeat every 15 minutes, one
-# self-heal for a scheduled workflow that failed or went quiet, and one small
-# keepalive commit a month so GitHub does not switch a `schedule:` off.
+# Reads every repository's own status file and writes one combined report.
 #
-# The heartbeat writes `status/health.json`, one line per repo, and commits it
-# only when something changed. It never fixes anything inside the maintenance
-# window; in that hour it writes the status file and stops.
+# Each repository with a `schedule:` workflow heals itself: its own
+# `.github/workflows/self-check.yml` runs with its own token, re-runs or
+# re-enables its own workflows, and writes its own `status/health.json`. This
+# workflow does the one part that needs no token: it reads those files from the
+# public raw URL and commits one report.
+#
+# It never reads or heals another repository, and it needs no secret.
 name: uptime
 
 on:
   schedule:
-    # Every 15 minutes, off the busy :00 minute. The two `if:` strings below
-    # must match this value after any change.
+    # Every 15 minutes, off the busy :00 minute.
     - cron: '2,17,32,47 * * * *'
-    # Monthly keepalive and schedule-table refresh: day 1, 04:07 UTC.
-    - cron: '7 4 1 * *'
   workflow_dispatch:
-    inputs:
-      mode:
-        description: Run the heartbeat or the monthly maintenance
-        type: choice
-        options: [health, maintain]
-        default: health
-        required: true
 
 permissions:
-  contents: read   # every write goes through UPTIME_TOKEN, so the job token stays read-only
+  contents: write   # commit status/health-report.json
 
 concurrency:
-  group: uptime-${{ github.event.schedule || github.event.inputs.mode }}
+  group: uptime-report
   cancel-in-progress: false
 
 env:
-  # The maintenance window, as a local clock time in one time zone. The script
-  # works out the UTC range for the day it runs, so this stays 02:00-03:00 in
-  # winter and in summer: 08:00-09:00 UTC in CST, 07:00-08:00 UTC in CDT.
+  # The maintenance window, as a local clock time in one time zone. Each repo's
+  # self-check works out the UTC range for the day it runs, so this stays
+  # 02:00-03:00 in winter and in summer.
   MAINTENANCE_WINDOW: '02:00-03:00'
   MAINTENANCE_TZ: 'America/Chicago'
-  UPTIME_TABLE: uptime/health-table.json
-  UPTIME_STATUS: status/health.json
-  UPTIME_STATE: status/heal.json
+  UPTIME_REPORT: status/health-report.json
 
 jobs:
-  health:
-    name: Heartbeat and self-heal
-    if: github.event.schedule == '2,17,32,47 * * * *' || inputs.mode == 'health'
+  report:
+    name: Read the status files and write the report
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
           persist-credentials: false
 
-      - name: Read every repo, heal, and write the status file
-        env:
-          UPTIME_TOKEN: ${{ secrets.UPTIME_TOKEN }}
+      - name: Read every repo's own status file
         run: |
           set -Eeuo pipefail
-          if [ -z "${UPTIME_TOKEN:-}" ]; then
-            echo "::error title=UPTIME_TOKEN missing::Add a repository secret named UPTIME_TOKEN. It needs Contents: read on every KingVacua repo, Contents: write on every KingVacua repo, and Actions: write on every KingVacua repo. Without it the heartbeat can read and heal nothing."
-            exit 1
-          fi
-          status=0
-          python3 scripts/uptime.py health \
-            --table "$UPTIME_TABLE" \
-            --out "$UPTIME_STATUS" \
-            --state "$UPTIME_STATE" \
-            --window "$MAINTENANCE_WINDOW" \
-            --tz "$MAINTENANCE_TZ" || status=$?
-          if [ "$status" -eq 2 ]; then
-            echo "::warning title=API limit::The token reached its API limit. The run stopped cleanly after writing the status file."
-            exit 0
-          fi
-          exit "$status"
-
-      - name: Commit the status file when it changed
-        env:
-          UPTIME_TOKEN: ${{ secrets.UPTIME_TOKEN }}
-        run: |
-          set -Eeuo pipefail
-          git add -- "$UPTIME_STATUS" "$UPTIME_STATE"
-          if git diff --cached --quiet; then
-            echo "No change to $UPTIME_STATUS."
-            exit 0
-          fi
-          git -c user.name=uptime-heartbeat -c user.email=uptime@invalid \
-            commit -q -m "uptime: refresh health status"
-          # The token reaches git through the environment, never argv.
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${UPTIME_TOKEN}")"
-          git push --quiet origin HEAD:main
-
-  maintain:
-    name: Keepalive and schedule-table refresh
-    if: github.event.schedule == '7 4 1 * *' || inputs.mode == 'maintain'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: Make one small commit in every repo that has a schedule
-        env:
-          UPTIME_TOKEN: ${{ secrets.UPTIME_TOKEN }}
-        run: |
-          set -Eeuo pipefail
-          if [ -z "${UPTIME_TOKEN:-}" ]; then
-            echo "::error title=UPTIME_TOKEN missing::Add a repository secret named UPTIME_TOKEN. It needs Contents: read on every KingVacua repo, Contents: write on every KingVacua repo, and Actions: write on every KingVacua repo. Without it no keepalive commit is possible."
-            exit 1
-          fi
-          python3 scripts/uptime.py maintain \
-            --table "$UPTIME_TABLE" \
+          python3 scripts/uptime.py report \
+            --contract contract/contract.json \
+            --out "$UPTIME_REPORT" \
             --window "$MAINTENANCE_WINDOW" \
             --tz "$MAINTENANCE_TZ"
 
-      - name: Commit the schedule table when it changed
-        env:
-          UPTIME_TOKEN: ${{ secrets.UPTIME_TOKEN }}
+      - name: Commit the report when it changed
         run: |
           set -Eeuo pipefail
-          git add -- "$UPTIME_TABLE"
+          git add -- "$UPTIME_REPORT"
           if git diff --cached --quiet; then
-            echo "No change to $UPTIME_TABLE."
+            echo "No change to $UPTIME_REPORT."
             exit 0
           fi
-          git -c user.name=uptime-heartbeat -c user.email=uptime@invalid \
-            commit -q -m "uptime: refresh the schedule table"
+          git -c user.name=uptime-report -c user.email=uptime@invalid \
+            commit -q -m "uptime: refresh the combined report"
+          # The token reaches git through the environment, never argv.
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${UPTIME_TOKEN}")"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${{ github.token }}")"
           git push --quiet origin HEAD:main
