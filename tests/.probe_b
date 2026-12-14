@@ -1,0 +1,12 @@
+def hidden_tests(folder=HERE):
+    hidden = []
+    for name in sorted(os.listdir(folder)):
+        if not (name.startswith("test_") and name.endswith(".py")):
+            continue
+        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
+        for node in classes.values():
+            if _holds_tests(node) and not _is_case(node, classes):
+                hidden.append(f"{name}: class {node.name} is not a unittest.TestCase")
+    return hidden
