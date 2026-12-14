@@ -1,0 +1,20 @@
+# Repos the weekly audit checks, one per line, owner/name.
+# The list is here, not fetched from the API, so the run needs no token.
+KingVacua/ApollyonCore
+KingVacua/Helios
+KingVacua/Orca
+KingVacua/StepOne
+KingVacua/Stocks-Financial
+KingVacua/VacuaInterval
+KingVacua/VacuaInterval-Canon
+KingVacua/VacuaInterval-GraphicNovel
+KingVacua/VacuaInterval-RiftWardens
+KingVacua/apollyon-core
+KingVacua/automations
+KingVacua/db-hygiene-audit
+KingVacua/my-device
+KingVacua/pre-push-audit
+KingVacua/vacua-bridge
+KingVacua/vacua-inbox
+KingVacua/vacua-prompt-library
+KingVacua/vacua-site

@@ -1,6 +1,8 @@
 {
   "schema_version": 1,
-  "window_utc": "08:00-09:00",
+  "window_local": "02:00-03:00",
+  "window_tz": "America/Chicago",
+  "window_utc": "08:00-09:00 UTC",
   "maintenance": false,
   "changed_at": "",
   "repos": []

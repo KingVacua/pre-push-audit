@@ -71,9 +71,42 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `CHECKLIST.md` | Human checklist mirroring the automated gates |
 | `ci-audit.yml` | Copy-and-go GitHub Actions workflow for other repositories |
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
+| `scripts/hardening_rules.py` | Workflow checker — rules P11–P19 |
+| `scripts/check_all.py` | Runs both rule sets; this is the entry point |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P10 on every KingVacua repo |
+| `scripts/uptime.py` | Heartbeat, self-heal and keepalive |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P19 (`check_all.py`) on every KingVacua repo |
+| `.github/workflows/weekly-audit.yml` | Monday run of the checker on all 18 repos; writes `reports/weekly-audit.md` and keeps one issue |
+| `.github/workflows/heartbeat.yml` | Uptime heartbeat, self-heal, monthly keepalive |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
+
+## Checker rules
+
+P1–P9 are in `scripts/check_workflows.py` and tested in `tests/test_check_workflows.py`.
+P11–P19 are in `scripts/hardening_rules.py` and tested in `tests/test_hardening_rules.py`.
+`scripts/check_all.py` runs both.
+
+| Rule | Check |
+| --- | --- |
+| P1 | A check must match a marker, not exact content text. |
+| P2 | Every `uses:` action is pinned to a full 40-character SHA. |
+| P3 | Every pip requirement is pinned with `==`. |
+| P4 | Every shell script a workflow runs is mode 100755 in git. |
+| P5 | A later step that needs an earlier step checks that it ran. |
+| P6 | A test job runs where its package is importable. |
+| P7 | A `paths:` filter includes the test files it gates. |
+| P8 | A step that needs a token fails when the token is empty. |
+| P9 | A change that touches only `.github/workflows/**` starts a job on a pull request and on a push to main. |
+| P10 | A repo's `hooks/pre-push-audit.sh` matches the canonical copy (`check_hook_drift.py`). |
+| P11 | Every workflow has a `permissions:` block, at the top or on every job. |
+| P12 | Every job has `timeout-minutes`, unless it calls a reusable workflow with `uses:` at job level. |
+| P13 | Every workflow has `concurrency:`; a job that writes never sets `cancel-in-progress: true`. |
+| P14 | A checkout in a job that never pushes sets `persist-credentials: false`. |
+| P15 | No secret on a command line: a secret comes from `env:` only, and no step echoes one. |
+| P16 | A step that guards on a secret names that secret in its failure message. |
+| P17 | No two scheduled workflows in one repo start on the same minute. |
+| P18 | A repo that depends on a `schedule:` has a keepalive: a file or a job that writes `.github/keepalive.md`, or a scheduled job that commits. |
+| P19 | Every `uses:` pinned to a SHA carries the release in a comment, for example `# v4.2.2`. |
 
 ## Requirements
 

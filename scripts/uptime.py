@@ -2,9 +2,13 @@
 """Keep the KingVacua automation running: heartbeat, self-heal, keepalive.
 
 Usage:
-    python3 scripts/uptime.py health   --table T --out S --state H [--window 08:00-09:00]
-    python3 scripts/uptime.py maintain --table T [--window 08:00-09:00] [--note DATE]
+    python3 scripts/uptime.py health   --table T --out S --state H [--window 02:00-03:00] [--tz America/Chicago]
+    python3 scripts/uptime.py maintain --table T [--window 02:00-03:00] [--tz America/Chicago] [--note DATE]
     python3 scripts/uptime.py table    --source-root DIR --out T
+
+The maintenance window is a local clock time in one time zone. The tool works
+out the UTC range for the day it runs, so 02:00-03:00 is 08:00-09:00 UTC in
+winter and 07:00-08:00 UTC in summer.
 
 `health` reads one page of runs per repo, writes the status file, and heals a
 scheduled workflow that failed or went quiet (one re-run, never twice).
@@ -34,8 +38,11 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 API = "https://api.github.com"
+DEFAULT_WINDOW = "02:00-03:00"
+DEFAULT_TZ = "America/Chicago"
 KEEPALIVE_PATH = ".github/keepalive.md"
 MAX_HEALS_PER_RUN = 6
 MAX_STATE_ENTRIES = 400
@@ -109,15 +116,41 @@ def parse_window(text):
     return start, end
 
 
-def in_window(now, window, minutes=60):
-    """True when the UTC clock is inside the maintenance window."""
-    start, end = parse_window(window)
-    if start == end:
-        return False
-    minute = now.hour * 60 + now.minute
-    if start < end:
-        return start <= minute < end
-    return minute >= start or minute < end
+def local_day_range(now, window, tz):
+    """The UTC start and end of the local window on the local day of `now`.
+
+    `zoneinfo` reads the tz database, so a summer day gives a different UTC
+    range than a winter day. No third-party package is needed: `zoneinfo` is
+    in the standard library from Python 3.9, and the tz database comes from the
+    system or from the `tzdata` package.
+    """
+    try:
+        zone = ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise ValueError("unknown time zone %r (install tzdata if the system has no tz database)" % tz) from error
+    local = now.astimezone(zone)
+    start_minute, end_minute = parse_window(window)
+    midnight = dt.datetime.combine(local.date(), dt.time(0, 0), tzinfo=zone)
+    start = midnight + dt.timedelta(minutes=start_minute)
+    if end_minute > start_minute:
+        end = midnight + dt.timedelta(minutes=end_minute)
+    else:
+        end = midnight + dt.timedelta(minutes=end_minute + 24 * 60)
+    return start.astimezone(dt.timezone.utc), end.astimezone(dt.timezone.utc)
+
+
+def window_label(start, end):
+    return "%s-%s UTC" % (start.strftime("%H:%M"), end.strftime("%H:%M"))
+
+
+def in_window(now, window, tz=DEFAULT_TZ):
+    """True when the UTC clock is inside the local maintenance window."""
+    start, end = local_day_range(now, window, tz)
+    if start <= now < end:
+        return True
+    # A window that crosses local midnight also covers the early hours of today.
+    start, end = local_day_range(now - dt.timedelta(days=1), window, tz)
+    return start <= now < end
 
 
 def expand(field, low, high):
@@ -234,7 +267,7 @@ def build_table(source_root, owner="KingVacua", now=None):
 
 
 def keep_lists(old_table, new_table):
-    """Keep a hand-edited `missing_secrets` list when the table is refreshed."""
+    """Keep a hand-edited `missing_secrets` list and the generated time honest."""
     old = {entry["repo"]: entry for entry in old_table.get("repos", [])}
     for entry in new_table["repos"]:
         previous = old.get(entry["repo"])
@@ -328,15 +361,17 @@ def write_status(path, payload):
     lines = [
         "{",
         '  "schema_version": 1,',
+        '  "window_local": %s,' % json.dumps(payload["window_local"]),
+        '  "window_tz": %s,' % json.dumps(payload["window_tz"]),
         '  "window_utc": %s,' % json.dumps(payload["window_utc"]),
         '  "maintenance": %s,' % json.dumps(payload["maintenance"]),
         '  "changed_at": %s,' % json.dumps(payload["changed_at"]),
         '  "repos": [',
     ]
     body = [json.dumps(report, sort_keys=False) for report in payload["repos"]]
-    lines.append(",\n".join("    " + line for line in body) if body else "")
+    lines.append(",\n".join("    " + line for line in body))
     lines.extend(["  ]", "}"])
-    text = "\n".join(line for line in lines if line != "") + "\n"
+    text = "\n".join(lines) + "\n"
     old = None
     if os.path.exists(path):
         with open(path, encoding="utf-8") as handle:
@@ -367,11 +402,12 @@ def trim_state(state):
     return state
 
 
-def run_health(client, table, now, window, summary):
+def run_health(client, table, now, window, tz, summary):
     """One call per repo. Returns the status payload and a limit flag."""
     reports, heal_count, limit = [], 0, False
     state = trim_state(load_json(summary["state"], {"reruns": {}, "dispatches": {}}))
-    inside = in_window(now, window)
+    start, end = local_day_range(now, window, tz)
+    inside = in_window(now, window, tz)
     for entry in table["repos"]:
         try:
             page = client.get(
@@ -385,7 +421,9 @@ def run_health(client, table, now, window, summary):
             heal_count += heal(client, report, state, now)
         reports.append(report)
     payload = {
-        "window_utc": window,
+        "window_local": window,
+        "window_tz": tz,
+        "window_utc": window_label(start, end),
         "maintenance": inside,
         "changed_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "repos": reports,
@@ -401,11 +439,11 @@ def run_health(client, table, now, window, summary):
         handle.write(
             "## Uptime heartbeat\n\n"
             "- Repos read: %d of %d\n"
-            "- Maintenance window: %s (%s)\n"
+            "- Maintenance window: %s %s = %s (%s)\n"
             "- Failed: %d, late: %d, skipped for a missing secret: %d\n"
             "- Heals this run: %d\n"
             % (
-                len(reports), len(table["repos"]), window,
+                len(reports), len(table["repos"]), window, tz, window_label(start, end),
                 "inside, status file only" if inside else "outside",
                 failed, late, skipped, heal_count,
             )
@@ -432,10 +470,14 @@ def keepalive_text(old, today):
     return body + line
 
 
-def run_maintain(client, table, now, window, options):
+def run_maintain(client, table, now, window, tz, options):
     """One keepalive commit per repo with a schedule, then refresh the table."""
-    if in_window(now, window):
-        print("Maintenance window %s: no keepalive commit." % window)
+    start, end = local_day_range(now, window, tz)
+    if in_window(now, window, tz):
+        print(
+            "Maintenance window %s %s (%s): no keepalive commit."
+            % (window, tz, window_label(start, end))
+        )
         return 0
     today = options["note"] or now.strftime("%Y-%m-%d")
     touched = 0
@@ -451,13 +493,11 @@ def run_maintain(client, table, now, window, options):
         if text is None:
             print("%s: already kept alive today" % entry["repo"])
             continue
-        payload = {
+        client.put(path, {
             "message": "keepalive: %s" % today,
             "content": base64.b64encode(text.encode()).decode(),
-        }
-        if sha:
-            payload["sha"] = sha
-        client.put(path, payload)
+            **({"sha": sha} if sha else {}),
+        })
         touched += 1
         print("%s: keepalive commit" % entry["repo"])
     print("Keepalive commits: %d" % touched)
@@ -512,12 +552,14 @@ def main(argv=None):
     health.add_argument("--table", required=True)
     health.add_argument("--out", required=True)
     health.add_argument("--state", required=True)
-    health.add_argument("--window", default="08:00-09:00")
+    health.add_argument("--window", default=DEFAULT_WINDOW)
+    health.add_argument("--tz", default=DEFAULT_TZ)
     health.add_argument("--summary", default=os.environ.get("GITHUB_STEP_SUMMARY", os.devnull))
 
     maintain = sub.add_parser("maintain")
     maintain.add_argument("--table", required=True)
-    maintain.add_argument("--window", default="08:00-09:00")
+    maintain.add_argument("--window", default=DEFAULT_WINDOW)
+    maintain.add_argument("--tz", default=DEFAULT_TZ)
     maintain.add_argument("--note", default="")
 
     table = sub.add_parser("table")
@@ -536,10 +578,6 @@ def main(argv=None):
         print("Wrote %s with %d repos." % (args.out, len(fresh["repos"])))
         return 0
 
-    data = load_json(args.table, None)
-    if data is None:
-        print("::error::%s is missing." % args.table, file=sys.stderr)
-        return 1
     token = os.environ.get("UPTIME_TOKEN", "")
     if not token:
         print("::error::UPTIME_TOKEN is not set.", file=sys.stderr)
@@ -547,14 +585,22 @@ def main(argv=None):
     client = Client(token)
 
     if args.command == "health":
+        data = load_json(args.table, None)
+        if data is None:
+            print("::error::%s is missing." % args.table, file=sys.stderr)
+            return 1
         summary = {"out": args.out, "state": args.state, "summary": args.summary}
-        payload, limit = run_health(client, data, now, args.window, summary)
+        payload, limit = run_health(client, data, now, args.window, args.tz, summary)
         if limit:
             print("API limit reached after %d repos; the status file is written." % len(payload["repos"]))
             return 2
         return 0
 
-    run_maintain(client, data, now, args.window, {"note": args.note})
+    data = load_json(args.table, None)
+    if data is None:
+        print("::error::%s is missing." % args.table, file=sys.stderr)
+        return 1
+    run_maintain(client, data, now, args.window, args.tz, {"note": args.note})
     refresh_table(client, data, token, args.table)
     return 0
 
