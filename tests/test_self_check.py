@@ -266,6 +266,37 @@ class RenderTest(unittest.TestCase):
             if "git push" in line:
                 self.assertNotIn("token", line)
 
+    def test_the_rendered_push_rebases_before_it_pushes(self):
+        # The status job pushed, then the keepalive job's push was rejected
+        # because main had moved. Each push now takes the other commit first.
+        target = self.render()
+        with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        pushes = [index for index, line in enumerate(lines) if "git push --quiet origin HEAD:main" in line]
+        self.assertEqual(len(pushes), 2)
+        for index in pushes:
+            self.assertIn("git pull --rebase --quiet origin main", lines[index - 1])
+
+    def test_the_rendered_commit_takes_its_identity_from_the_environment(self):
+        # The first real run failed with "empty ident name": the -c user.name
+        # form did not apply on the runner. The four variables are exported at
+        # the top of the workflow, and no commit carries an inline identity.
+        target = self.render()
+        with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        for name in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+            self.assertIn("  %s: " % name, text)
+        self.assertNotIn("-c user.name", text)
+
+    def test_the_rendered_status_step_stages_the_whole_status_folder(self):
+        # The status file may be unchanged while the state file changed. Staging
+        # the folder commits both, and it does not stop on a file that is absent.
+        target = self.render()
+        with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("git add -A -- status", text)
+        self.assertNotIn('git add -- "$SELF_CHECK_STATUS"', text)
+
     def test_the_rendered_workflow_passes_every_rule(self):
         target = self.render()
         # The repo also needs a workflow that runs on a workflow-only change (P9).
