@@ -6,6 +6,13 @@ Kept for Jermont Powell. Last update: 2026-12-14.
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 
+## Recent changes
+
+Newest first. Each line says what changed and when. Ask a reader for this section to see what is new.
+
+- 2026-12-14 11:25: added this Recent changes section.
+- 2026-12-14 11:06: file created with the audit findings.
+
 Status: the repos are green. An audit on 2026-12-14 found 172 small gaps in 70 workflow files. The automation is fixing them now.
 
 ## 1. Open work, automated
