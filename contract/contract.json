@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-14",
+  "about": "One list of what each repo must have, when it must be written, and who writes it. scripts/contract.py reads this file. Edit it here, never in the tools.",
+  "needs": {
+    "keepalive": {
+      "kind": "file",
+      "path": ".github/keepalive.md",
+      "template": "keepalive.md",
+      "compare": false,
+      "rule": "P18",
+      "when": "weekly",
+      "who": "bot",
+      "why": "GitHub switches a scheduled workflow off after 60 days without a commit. The heartbeat writes this file on the 1st of each month, and appends a line each time, so only its presence is checked."
+    },
+    "dependabot": {
+      "kind": "file",
+      "path": ".github/dependabot.yml",
+      "template": "dependabot.yml",
+      "compare": false,
+      "rule": null,
+      "when": "weekly",
+      "who": "bot",
+      "why": "A grouped weekly update for GitHub Actions. Repos that also use pip add an entry, so the template is a starting point and only the file's presence is checked."
+    },
+    "workflow-check": {
+      "kind": "rule",
+      "path": null,
+      "template": null,
+      "rule": "P9",
+      "when": "on-change",
+      "who": "owner",
+      "why": "A change that touches only .github/workflows must start a job on a pull request and on a push to main."
+    },
+    "dependabot-alerts": {
+      "kind": "setting",
+      "path": null,
+      "template": null,
+      "rule": null,
+      "when": "manual",
+      "who": "owner",
+      "why": "Turn on Dependabot alerts in Settings, Code security. They are off in all 18 repos."
+    },
+    "secret-scanning": {
+      "kind": "setting",
+      "path": null,
+      "template": null,
+      "rule": null,
+      "when": "manual",
+      "who": "owner",
+      "why": "Turn on secret scanning and push protection. automations is the one repo without it."
+    },
+    "branch-protection": {
+      "kind": "setting",
+      "path": null,
+      "template": null,
+      "rule": null,
+      "when": "manual",
+      "who": "owner",
+      "why": "Decide on a ruleset for main. No repo has one, and the Orca heartbeat writes to main."
+    },
+    "apollyon-decision": {
+      "kind": "setting",
+      "path": null,
+      "template": null,
+      "rule": null,
+      "when": "manual",
+      "who": "owner",
+      "why": "Decide whether apollyon-core stays. It is an empty duplicate of ApollyonCore and has no workflows."
+    }
+  },
+  "repos": {
+    "KingVacua/ApollyonCore": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    },
+    "KingVacua/Helios": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    },
+    "KingVacua/Orca": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "branch-protection"]
+    },
+    "KingVacua/StepOne": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    },
+    "KingVacua/Stocks-Financial": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    },
+    "KingVacua/VacuaInterval": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    },
+    "KingVacua/VacuaInterval-Canon": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    },
+    "KingVacua/VacuaInterval-GraphicNovel": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    },
+    "KingVacua/VacuaInterval-RiftWardens": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    },
+    "KingVacua/apollyon-core": {
+      "role": "none",
+      "needs": ["keepalive", "dependabot", "workflow-check", "apollyon-decision"],
+      "note": "Empty duplicate of KingVacua/ApollyonCore. Do not add workflows until the owner decides."
+    },
+    "KingVacua/automations": {
+      "role": "worker",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "branch-protection"]
+    },
+    "KingVacua/db-hygiene-audit": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    },
+    "KingVacua/my-device": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"],
+      "protected": ["data/**", ".github/workflows/**"],
+      "note": "The data path filters are owner-only. No tool writes under data/ or into a workflow file here."
+    },
+    "KingVacua/pre-push-audit": {
+      "role": "canonical",
+      "needs": ["keepalive", "dependabot", "workflow-check", "branch-protection"],
+      "note": "This repo owns contract.json, the templates and the checker. It follows the same rules as the others."
+    },
+    "KingVacua/vacua-bridge": {
+      "role": "worker",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "branch-protection"]
+    },
+    "KingVacua/vacua-inbox": {
+      "role": "worker",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"],
+      "protected": ["data/**", ".github/workflows/**"],
+      "note": "The data path filters are owner-only. No tool writes under data/ or into a workflow file here."
+    },
+    "KingVacua/vacua-prompt-library": {
+      "role": "worker",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    },
+    "KingVacua/vacua-site": {
+      "role": "app",
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+    }
+  }
+}
