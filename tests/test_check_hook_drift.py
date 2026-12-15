@@ -1,11 +1,14 @@
-"""Tests for scripts/check_hook_drift.py (rule P10)."""
+"""Tests for scripts/check_hook_drift.py (rule P10) and its nightly step."""
 
+import contextlib
+import io
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -14,6 +17,30 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import check_hook_drift as drift  # noqa: E402
 
 CANONICAL = "#!/bin/sh\nset -e\necho pre-push\n"
+
+WORKFLOW = os.path.join(ROOT, ".github", "workflows", "check-workflows.yml")
+BEGIN = "# BEGIN P10 STEP"
+END = "# END P10 STEP"
+
+
+def nightly_step():
+    """Return the shell lines the nightly run uses to check P10.
+
+    A missing block is a failure: the nightly run would lose the rule in silence.
+    """
+    with open(WORKFLOW, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() != BEGIN:
+            continue
+        indent = len(line) - len(line.lstrip())
+        block = []
+        for inner in lines[index + 1:]:
+            if inner.strip() == END:
+                return "\n".join(step[indent:] for step in block)
+            block.append(inner)
+        break
+    raise AssertionError("%s has no %s block: the nightly run lost the P10 step." % (WORKFLOW, BEGIN))
 
 
 class DriftTest(unittest.TestCase):
@@ -83,6 +110,20 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("no canonical copy was given", found[0])
 
+    def test_a_crash_is_a_finding_not_a_clean_run(self):
+        self.hook(CANONICAL)
+        out = io.StringIO()
+        err = io.StringIO()
+        with mock.patch.object(drift, "check", side_effect=RuntimeError("boom")):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = drift.main([self.repo, "--canonical", self.canonical])
+        self.assertEqual(code, 1)
+        self.assertIn("P10 the check itself failed", out.getvalue())
+        self.assertIn("RuntimeError: boom", out.getvalue())
+        self.assertIn("1 findings", out.getvalue())
+        self.assertNotIn("0 findings", out.getvalue())
+        self.assertIn("Traceback", err.getvalue())
+
     def test_script_exit_codes(self):
         script = os.path.join(ROOT, "scripts", "check_hook_drift.py")
         self.hook(CANONICAL)
@@ -114,6 +155,88 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(wrong.returncode, 1)
         self.assertIn("does not exist", wrong.stdout)
         self.assertIn("1 findings", wrong.stdout)
+
+
+class NightlyStepTest(unittest.TestCase):
+    """Run the exact shell lines the nightly workflow uses for P10."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.work = os.path.join(self.tmp, "run")
+        os.makedirs(os.path.join(self.work, "scripts"))
+        self.target = os.path.join(self.tmp, "clone")
+        os.makedirs(os.path.join(self.target, "hooks"))
+        self.canonical = os.path.join(self.tmp, "canonical.sh")
+        self.write(self.canonical, CANONICAL)
+        self.write(os.path.join(self.target, "hooks", "pre-push-audit.sh"), CANONICAL)
+        self.write(os.path.join(self.work, "findings.txt"), "")
+
+    def write(self, path, text):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    def use_real_checker(self):
+        with open(os.path.join(ROOT, "scripts", "check_hook_drift.py"), encoding="utf-8") as handle:
+            self.write(os.path.join(self.work, "scripts", "check_hook_drift.py"), handle.read())
+
+    def use_broken_checker(self, text):
+        self.write(os.path.join(self.work, "scripts", "check_hook_drift.py"), text)
+
+    def run_step(self):
+        return subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", nightly_step()],
+            cwd=self.work,
+            env=dict(
+                os.environ,
+                repo="KingVacua/Orca",
+                target=self.target,
+                CANONICAL_HOOK=self.canonical,
+            ),
+            capture_output=True,
+            text=True,
+        )
+
+    def findings(self):
+        with open(os.path.join(self.work, "findings.txt"), encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_the_block_is_in_the_nightly_run(self):
+        step = nightly_step()
+        self.assertIn("check_hook_drift.py", step)
+        self.assertIn("CANONICAL_HOOK", step)
+
+    def test_a_clean_run_writes_no_finding(self):
+        self.use_real_checker()
+        result = self.run_step()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.findings().strip(), "")
+        self.assertIn("0 findings", result.stdout)
+
+    def test_a_drifted_hook_writes_the_finding(self):
+        self.use_real_checker()
+        self.write(os.path.join(self.target, "hooks", "pre-push-audit.sh"), "#!/bin/sh\necho old\n")
+        result = self.run_step()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("P10 ", self.findings())
+        self.assertIn("differs from the canonical copy", self.findings())
+
+    def test_a_broken_check_is_not_a_clean_run(self):
+        broken = {
+            "an error at import": ("raise RuntimeError('boom')\n", "RuntimeError"),
+            "a syntax error": ("def broken(:\n", "SyntaxError"),
+            "a missing module": ("import no_such_module_here\n", "ModuleNotFoundError"),
+        }
+        for name, (text, needle) in broken.items():
+            with self.subTest(name):
+                self.write(os.path.join(self.work, "findings.txt"), "")
+                self.use_broken_checker(text)
+                result = self.run_step()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("P10 the check did not run", self.findings())
+                self.assertNotIn("0 findings", self.findings())
+                self.assertIn(needle, result.stdout)
 
 
 if __name__ == "__main__":
