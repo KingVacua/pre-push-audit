@@ -2,8 +2,9 @@
 # compares each repo's copy of the pre-push hook with the canonical copy (P10).
 # `scripts/check_all.py` runs P1-P9 from check_workflows.py, P11-P19 from
 # hardening_rules.py and P20 from collect_rules.py. Then it compares StepOne's
-# copy of the checker with the canonical copy (P21), checks the repo contract
-# and lists what each repo still needs written.
+# copy of the checker with the canonical copy (P21), renders every repo's
+# self-check template against its committed workflow (P22), checks the repo
+# contract and lists what each repo still needs written.
 # Report only: it clones the repos read-only and never pushes to them.
 name: workflow checker
 
@@ -132,6 +133,26 @@ jobs:
               rm -f "$p21_report"
               # END P21 STEP
             fi
+            # P22 renders every self-check template in the repo and compares the
+            # result with the committed self-check.yml. A repo without a template
+            # is skipped. It fails this run when a template drifts, and it prints
+            # a finding when the check itself cannot run: a run that stops with an
+            # error is not a clean run.
+            # BEGIN P22 STEP
+            p22_report="$(mktemp)"
+            p22_code=0
+            python3 scripts/check_self_check_drift.py "$target" --repo-name "$repo" \
+              > "$p22_report" 2>&1 || p22_code=$?
+            # Only a line with the rule name counts as a finding. A failed run
+            # without one is a crash, and a crash must fail this run too.
+            grep "P22 " "$p22_report" >> findings.txt || true
+            if [ "$p22_code" -ne 0 ] && ! grep -q "P22 " "$p22_report"; then
+              printf '%s\n' "$repo/.github/workflows/self-check.yml:1: P22 the check did not run (exit $p22_code). A run that fails is not a clean run. Read the log and fix scripts/check_self_check_drift.py." >> findings.txt
+            fi
+            cat "$p22_report"
+            echo "P22 exit code: $p22_code"
+            rm -f "$p22_report"
+            # END P22 STEP
           done < repos.txt
 
           python3 - <<'PY'
