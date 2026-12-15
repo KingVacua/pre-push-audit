@@ -266,16 +266,19 @@ class RenderTest(unittest.TestCase):
             if "git push" in line:
                 self.assertNotIn("token", line)
 
-    def test_the_rendered_push_rebases_before_it_pushes(self):
+    def test_the_rendered_push_rebases_and_retries_once(self):
         # The status job pushed, then the keepalive job's push was rejected
-        # because main had moved. Each push now takes the other commit first.
+        # because main had moved. Each commit step takes the other commit
+        # first, and retries once after a refusal.
         target = self.render()
         with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
-            lines = handle.read().splitlines()
-        pushes = [index for index, line in enumerate(lines) if "git push --quiet origin HEAD:main" in line]
-        self.assertEqual(len(pushes), 2)
-        for index in pushes:
-            self.assertIn("git pull --rebase --quiet origin main", lines[index - 1])
+            text = handle.read()
+        self.assertEqual(text.count("git pull --rebase --quiet origin main"), 2)
+        self.assertEqual(text.count("git push --quiet origin HEAD:main"), 4)
+        self.assertEqual(text.count("group: status-writers-main"), 2)
+        self.assertIn("Push rejected; re-syncing with origin/main and retrying once.", text)
+        self.assertIn("::error title=Status not written::", text)
+        self.assertIn("::error title=Keepalive not written::", text)
 
     def test_the_rendered_commit_takes_its_identity_from_the_environment(self):
         # The first real run failed with "empty ident name": the -c user.name
