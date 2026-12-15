@@ -195,6 +195,20 @@ class RunTest(unittest.TestCase):
         self_check.run(self.args(), now=NOW, client=again)
         self.assertEqual([call for call in again.calls if call[0] == "POST"], [])
 
+    def test_an_api_limit_has_its_own_exit_code(self):
+        # Exit 2 is what Python returns for a missing script, and what argparse
+        # returns for a bad argument. The limit must use a different code, so
+        # only a real limit can pass the workflow.
+        class LimitClient:
+            def get(self, path):
+                raise self_check.LimitReached(path)
+
+        self.assertEqual(self_check.EXIT_API_LIMIT, 3)
+        self.assertEqual(self_check.run(self.args(), now=NOW, client=LimitClient()), 3)
+        with open(self.status, encoding="utf-8") as handle:
+            payload = json.load(handle)
+        self.assertEqual(payload["repos"][0]["skipped"][0]["reason"], "API limit reached")
+
 
 class KeepaliveTest(unittest.TestCase):
     def test_one_line_is_added_and_only_once(self):
@@ -234,6 +248,13 @@ class RenderTest(unittest.TestCase):
         target = self.render()
         self.assertTrue(os.path.isfile(os.path.join(target, ".github", "workflows", "self-check.yml")))
         self.assertTrue(os.path.isfile(os.path.join(target, ".github", "self-check", "self_check.py")))
+
+    def test_the_rendered_workflow_passes_only_the_limit_exit_code(self):
+        target = self.render()
+        with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn('if [ "$status" -eq 3 ]; then', text)
+        self.assertNotIn('if [ "$status" -eq 2 ]; then', text)
 
     def test_the_rendered_workflow_uses_only_its_own_token(self):
         target = self.render()
