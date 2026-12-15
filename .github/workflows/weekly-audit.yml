@@ -6,6 +6,7 @@
 #
 # The run needs no secret. The repos are public, so the clone works without a
 # token. The issue is opened with this repository's own token.
+# A check that cannot run writes a finding and fails this run.
 name: weekly-audit
 
 on:
@@ -49,10 +50,29 @@ jobs:
               continue
             fi
             checked=$((checked + 1))
-            python3 scripts/check_all.py "$work/$name" --repo-name "$repo" >> "$work/findings.txt" || true
+            # Rules P1 to P20 run in check_all.py. A run that stops with an
+            # error must not look like a clean run: it writes a finding here,
+            # and this run fails at the end.
+            # BEGIN P1-P20 STEP
+            report="$work/$name.report.txt"
+            code=0
+            python3 scripts/check_all.py "$work/$name" --repo-name "$repo" > "$report" 2>&1 || code=$?
+            # Only a line with a rule name counts as a finding.
+            grep -E ": P[0-9]+(-P[0-9]+)? " "$report" >> "$work/findings.txt" || true
+            if [ "$code" -ne 0 ] && ! grep -qE ": P[0-9]+(-P[0-9]+)? " "$report"; then
+              printf '%s\n' "$repo:1: P1-P20 the check did not run (exit $code). A run that fails is not a clean run. Read the log and fix scripts/check_all.py." >> "$work/findings.txt"
+            fi
+            cat "$report"
+            echo "P1-P20 exit code for $repo: $code"
+            # END P1-P20 STEP
           done < uptime/repos.txt
           grep ': P' "$work/findings.txt" > "$work/findings-only.txt" || true
           findings=$(wc -l < "$work/findings-only.txt")
+          # A P1-P20 finding means the check itself failed, not a rule finding.
+          crashed=0
+          if grep -q ": P1-P20 " "$work/findings-only.txt"; then
+            crashed=1
+          fi
           mkdir -p reports
           {
             echo "# Weekly workflow audit"
@@ -67,7 +87,7 @@ jobs:
             if [ "$findings" -gt 0 ]; then
               echo "| Rule | Findings |"
               echo "| --- | --- |"
-              awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^P[0-9]+$/) print $i }' "$work/findings-only.txt" \
+              awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^P[0-9]+(-P[0-9]+)?$/) print $i }' "$work/findings-only.txt" \
                 | sort | uniq -c | awk '{ printf "| %s | %s |\n", $2, $1 }'
               echo
               echo '```'
@@ -79,15 +99,21 @@ jobs:
           } > reports/weekly-audit.md
           cp "$work/findings-only.txt" reports/weekly-audit-findings.txt
           echo "findings=${findings}" >> "$GITHUB_OUTPUT"
+          echo "crashed=${crashed}" >> "$GITHUB_OUTPUT"
 
       - name: Read the contract and write the needs list
         id: contract
         run: |
           set -Eeuo pipefail
           # Exit 1 only means "something is still open"; that is a report, not a
-          # failed run, so the code is kept for the summary and not raised.
+          # failed run, so the code is kept for the summary and not raised. Any
+          # other exit code is a crash, and a crash must stop this run.
           code=0
           python3 scripts/contract.py state clones --out status/contract-state.json || code=$?
+          if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
+            echo "contract.py state exited ${code}. Only exit 1 means a need is still open, so this run stops." >&2
+            exit "$code"
+          fi
           needs=$(python3 -c "import json;print(json.load(open('status/contract-state.json'))['open'])")
           python3 - <<'PY' > reports/contract-needs.md
           import json
@@ -124,8 +150,13 @@ jobs:
         run: |
           set -Eeuo pipefail
           title='Weekly workflow audit'
-          number=$(gh issue list --state open --limit 50 --json number,title \
-            --jq '.[] | select(.title == "Weekly workflow audit") | .number' | head -1 || true)
+          # A failed `gh issue list` must stop this step, so the code is not thrown
+          # away. No open issue is an empty list, not an error.
+          issues="$(mktemp)"
+          gh issue list --state open --limit 50 --json number,title \
+            --jq '.[] | select(.title == "Weekly workflow audit") | .number' > "$issues"
+          number=$(head -1 "$issues")
+          rm -f "$issues"
           if [ "$FINDINGS" -eq 0 ] && [ "$NEEDS" -eq 0 ]; then
             echo "No finding and no open need this week."
             if [ -n "$number" ]; then
@@ -150,3 +181,10 @@ jobs:
             status/contract-state.json
           retention-days: 90
           if-no-files-found: error
+
+      - name: Fail the run when a check did not run
+        if: steps.check.outputs.crashed == '1'
+        run: |
+          echo "A P1-P20 check did not run in this audit. The report names the repo." >&2
+          echo "A run that fails is not a clean run. Read the log and fix scripts/check_all.py." >&2
+          exit 1
