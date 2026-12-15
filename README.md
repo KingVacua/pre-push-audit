@@ -76,13 +76,14 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_all.py` | Runs every rule set; this is the entry point |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
+| `scripts/check_self_check_drift.py` | Self-check template guard — rule P22: every repo's self-check template must render its committed workflow |
 | `scripts/contract.py` | Repo contract: what each repo needs, when to write it, who writes it |
 | `contract/contract.json` | The one list of needs per repo, and the templates for each file |
 | `contract/templates/` | The exact text of each file a tool may write |
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10 and P21 |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10, P21 and P22 |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker and the contract on all 18 repos; writes `reports/weekly-audit.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
@@ -103,7 +104,9 @@ Python test files, not workflow YAML, so it sits in a file of its own.
 `scripts/check_all.py` runs all three.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
-A run of either drift check that stops with an error prints a P10 or P21 finding, and the
+P22 is in `scripts/check_self_check_drift.py`; it renders every repo's self-check template
+and compares the result with that repo's committed `.github/workflows/self-check.yml`.
+A run of these drift checks that stops with an error prints a P10, P21 or P22 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
 `P1-P20` finding, and the step prints one when the run fails without a finding. The Monday
@@ -133,6 +136,7 @@ fails when `contract.py` exits with any code other than 1: 1 only means a need i
 | P19 | Every `uses:` pinned to a SHA carries the release in a comment, for example `# v4.2.2`. |
 | P20 | Every test class and test function in a repo is one the runner collects: a class starts with `Test` or subclasses `unittest.TestCase`, and a test function sits in a `test_*.py` or `*_test.py` file. |
 | P21 | StepOne's `scripts/check_workflows.py` matches the canonical copy, and it is present. A check that cannot run fails the nightly run (`check_checker_drift.py`). |
+| P22 | Every repo with a self-check template renders the same `.github/workflows/self-check.yml` as its committed file. A check that cannot run fails the nightly run (`check_self_check_drift.py`). |
 
 ## Repo contract and message channel
 
