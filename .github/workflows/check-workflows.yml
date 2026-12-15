@@ -180,9 +180,16 @@ jobs:
       - name: List what each repo needs to have written
         run: |
           set -Eeuo pipefail
-          # A need that is still open is a report, not a failed run. The exit code
-          # stays in the log so a real contract error is visible.
+          # Exit 1 only means "something is still open"; that is a report, not a
+          # failed run. Any other exit code is a crash, and a crash must stop this
+          # run. The message step must run, so its error is not thrown away.
+          # BEGIN CONTRACT STEP
           code=0
           python3 scripts/contract.py state clones --out status/contract-state.json || code=$?
-          python3 scripts/contract.py message --state status/contract-state.json >> "$GITHUB_STEP_SUMMARY" || true
+          if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
+            echo "contract.py state exited ${code}. Only exit 1 means a need is still open, so this run stops." >&2
+            exit "$code"
+          fi
+          python3 scripts/contract.py message --state status/contract-state.json >> "$GITHUB_STEP_SUMMARY"
           echo "Contract run exit code: ${code} (1 means a need is still open)."
+          # END CONTRACT STEP
