@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-15T13:57:08Z",
+  "changed_at": "2026-12-15T15:41:14Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -153,17 +153,49 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-15T02:13:39Z",
+      "checked_at": "2026-12-15T15:41:00Z",
       "maintenance": false,
       "newest": {
-        "workflow": "self-check",
-        "sha": "83ada68",
-        "conclusion": "pending",
-        "started_at": "2026-12-15T02:13:33Z"
+        "workflow": "uptime",
+        "sha": "a85a605",
+        "conclusion": "success",
+        "started_at": "2026-12-15T13:57:01Z"
       },
       "failed": [],
-      "late": [],
-      "healed": [],
+      "late": [
+        {
+          "workflow": "uptime",
+          "file": "heartbeat.yml",
+          "last": "2026-12-15T13:57:01Z",
+          "reason": "quiet for 103 minutes"
+        },
+        {
+          "workflow": "self-check",
+          "file": "self-check.yml",
+          "last": "2026-12-15T02:13:33Z",
+          "reason": "quiet for 807 minutes"
+        },
+        {
+          "workflow": "weekly-audit",
+          "file": "weekly-audit.yml",
+          "last": null,
+          "reason": "no run on main"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "uptime",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "self-check",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "weekly-audit",
+          "action": "dispatch"
+        }
+      ],
       "skipped": []
     },
     {
