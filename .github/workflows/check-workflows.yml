@@ -75,7 +75,23 @@ jobs:
               echo "$repo" >> clone-errors.txt
               continue
             fi
-            python3 scripts/check_all.py "$target" --repo-name "$repo" >> findings.txt || true
+            # Rules P1 to P20 run in check_all.py. It fails this run when a
+            # rule breaks, and it prints a finding when the check itself cannot
+            # run: a run that stops with an error is not a clean run.
+            # BEGIN P1-P20 STEP
+            p_all_report="$(mktemp)"
+            p_all_code=0
+            python3 scripts/check_all.py "$target" --repo-name "$repo" \
+              > "$p_all_report" 2>&1 || p_all_code=$?
+            # Only a line with a rule name counts as a finding.
+            grep -E ": P[0-9]+(-P[0-9]+)? " "$p_all_report" >> findings.txt || true
+            if [ "$p_all_code" -ne 0 ] && ! grep -qE ": P[0-9]+(-P[0-9]+)? " "$p_all_report"; then
+              printf '%s\n' "$repo:1: P1-P20 the check did not run (exit $p_all_code). A run that fails is not a clean run. Read the log and fix scripts/check_all.py." >> findings.txt
+            fi
+            cat "$p_all_report"
+            echo "P1-P20 exit code: $p_all_code"
+            rm -f "$p_all_report"
+            # END P1-P20 STEP
             # P10 compares every repo's hook with the canonical copy. It fails
             # this run when a hook drifts, and it prints a finding when the check
             # itself cannot run: a run that stops with an error is not a clean run.
