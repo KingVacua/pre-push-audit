@@ -13,7 +13,7 @@ divergence against the remote, linters, and the local test suite.
 3. **Divergence** — the pushed branch must not be behind the remote; if it is,
    the hook tells you whether `git pull --rebase` will conflict.
 4. **Linters** — `npm run lint`, eslint, prettier, ruff, flake8,
-   `golangci-lint`, `go vet`, and shellcheck — auto-detected, run only against
+   golangci-lint, `go vet`, and shellcheck — auto-detected, run only against
    the files the push actually carries.
 5. **Tests** — `npm test`, `make test`, `pytest`, `go test ./...`, or
    `cargo test`, auto-detected, with a timeout.
