@@ -41,6 +41,34 @@ BEGIN = "# BEGIN P22 STEP"
 END = "# END P22 STEP"
 
 
+def nightly_run():
+    """Return the shell lines of the whole nightly "Check every repository" step.
+
+    A missing step is a failure: the nightly run would lose the check in silence.
+    """
+    with open(WORKFLOW_FILE, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() != "- name: Check every repository":
+            continue
+        in_run = False
+        block = []
+        for inner in lines[index + 1:]:
+            if not in_run:
+                if inner.strip() == "run: |":
+                    in_run = True
+                continue
+            if inner.strip() and len(inner) - len(inner.lstrip()) <= 8:
+                break
+            block.append(inner)
+        width = min(
+            (len(step) - len(step.lstrip()) for step in block if step.strip()),
+            default=0,
+        )
+        return "\n".join(step[width:] if step.strip() else "" for step in block)
+    raise AssertionError("%s has no Check every repository step: the nightly run lost it." % WORKFLOW_FILE)
+
+
 def nightly_step():
     """Return the shell lines the nightly run uses to check P22.
 
@@ -191,6 +219,88 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(bad.returncode, 1)
         self.assertIn(": P22 ", bad.stdout)
         self.assertIn("1 findings", bad.stdout)
+
+
+GIT_STUB = """git() {
+  local last
+  for last in "$@"; do :; done
+  mkdir -p "$last"
+  cp -R "$FIXTURE"/. "$last"/
+}"""
+
+
+class NightlyRunTest(unittest.TestCase):
+    """Run the whole nightly "Check every repository" step with stub checkers.
+
+    The P22 block stays inside the per-repo loop, and the same summary step
+    decides the exit code of the nightly run.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.work = os.path.join(self.tmp, "run")
+        os.makedirs(os.path.join(self.work, "scripts"))
+        os.makedirs(os.path.join(self.work, "hooks"))
+        self.write(os.path.join(self.work, "hooks", "pre-push-audit.sh"), "")
+        self.write(os.path.join(self.work, "scripts", "repo_list.py"), "print('KingVacua/Orca')\n")
+        for name in ("check_all.py", "check_hook_drift.py"):
+            self.write(os.path.join(self.work, "scripts", name), "print('0 findings')\n")
+        with open(os.path.join(ROOT, "scripts", "check_self_check_drift.py"), encoding="utf-8") as handle:
+            self.write(os.path.join(self.work, "scripts", "check_self_check_drift.py"), handle.read())
+        self.step_summary = os.path.join(self.tmp, "step-summary.md")
+        self.write(self.step_summary, "")
+        self.fixture = os.path.join(self.tmp, "clone-source")
+        os.makedirs(os.path.join(self.fixture, ".github", "self-check"))
+        os.makedirs(os.path.join(self.fixture, ".github", "workflows"))
+        self.write(os.path.join(self.fixture, ".github", "self-check", "self_check.py"), TEMPLATE)
+        self.workflow(WORKFLOW)
+
+    def write(self, path, text):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    def workflow(self, text):
+        self.write(os.path.join(self.fixture, ".github", "workflows", "self-check.yml"), text)
+
+    def read(self, rel):
+        with open(os.path.join(self.work, rel), encoding="utf-8") as handle:
+            return handle.read()
+
+    def run_step(self):
+        env = {key: value for key, value in os.environ.items() if key != "GH_TOKEN"}
+        env.update(FIXTURE=self.fixture, GITHUB_STEP_SUMMARY=self.step_summary)
+        return subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", GIT_STUB + "\n" + nightly_run()],
+            cwd=self.work,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_a_p22_finding_in_the_loop_fails_the_nightly_run(self):
+        lines = [line.strip() for line in nightly_run().splitlines()]
+        begin = lines.index(BEGIN)
+        end = lines.index(END)
+        self.assertLess(lines.index("while read -r repo; do"), begin)
+        self.assertLess(end, lines.index("done < repos.txt"))
+
+        clean = self.run_step()
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        self.assertEqual(self.read("findings.txt").strip(), "")
+        self.assertEqual(self.read("exit-code.txt"), "0")
+        self.assertIn("No finding.", self.read("summary.md"))
+
+        self.workflow(WORKFLOW.replace("name: self-check", "name: other"))
+        drift = self.run_step()
+        self.assertEqual(drift.returncode, 1, drift.stderr)
+        self.assertIn("KingVacua/Orca/.github/workflows/self-check.yml:1: P22 ", self.read("findings.txt"))
+        self.assertEqual(self.read("exit-code.txt"), "1")
+        self.assertIn("Findings: 1", self.read("summary.md"))
+        self.assertIn("KingVacua/Orca/.github/workflows/self-check.yml:1: P22 ", self.read("summary.md"))
+        with open(self.step_summary, encoding="utf-8") as handle:
+            self.assertIn("P22 ", handle.read())
 
 
 class NightlyStepTest(unittest.TestCase):
