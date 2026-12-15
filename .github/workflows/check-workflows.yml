@@ -76,8 +76,24 @@ jobs:
               continue
             fi
             python3 scripts/check_all.py "$target" --repo-name "$repo" >> findings.txt || true
+            # P10 compares every repo's hook with the canonical copy. It fails
+            # this run when a hook drifts, and it prints a finding when the check
+            # itself cannot run: a run that stops with an error is not a clean run.
+            # BEGIN P10 STEP
+            p10_report="$(mktemp)"
+            p10_code=0
             python3 scripts/check_hook_drift.py "$target" --repo-name "$repo" \
-              --canonical "$CANONICAL_HOOK" >> findings.txt || true
+              --canonical "$CANONICAL_HOOK" \
+              > "$p10_report" 2>&1 || p10_code=$?
+            # Only a line with the rule name counts as a finding.
+            grep "P10 " "$p10_report" >> findings.txt || true
+            if [ "$p10_code" -ne 0 ] && ! grep -q "P10 " "$p10_report"; then
+              printf '%s\n' "$repo/hooks/pre-push-audit.sh:1: P10 the check did not run (exit $p10_code). A run that fails is not a clean run. Read the log and fix scripts/check_hook_drift.py." >> findings.txt
+            fi
+            cat "$p10_report"
+            echo "P10 exit code: $p10_code"
+            rm -f "$p10_report"
+            # END P10 STEP
             # StepOne keeps its own copy of the checker so it can run offline.
             # P21 fails this run when that copy drifts from the canonical file,
             # when the copy is gone, and when the check itself cannot run: a run

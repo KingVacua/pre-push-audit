@@ -103,7 +103,7 @@ Python test files, not workflow YAML, so it sits in a file of its own.
 `scripts/check_all.py` runs all three.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
-A run of `check_checker_drift.py` that stops with an error prints a P21 finding, and the
+A run of either drift check that stops with an error prints a P10 or P21 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 
 | Rule | Check |
@@ -117,7 +117,7 @@ nightly step prints one too, so a broken run fails the nightly run and never loo
 | P7 | A `paths:` filter includes the test files it gates. |
 | P8 | A step that needs a token fails when the token is empty. |
 | P9 | A change that touches only `.github/workflows/**` starts a job on a pull request and on a push to main. |
-| P10 | A repo's `hooks/pre-push-audit.sh` matches the canonical copy (`check_hook_drift.py`). |
+| P10 | A repo's `hooks/pre-push-audit.sh` matches the canonical copy. A check that cannot run fails the nightly run (`check_hook_drift.py`). |
 | P11 | Every workflow has a `permissions:` block, at the top or on every job. |
 | P12 | Every job has `timeout-minutes`, unless it calls a reusable workflow with `uses:` at job level. |
 | P13 | Every workflow has `concurrency:`; a job that writes never sets `cancel-in-progress: true`. |
