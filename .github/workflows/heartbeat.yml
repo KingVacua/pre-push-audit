@@ -18,8 +18,11 @@ on:
 permissions:
   contents: write   # commit status/health-report.json
 
+# One run at a time, in the same group as the other writer to main
+# (self-check). A second run waits and does not start at the same time, so
+# the two commits to main never race.
 concurrency:
-  group: uptime-report
+  group: status-writers-main
   cancel-in-progress: false
 
 env:
@@ -70,5 +73,28 @@ jobs:
             "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           # The self-check may have pushed first; take its commit before pushing.
           git pull --rebase --quiet origin main
-          git push --quiet origin HEAD:main
+          if git push --quiet origin HEAD:main; then
+            echo "Report pushed."
+          else
+            # Main moved while this job ran. Re-sync with main, keep this run's
+            # report, and try once more.
+            echo "Push rejected; re-syncing with origin/main and retrying once."
+            cp "$UPTIME_REPORT" "$RUNNER_TEMP/health-report.json"
+            git fetch --quiet origin main
+            git reset --hard --quiet origin/main
+            mkdir -p "$(dirname "$UPTIME_REPORT")"
+            cp "$RUNNER_TEMP/health-report.json" "$UPTIME_REPORT"
+            git add -- "$UPTIME_REPORT"
+            if git diff --cached --quiet; then
+              echo "The report on main is already current."
+            else
+              git commit -q -m "uptime: refresh the combined report"
+              if ! git push --quiet origin HEAD:main; then
+                echo "::error title=Report not written::The combined report could not be pushed to main after one retry."
+                git config --local --unset http.https://github.com/.extraheader
+                exit 1
+              fi
+              echo "Report pushed on the second try."
+            fi
+          fi
           git config --local --unset http.https://github.com/.extraheader
