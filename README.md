@@ -13,7 +13,7 @@ divergence against the remote, linters, and the local test suite.
 3. **Divergence** — the pushed branch must not be behind the remote; if it is,
    the hook tells you whether `git pull --rebase` will conflict.
 4. **Linters** — `npm run lint`, eslint, prettier, ruff, flake8,
-   golangci-lint, `go vet`, and shellcheck — auto-detected, run only against
+   `golangci-lint`, `go vet`, and shellcheck — auto-detected, run only against
    the files the push actually carries.
 5. **Tests** — `npm test`, `make test`, `pytest`, `go test ./...`, or
    `cargo test`, auto-detected, with a timeout.
@@ -105,6 +105,8 @@ P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
 A run of either drift check that stops with an error prints a P10 or P21 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
+The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
+`P1-P20` finding, and the step prints one when the run fails without a finding.
 
 | Rule | Check |
 | --- | --- |
