@@ -9,6 +9,8 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import urllib.error
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
@@ -26,11 +28,13 @@ WORKFLOWS = [{"name": "Apollyon heartbeat", "file": "heartbeat.yml",
 class FakeClient:
     """Records every call, and answers like the API would."""
 
-    def __init__(self, runs=None, workflows=None, fail_dispatch=False):
+    def __init__(self, runs=None, workflows=None, fail_dispatch=False, fail_rerun=False, fail_enable=False):
         self.calls = []
         self.runs = runs or []
         self.workflows = workflows or []
         self.fail_dispatch = fail_dispatch
+        self.fail_rerun = fail_rerun
+        self.fail_enable = fail_enable
 
     def get(self, path):
         self.calls.append(("GET", path))
@@ -44,10 +48,14 @@ class FakeClient:
         self.calls.append(("POST", path))
         if self.fail_dispatch and path.endswith("/dispatches"):
             raise RuntimeError("HTTP 404 on POST " + path)
+        if self.fail_rerun and path.endswith("/rerun"):
+            raise self_check.NotFound("HTTP 404 on POST " + path)
         return {}
 
     def put(self, path, data=None):
         self.calls.append(("PUT", path))
+        if self.fail_enable and path.endswith("/enable"):
+            raise self_check.NotFound("HTTP 404 on PUT " + path)
         return {}
 
 
@@ -122,6 +130,28 @@ class HealTest(unittest.TestCase):
         self.assertEqual(len(report["skipped"]), 1)
         self.assertIn("404", report["skipped"][0]["reason"])
 
+    def test_a_missing_run_is_skipped_not_healed(self):
+        client = FakeClient(fail_rerun=True)
+        state = {"reruns": {}, "dispatches": {}}
+        report = self_check.assess(REPO, WORKFLOWS, [run("failure")], NOW)
+        self.assertEqual(self_check.heal(client, report, state, NOW), 0)
+        self.assertEqual(report["healed"], [])
+        self.assertEqual(len(report["skipped"]), 1)
+        self.assertIn("404", report["skipped"][0]["reason"])
+        self.assertEqual(len(state["reruns"]), 1)
+
+    def test_a_missing_workflow_is_skipped_not_healed(self):
+        client = FakeClient(workflows=[{
+            "id": 42, "path": ".github/workflows/heartbeat.yml", "state": "disabled_inactivity",
+        }], fail_enable=True)
+        state = {"reruns": {}, "dispatches": {}}
+        skipped = []
+        healed = self_check.enable_disabled(client, REPO, WORKFLOWS, state, NOW, skipped)
+        self.assertEqual(healed, [])
+        self.assertEqual(len(skipped), 1)
+        self.assertIn("404", skipped[0]["reason"])
+        self.assertEqual(len(state["dispatches"]), 1)
+
     def test_a_workflow_github_switched_off_is_switched_on(self):
         client = FakeClient(workflows=[{
             "id": 42, "path": ".github/workflows/heartbeat.yml", "state": "disabled_inactivity",
@@ -177,6 +207,17 @@ class RunTest(unittest.TestCase):
         self.assertEqual(len(payload["repos"]), 1)
         self.assertEqual(payload["repos"][0]["healed"][0]["action"], "rerun")
 
+    def test_a_404_for_enable_is_written_as_skipped(self):
+        client = FakeClient(runs=[run()], workflows=[{
+            "id": 42, "path": ".github/workflows/heartbeat.yml", "state": "disabled_inactivity",
+        }], fail_enable=True)
+        self.assertEqual(self_check.run(self.args(), now=NOW, client=client), 0)
+        with open(self.status, encoding="utf-8") as handle:
+            payload = json.load(handle)
+        self.assertEqual(payload["repos"][0]["healed"], [])
+        self.assertEqual(len(payload["repos"][0]["skipped"]), 1)
+        self.assertIn("404", payload["repos"][0]["skipped"][0]["reason"])
+
     def test_inside_the_window_it_writes_status_and_heals_nothing(self):
         inside = dt.datetime(2026, 12, 14, 8, 30, tzinfo=dt.timezone.utc)
         client = FakeClient(runs=[run("failure")])
@@ -208,6 +249,18 @@ class RunTest(unittest.TestCase):
         with open(self.status, encoding="utf-8") as handle:
             payload = json.load(handle)
         self.assertEqual(payload["repos"][0]["skipped"][0]["reason"], "API limit reached")
+
+
+class ClientTest(unittest.TestCase):
+    def test_a_404_is_none_for_a_read_and_an_error_for_a_write(self):
+        client = self_check.Client("token")
+        missing = urllib.error.HTTPError("https://api.github.com/x", 404, "Not Found", {}, None)
+        with mock.patch.object(self_check.urllib.request, "urlopen", side_effect=missing):
+            self.assertIsNone(client.get("/repos/%s/actions/runs" % REPO))
+        missing = urllib.error.HTTPError("https://api.github.com/x", 404, "Not Found", {}, None)
+        with mock.patch.object(self_check.urllib.request, "urlopen", side_effect=missing):
+            with self.assertRaises(self_check.NotFound):
+                client.post("/repos/%s/actions/runs/7/rerun" % REPO)
 
 
 class KeepaliveTest(unittest.TestCase):
