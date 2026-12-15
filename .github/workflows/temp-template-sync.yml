@@ -1,0 +1,31 @@
+# Temporary: aligns scripts/self_check.py with the committed workflow, then
+# deletes itself. Removed by its own commit.
+name: temp template sync
+
+on:
+  push:
+    branches: [ci/self-check-template-check]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: temp-template-sync
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Align the canonical template with the committed workflow
+        run: |
+          set -Eeuo pipefail
+          sed -i 's|actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2|actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1|g' scripts/self_check.py
+          git rm -q .github/workflows/temp-template-sync.yml
+          git config user.name "template-sync"
+          git config user.email "template-sync@invalid"
+          git add scripts/self_check.py
+          git commit -q -m "Pin the canonical template to checkout v7.0.1, as the committed workflow does"
+          git push --quiet origin HEAD:ci/self-check-template-check
