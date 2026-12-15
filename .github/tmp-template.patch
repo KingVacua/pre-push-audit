@@ -1,0 +1,13 @@
+diff --git a/scripts/self_check.py b/scripts/self_check.py
+index a2ad697..acdae82 100644
+--- a/scripts/self_check.py
++++ b/scripts/self_check.py
+@@ -636,7 +636,7 @@
+             echo "Push rejected; re-syncing with origin/main and retrying once."
+             cp .github/keepalive.md "$RUNNER_TEMP/keepalive.md"
+             git fetch --quiet origin main
+-            git reset --hard --quiet origin main
++            git reset --hard --quiet origin/main
+             cp "$RUNNER_TEMP/keepalive.md" .github/keepalive.md
+             git add -- .github/keepalive.md
+             if git diff --cached --quiet; then
