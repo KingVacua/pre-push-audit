@@ -1,7 +1,7 @@
 # To-do list
 
 Project: the KingVacua GitHub repositories. 18 repos, branch main, owner KingVacua.
-Kept for Jermont Powell. Last update: 2026-12-14 23:00.
+Kept for Jermont Powell. Last update: 2026-12-14 20:14.
 
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
@@ -10,6 +10,7 @@ https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 
 Newest first. Ask a reader for this section to see what is new.
 
+- 2026-12-14 20:14: fixed two workflows saving at the same time. In Orca and here, every job that commits to main now shares one place in line (`status-writers-main`), and a refused save re-syncs and tries once more before it fails out loud. Cause kept as K-10 in `plans/knowledge/ci-causes.md`. Both heartbeats green on main.
 - 2026-12-14 23:00: new rule P20. The checker now reads the tests of every one of the 18 repos and reports a test class or a test function that the runner would skip, such as a class whose name does not start with `Test` and that is no `unittest.TestCase`. Before this, a repo needed its own copy of the guard. It found nothing on the 18 repos today, so no repo needs a change. 150 tests.
 - 2026-12-14 22:20: no secret is needed for uptime or for Notion. Each repo with a schedule now heals itself: its own `self-check.yml` runs with its own token, re-runs or re-enables its own workflows, and writes its own `status/health.json`. The heartbeat here only reads those files and writes one report. The Notion step in VacuaInterval skips cleanly when the key is absent. The generator now writes exactly the workflow the job runs: the git identity comes from the environment, the status step stages the whole folder with `git add -A`, and each push takes the other commit first. A render therefore cannot undo a fix.
 - 2026-12-14 21:30: the `workflow checker` on main was red at the step `Check every repository`, because that step stopped on a missing `GH_TOKEN` secret before it checked anything. It now reads the 18 repositories from `contract/contract.json`, so no secret is needed. That let the check run for the first time: it found one real gap, `apollyon-core` had no workflow, and that repo now has `ci.yml`. 121 tests.
@@ -24,7 +25,7 @@ Status: every repo has a workflow. Each repo with a schedule heals itself with i
 ## 1. Waiting on Jermont
 
 - [ ] Optional: add NOTION_TOKEN to VacuaInterval. Nothing waits on it. The file check runs without it, and the Notion compare turns on by itself once the key exists. The key needs one Notion integration that has access to his page, shared with the page in Notion.
-- [ ] Turn on branch protection or a ruleset for main. No repo has one. Orca heartbeat writes to main.
+- [ ] Turn on branch protection or a ruleset for main. No repo has one. Several jobs write to main, and they now take one turn each (one shared group per repo), so protection is safe to add.
 - [ ] Decide what apollyon-core is for. It now has CI that checks its keepalive and dependabot files, so the checker is quiet. Add the test command to that job when code lands.
 - [ ] Go live with vacua-site: a Resend account and key, the Render blueprint click, then move the free database to a paid plan before sharing the link.
 - [ ] Give one canon character, a name and one line. The site panel and the game chapter both wait on this.
@@ -49,6 +50,7 @@ Status: every repo has a workflow. Each repo with a schedule heals itself with i
 - [x] vacua-site: confirmation email, one canon panel, /healthz readiness, DEPLOY.md, 29 tests.
 - [x] Pin all actions to a full commit SHA (P10).
 - [x] Every repo runs a workflow check when a workflow file changes (P9).
+- [x] Two jobs no longer fight over main: one shared queue per repo, and a refused save retries once (K-10).
 
 ## How this file is kept
 
