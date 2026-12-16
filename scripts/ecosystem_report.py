@@ -34,6 +34,7 @@ import urllib.request
 
 import check_action_pin_agreement
 import check_workflow_state
+import customer_status
 import uptime
 
 API = "https://api.github.com"
@@ -371,15 +372,35 @@ def sort_key(row):
     return (0, -(moment.timestamp() if moment else 0.0), row.get("repo", ""))
 
 
-def build_report(contract, client, now):
+def build_report(contract, client, now, customers_dir="customers"):
     """Build the JSON payload for every repository in the contract."""
     rows = [collect_repo(client, repo, now) for repo in sorted(contract.get("repos") or {})]
     rows.sort(key=sort_key)
+    today = now.date() if now.tzinfo is None else now.astimezone(dt.timezone.utc).date()
+    records, errors = customer_status.load_customers(customers_dir)
+    customers = []
+    for record in records:
+        customers.append(
+            {
+                "folder": record["folder"],
+                "repository": record["repository"],
+                "start_date": record["start_date"].isoformat(),
+                "fixes": record["fixes"],
+                "last_report": record["last_report"].isoformat() if record["last_report"] else None,
+                "overdue": customer_status.is_overdue(record, today),
+                "line": customer_status.format_line(record, today),
+            }
+        )
     return {
         "schema_version": 1,
         "generated_at": now.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "branch": BRANCH,
         "repos": rows,
+        "customers": customers,
+        "customer_errors": [
+            {"folder": error["folder"], "field": error["field"], "message": error["message"]}
+            for error in errors
+        ],
     }
 
 
@@ -437,6 +458,19 @@ def render_markdown(payload):
                 parts.append("%s (%s)" % (name, last))
             lines.append("- Scheduled workflows running late: %s." % ", ".join(parts))
         lines.append("")
+    lines.append("## Customers")
+    customers = payload.get("customers") or []
+    if not customers:
+        lines.append("- No customer folders.")
+    else:
+        for row in customers:
+            lines.append("- %s" % (row.get("line") or row.get("folder") or "unknown"))
+    for error in payload.get("customer_errors") or []:
+        lines.append(
+            "- %s: %s"
+            % (error.get("folder") or "unknown", error.get("message") or "invalid folder")
+        )
+    lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -463,6 +497,7 @@ def main(argv=None, client=None, now=None):
     parser.add_argument("--contract", default="contract/contract.json")
     parser.add_argument("--out-md", default="status/ecosystem-report.md")
     parser.add_argument("--out-json", default="status/ecosystem-report.json")
+    parser.add_argument("--customers-dir", default="customers")
     parser.add_argument("--summary", default=os.environ.get("GITHUB_STEP_SUMMARY", ""))
     args = parser.parse_args(argv)
 
@@ -477,7 +512,7 @@ def main(argv=None, client=None, now=None):
         token = os.environ.get("GH_TOKEN", "").strip() or os.environ.get("GITHUB_TOKEN", "").strip()
         client = Client(token)
 
-    payload = build_report(contract, client, now)
+    payload = build_report(contract, client, now, customers_dir=args.customers_dir)
     markdown = render_markdown(payload)
     try:
         write_text(args.out_md, markdown)
