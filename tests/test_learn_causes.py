@@ -194,6 +194,24 @@ class LearnCausesTest(unittest.TestCase):
         self.assertEqual(text.count("### new:"), 1)
         self.assertIn("- Count: 2", text)
 
+    def test_two_failures_with_same_real_error_and_different_noise_stay_one_group(self):
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": {
+                    "runs": [run_item(101), run_item(102)],
+                    "logs": {
+                        "101": "2026-12-16T10:15:25.3358641Z\n##[group]Run tests\nif grep -E 'ERROR:' out.log; then\n  echo '::error::noise'\nshell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}\nset -e\nError: missing config config/a.yml\nPost job cleanup.\nProcess completed with exit code 1.\n",
+                        "102": "\n\n##[group]Run tests\nset -o pipefail\nif-no-files-found: error\nError: missing config config/b.yml\n##[endgroup]\n",
+                    },
+                }
+            }
+        )
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        text = self.report()
+        self.assertIn("| new | Run tests :: error missing config <path> | 2 |", text)
+        self.assertEqual(text.count("### new:"), 1)
+
     def test_rate_limit_prints_its_line_and_still_writes_the_table(self):
         with open(self.contract_path, "w", encoding="utf-8") as handle:
             json.dump(
@@ -226,6 +244,55 @@ class LearnCausesTest(unittest.TestCase):
         self.assertIn("| new | Run tests :: error boom | 1 |", summary)
         with open(self.causes_path, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), CAUSES)
+
+
+class ErrorLineFilterTest(unittest.TestCase):
+    def picked(self, log):
+        lines = lc.error_lines(log)
+        self.assertTrue(lines, log)
+        return lines[0]
+
+    def test_skips_echoed_command_lines(self):
+        log = "Run tests\nif grep -nE 'ERROR:' out.log; then\n  echo '::error::bad'\nError: real failure\n"
+        self.assertEqual(self.picked(log), "Error: real failure")
+
+    def test_skips_step_headers(self):
+        log = "##[group]Run tests\n##[endgroup]\nComplete job name: check\nError: real failure\n"
+        self.assertEqual(self.picked(log), "Error: real failure")
+
+    def test_skips_setup_and_teardown_noise(self):
+        log = "shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}\nwith:\n  fetch-depth: 0\nif-no-files-found: error\nPost job cleanup.\nError: real failure\n"
+        self.assertEqual(self.picked(log), "Error: real failure")
+
+    def test_skips_set_e_and_pipefail_lines(self):
+        log = "set -euo pipefail\nset -o pipefail\nset -e\nError: real failure\n"
+        self.assertEqual(self.picked(log), "Error: real failure")
+
+    def test_skips_timestamps(self):
+        log = "2026-12-16T10:15:25.3358641Z\n2026-12-16T10:15:25.3358641Z Error: real failure\n2026-12-16T10:15:25.3358641Z Process completed with exit code 1.\n"
+        self.assertEqual(self.picked(log), "Error: real failure")
+
+    def test_skips_blank_lines(self):
+        log = "\n\n   \nError: real failure\n\n"
+        self.assertEqual(self.picked(log), "Error: real failure")
+
+    def test_picks_the_only_real_error_line(self):
+        log = "shell: /usr/bin/bash -e -o pipefail {0}\nif-no-files-found: error\necho '::error::noise'\nProcess completed with exit code 1.\nAssertionError: expected 2, got 1\n"
+        self.assertEqual(self.picked(log), "AssertionError: expected 2, got 1")
+
+    def test_freshness_lane_blames_the_freshness_line_not_the_shell(self):
+        log = (
+            "shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}\n"
+            "## freshness: FAIL\n"
+            "Commit: `98871aa5533d38b2fa7763938862d767122f1691`\n"
+            'Stages: `{"tests": "FAIL", "review_checkpoint": "PASS"}`\n'
+            "##[error]Process completed with exit code 1.\n"
+            "if-no-files-found: error\n"
+        )
+        line = self.picked(log)
+        self.assertEqual(line, "## freshness: FAIL")
+        signature, _key = lc.make_signature("Run lane and write structured evidence", line)
+        self.assertEqual(signature, "Run lane and write structured evidence :: freshness fail")
 
 
 if __name__ == "__main__":
