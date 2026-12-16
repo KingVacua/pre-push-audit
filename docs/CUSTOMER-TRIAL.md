@@ -196,7 +196,15 @@ a YAML anchor before a nested block.
 
 True findings keep their levels. No check was weakened.
 
+## Own repositories
+
+The trial also covers all 18 KingVacua repositories in the separate baseline
+`config/customer-trial-own.json`. That baseline accepts zero High and zero
+Medium findings in every repository, so a future High or Medium in one of his
+repos fails the monthly run. Low advice findings may move freely.
+
 ## Repeat the trial
 
 - Run the trial with `python3 scripts/customer_trial.py`; add `--update` only when you accept the new numbers, and it rewrites `config/customer-trial.json` and says how many repositories changed.
+- Run the own-repositories trial with `python3 scripts/customer_trial.py --config config/customer-trial-own.json`; add `--update` only when you accept the new numbers.
 - A red run means a repository gained a High or Medium finding, or a High or Medium count rose above the accepted baseline; Low advice findings may move freely.
