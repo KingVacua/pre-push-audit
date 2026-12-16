@@ -1,3 +1,0 @@
-from pathlib import Path
-
-Path("tests/test_drift_unreadable.py").write_text('#!/usr/bin/env python3\n"""P10 and P21: an unreadable repo copy is a finding, not a clean run."""\n\nimport os\nimport sys\nimport tempfile\nimport unittest\nfrom unittest import mock\n\nHERE = os.path.dirname(os.path.abspath(__file__))\nsys.path.insert(0, os.path.join(HERE, "..", "scripts"))\n\nimport check_checker_drift  # noqa: E402\nimport check_hook_drift  # noqa: E402\n\n\nclass UnreadableCopyTest(unittest.TestCase):\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n        self.addCleanup(self.tmp.cleanup)\n', encoding="utf-8")
