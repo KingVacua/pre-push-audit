@@ -128,9 +128,10 @@ def decode_content(item, label):
 
 
 def newest_main_run(client, repo):
-    """The newest workflow run on main, as a small dictionary."""
+    """The newest completed workflow run on main, as a small dictionary."""
     data = client.get(
-        "/repos/%s/actions/runs?%s" % (repo, _query({"branch": BRANCH, "per_page": 1}))
+        "/repos/%s/actions/runs?%s"
+        % (repo, _query({"branch": BRANCH, "per_page": 1, "status": "completed"}))
     )
     runs = data.get("workflow_runs") if isinstance(data, dict) else None
     if not isinstance(runs, list):
@@ -282,7 +283,7 @@ def workflow_name(text, filename):
 
 
 def measure_late_scheduled(client, repo, workflows, now):
-    """List scheduled workflows whose newest scheduled run is too old."""
+    """List scheduled workflows whose newest scheduled run is older than twice the period."""
     late = []
     for filename in sorted(workflows):
         text = workflows[filename]
@@ -307,15 +308,7 @@ def measure_late_scheduled(client, repo, workflows, now):
         if not isinstance(runs, list):
             raise ApiError("the scheduled-runs response for %s/%s is not a list" % (repo, filename))
         if not runs:
-            late.append(
-                {
-                    "workflow": name,
-                    "file": filename,
-                    "last_run": None,
-                    "period_minutes": period,
-                    "reason": "no scheduled run",
-                }
-            )
+            # A schedule with no run yet has no age to compare with its period.
             continue
         run = runs[0] if isinstance(runs[0], dict) else {}
         last_raw = run.get("created_at") or run.get("run_started_at") or ""
