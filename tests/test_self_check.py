@@ -29,7 +29,7 @@ class FakeClient:
     """Records every call, and answers like the API would."""
 
     def __init__(self, runs=None, workflows=None, fail_dispatch=False, fail_rerun=False, fail_enable=False,
-                 dispatch_error=None):
+                 dispatch_error=None, enable_limit_after=None):
         self.calls = []
         self.runs = runs or []
         self.workflows = workflows or []
@@ -37,6 +37,7 @@ class FakeClient:
         self.fail_rerun = fail_rerun
         self.fail_enable = fail_enable
         self.dispatch_error = dispatch_error
+        self.enable_limit_after = enable_limit_after
 
     def get(self, path):
         self.calls.append(("GET", path))
@@ -58,6 +59,12 @@ class FakeClient:
 
     def put(self, path, data=None):
         self.calls.append(("PUT", path))
+        if (
+            self.enable_limit_after is not None
+            and path.endswith("/enable")
+            and len([call for call in self.calls if call[0] == "PUT"]) > self.enable_limit_after
+        ):
+            raise self_check.LimitReached("HTTP 429 on PUT " + path)
         if self.fail_enable and path.endswith("/enable"):
             raise self_check.NotFound("HTTP 404 on PUT " + path)
         return {}
@@ -183,6 +190,29 @@ class HealTest(unittest.TestCase):
         self.assertIn("404", skipped[0]["reason"])
         self.assertEqual(len(state["dispatches"]), 1)
 
+    def test_an_enable_api_limit_keeps_enables_done_before_it(self):
+        workflows = [
+            {
+                "name": "workflow %d" % number,
+                "file": "workflow-%d.yml" % number,
+                "path": ".github/workflows/workflow-%d.yml" % number,
+                "cron": "0 0 * * *",
+                "period_minutes": 1440,
+            }
+            for number in range(1, 3)
+        ]
+        listing = [
+            {"id": number, "path": workflow["path"], "state": "disabled_inactivity"}
+            for number, workflow in enumerate(workflows, 1)
+        ]
+        client = FakeClient(workflows=listing, enable_limit_after=1)
+        state = {"reruns": {}, "dispatches": {}}
+        healed = []
+        with self.assertRaises(self_check.LimitReached):
+            self_check.enable_disabled(client, REPO, workflows, state, NOW, healed=healed)
+        self.assertEqual(healed, [{"workflow": "workflow 1", "action": "enable"}])
+        self.assertEqual(len(state["dispatches"]), 1)
+
     def test_a_workflow_github_switched_off_is_switched_on(self):
         client = FakeClient(workflows=[{
             "id": 42, "path": ".github/workflows/heartbeat.yml", "state": "disabled_inactivity",
@@ -305,6 +335,38 @@ class RunTest(unittest.TestCase):
         self.assertEqual(payload["repos"][0]["healed"], [])
         self.assertEqual(len(payload["repos"][0]["skipped"]), 1)
         self.assertIn("404", payload["repos"][0]["skipped"][0]["reason"])
+
+    def test_an_enable_api_limit_keeps_earlier_enables_in_status(self):
+        folder = os.path.join(self.root, ".github", "workflows")
+        for number in (1, 2):
+            with open(os.path.join(folder, "extra-%d.yml" % number), "w", encoding="utf-8") as handle:
+                handle.write(textwrap.dedent("""
+                    name: Extra %d
+                    on:
+                      schedule:
+                        - cron: '0 0 * * *'
+                    jobs:
+                      a:
+                        runs-on: ubuntu-latest
+                        steps:
+                          - run: echo ok
+                    """ % number))
+        workflows = [
+            {"id": 42, "path": ".github/workflows/heartbeat.yml", "state": "disabled_inactivity"},
+            {"id": 43, "path": ".github/workflows/extra-1.yml", "state": "disabled_inactivity"},
+            {"id": 44, "path": ".github/workflows/extra-2.yml", "state": "disabled_inactivity"},
+        ]
+        client = FakeClient(runs=[run()], workflows=workflows, enable_limit_after=1)
+        self.assertEqual(self_check.run(self.args(), now=NOW, client=client), 3)
+        with open(self.status, encoding="utf-8") as handle:
+            payload = json.load(handle)
+        self.assertEqual(
+            payload["repos"][0]["healed"],
+            [{"workflow": "Extra 1", "action": "enable"}],
+        )
+        with open(self.state, encoding="utf-8") as handle:
+            state = json.load(handle)
+        self.assertEqual(len(state["dispatches"]), 1)
 
     def test_inside_the_window_it_writes_status_and_heals_nothing(self):
         inside = dt.datetime(2026, 12, 14, 8, 30, tzinfo=dt.timezone.utc)
