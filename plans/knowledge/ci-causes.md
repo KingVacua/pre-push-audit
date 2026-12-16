@@ -45,3 +45,21 @@ Evidence: run 49721233115 (workflow `workflow checker`, job `check`, step `Check
 Fix: each flagged line was changed to the reference pin already used in that repository's other workflow (`apollyon-observer.yml` for VacuaInterval, `audit.yml` for VacuaInterval-RiftWardens, `pre-push-audit.yml` for vacua-bridge, `ci.yml` for vacua-site), with the matching release comment. Only the flagged lines were edited; P24 was not changed or weakened. One PR per repository (VacuaInterval #78, VacuaInterval-RiftWardens #29, vacua-bridge #7, vacua-site #8) passed every check and was merged.
 
 Rule (K-12): every action used in more than one workflow in a repository uses one full lowercase 40-character commit SHA, with the matching release comment, in every copy. When you add or bump an action pin, update every workflow that uses that action in the same change and run `python3 scripts/check_action_pin_agreement.py <repo> --repo-name KingVacua/<repo>` before you push. Never weaken or skip P24 to hide a mixed pin.
+
+## 2026-12-16 - self-check gave every job workflow-level write scopes (K-13) - Orca, VacuaInterval, automations, pre-push-audit
+
+Cause (K-13): the canonical self-check workflow set `permissions: actions: write` and `contents: write` at workflow level, so both the `check` job and the `keepalive` job inherited both write scopes. The `keepalive` job only runs `.github/self-check/self_check.py keepalive`, commits `.github/keepalive.md` and pushes it; it never calls the Actions API and does not need `actions: write`. A future job added to the workflow would also inherit both write scopes without asking. The same template was copied into four repositories.
+
+Evidence: `zizmor 1.33.1` with `--offline --format plain` reported high-confidence `error[excessive-permissions]` at `.github/workflows/self-check.yml:20-21` in Orca, VacuaInterval, automations and pre-push-audit. Those lines were:
+
+```yaml
+permissions:
+  actions: write    # re-run, enable and dispatch this repository's own workflows
+  contents: write   # commit status/health.json and .github/keepalive.md
+```
+
+The canonical template in pre-push-audit `scripts/self_check.py` held the same lines, and the `keepalive` job only called `keepalive` and `git push`. No workflow in the audit had a `pull_request_target` or `workflow_run` trigger, stranger-controlled shell input, a plaintext secret, a self-hosted runner or an unpinned action.
+
+Fix: top-level `permissions: {}` now grants nothing by default. The `check` job gets `actions: write` and `contents: write`; the `keepalive` job gets only `contents: write`. The canonical `scripts/self_check.py`, every `.github/self-check/self_check.py` copy and every rendered `.github/workflows/self-check.yml` changed together. One PR per repository (Orca #33, VacuaInterval #80, automations #25, pre-push-audit this PR) passed every check and was merged. No check was weakened; P22 still compares copies and renders byte for byte.
+
+Rule (K-13): never grant write permissions at workflow level. Set `permissions: {}` at the top and give each job only the scopes its own steps call; when two jobs in one workflow need different scopes, set job-level permissions. Change the canonical self-check template, every repository copy and every rendered workflow in the same change, then run `python3 scripts/check_self_check_drift.py` and `python3 scripts/check_all.py`.
