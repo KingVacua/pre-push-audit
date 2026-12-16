@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-16T12:05:14Z",
+  "customers": [
+    {
+      "folder": "KingVacua-pre-push-audit",
+      "repository": "KingVacua/pre-push-audit",
+      "state": "ready to send",
+      "updated": "2026-12-16T12:05:14Z"
+    }
+  ]
+}
