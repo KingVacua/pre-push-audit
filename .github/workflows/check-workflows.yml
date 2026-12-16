@@ -203,7 +203,7 @@ jobs:
               lines.append("| Rule | Findings |")
               lines.append("| --- | --- |")
               for rule in sorted(rules):
-                  lines.append("| %s | %d" % (rule, rules[rule]))
+                  lines.append("| %s | %d |" % (rule, rules[rule]))
           lines.append("")
           if findings:
               lines.append("```")
