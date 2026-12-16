@@ -12,7 +12,8 @@
 # canonical workflows (P23), checks that every action in the canonical
 # workflows uses one SHA in all workflows (P24), checks that every workflow
 # declares a backed-up purpose and state (P25), checks the repo contract and
-# lists what each repo still needs written.
+# lists what each repo still needs written, and checks docs/RUNBOOK.md against
+# plans/knowledge/ci-causes.md.
 # Report only: it clones the repos read-only and never pushes to them.
 name: workflow checker
 
@@ -49,6 +50,9 @@ jobs:
 
       - name: Check the repo contract
         run: python3 scripts/contract.py check
+
+      - name: Check the runbook
+        run: python3 scripts/runbook_check.py
 
       - name: Check every repository
         env:

@@ -4,6 +4,8 @@ A Git `pre-push` hook that blocks any push until the repository passes a
 five-point audit: merge-conflict state, working-tree cleanliness, branch
 divergence against the remote, linters, and the local test suite.
 
+Start here when a check goes red: [docs/RUNBOOK.md](docs/RUNBOOK.md) lists every known failure, what to check and what to do. It is generated from `plans/knowledge/ci-causes.md` by `scripts/make_runbook.py`; do not edit it by hand.
+
 ## What it enforces
 
 1. **Merge conflicts** — no merge/cherry-pick/revert in progress, no unmerged
@@ -81,6 +83,9 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_action_pin_agreement.py` | Workflow pin guard — rule P24: every action in the canonical workflows uses one SHA in all of them |
 | `scripts/check_workflow_state.py` | Workflow state guard — rule P25: every canonical workflow declares a backed-up purpose and state |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
+| `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
+| `scripts/runbook_check.py` | Runbook drift guard: every K entry covered, no stale entries, no blank lines |
+| `docs/RUNBOOK.md` | Generated one-page response guide; do not edit by hand |
 | `scripts/contract.py` | Repo contract: what each repo needs, when to write it, who writes it |
 | `contract/contract.json` | The one list of needs per repo, and the templates for each file |
 | `contract/templates/` | The exact text of each file a tool may write |
