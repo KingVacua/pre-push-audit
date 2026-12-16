@@ -17,8 +17,7 @@ on:
     - cron: '2,17,32,47 * * * *'
   workflow_dispatch:
 
-permissions:
-  contents: write   # commit status/health-report.json
+permissions: {}
 
 # One run at a time, in the same group as the other writer to main
 # (self-check). A second run waits and does not start at the same time, so
@@ -44,6 +43,8 @@ jobs:
     name: Read the status files and write the report
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write   # commit status/health-report.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

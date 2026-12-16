@@ -1,10 +1,11 @@
 # Purpose: Run the monthly customer scan trial and fail when a report gets worse.
 # State: live
-# Reads the accepted baseline in config/customer-trial.json, scans the 20
-# outside repositories, and prints one line per repository. It fails the run
-# when a repository gains a High or Medium finding, or when a High or Medium
-# count rises above the accepted baseline. Low advice findings may move freely.
-# It never updates the baseline; accept a new baseline by hand with --update.
+# Reads the accepted baseline in config/customer-trial.json for the 20
+# outside repositories and config/customer-trial-own.json for KingVacua's own
+# 18 repositories, scans them, and prints one line per repository. It fails
+# the run when a repository gains a High or Medium finding, or when a High or
+# Medium count rises above the accepted baseline. Low advice findings may move
+# freely. It never updates a baseline; accept a new baseline by hand with --update.
 name: customer-trial
 
 on:
@@ -39,3 +40,10 @@ jobs:
         run: |
           set -Eeuo pipefail
           python3 scripts/customer_trial.py
+
+      - name: Run the customer scan trial on KingVacua repositories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/customer_trial.py --config config/customer-trial-own.json
