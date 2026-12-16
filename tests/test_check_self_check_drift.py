@@ -307,7 +307,7 @@ class NightlyRunTest(unittest.TestCase):
         os.makedirs(os.path.join(self.work, "hooks"))
         self.write(os.path.join(self.work, "hooks", "pre-push-audit.sh"), "")
         self.write(os.path.join(self.work, "scripts", "repo_list.py"), "print('KingVacua/Orca')\n")
-        for name in ("check_all.py", "check_hook_drift.py"):
+        for name in ("check_all.py", "check_hook_drift.py", "check_ci_audit_drift.py"):
             self.write(os.path.join(self.work, "scripts", name), "print('0 findings')\n")
         with open(os.path.join(ROOT, "scripts", "check_self_check_drift.py"), encoding="utf-8") as handle:
             self.write(os.path.join(self.work, "scripts", "check_self_check_drift.py"), handle.read())

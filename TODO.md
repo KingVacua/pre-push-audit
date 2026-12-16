@@ -1,7 +1,7 @@
 # To-do list
 
 Project: the KingVacua GitHub repositories. 18 repos, branch main, owner KingVacua.
-Kept for Jermont Powell. Last update: 2026-12-15 21:38.
+Kept for Jermont Powell. Last update: 2026-12-16 03:55.
 
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
@@ -10,6 +10,7 @@ https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 
 Newest first. Ask a reader for this section to see what is new.
 
+- 2026-12-16 03:50: new rule P23. The nightly check now compares the action pins in the root `ci-audit.yml` template with the pins for the same action in each repo's canonical workflows. A template pin that can move, or that differs from a canonical workflow, fails the nightly check. 268 tests.
 - 2026-12-15 21:38: new achievement calculator. `scripts/achievements.py` reads `achievements/catalog.json`, gives each repo XP, a level and one next step, and leaves out achievements that do not apply to a repo. First run on 18 repos: 50% average, levels Builder to Standard. The weekly audit now appends the scoreboard to the issue and summary and keeps the issue open while a repo has an open achievement. 252 tests, 16 of them for the calculator.
 - 2026-12-14 20:14: fixed two workflows saving at the same time. In Orca and here, every job that commits to main now shares one place in line (`status-writers-main`), and a refused save re-syncs and tries once more before it fails out loud. Cause kept as K-10 in `plans/knowledge/ci-causes.md`. Both heartbeats green on main.
 - 2026-12-14 23:00: new rule P20. The checker now reads the tests of every one of the 18 repos and reports a test class or a test function that the runner would skip, such as a class whose name does not start with `Test` and that is no `unittest.TestCase`. Before this, a repo needed its own copy of the guard. It found nothing on the 18 repos today, so no repo needs a change. 150 tests.
