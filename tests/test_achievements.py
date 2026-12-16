@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -302,6 +303,56 @@ class ReportTest(AchievementCase):
         self.assertIn("Not read: o/two", text)
         self.assertIn("## Achievements", text)
         self.assertIn("Field Guide", text)
+
+    def test_weekly_audit_order_passes_on_a_report_commit(self):
+        self.ready(self.one)
+        env = os.environ.copy()
+        env.update(
+            {
+                "GIT_AUTHOR_NAME": "ecosystem-report",
+                "GIT_AUTHOR_EMAIL": "ecosystem-report@invalid",
+                "GIT_COMMITTER_NAME": "ecosystem-report",
+                "GIT_COMMITTER_EMAIL": "ecosystem-report@invalid",
+            }
+        )
+        subprocess.run(["git", "init", "-q"], cwd=self.one, check=True, capture_output=True)
+        subprocess.run(["git", "add", "."], cwd=self.one, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "commit", "-q", "-m", "ecosystem-report: refresh the weekly report"],
+            cwd=self.one,
+            env=env,
+            check=True,
+            capture_output=True,
+        )
+        identity = subprocess.run(
+            ["git", "log", "-1", "--format=%an <%ae>"],
+            cwd=self.one,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        self.assertEqual(identity, "ecosystem-report <ecosystem-report@invalid>")
+        out_json = os.path.join(self.tmp, "out", "achievements.json")
+        out_md = os.path.join(self.tmp, "out", "achievements.md")
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = achievements.main(
+                [
+                    "report",
+                    self.clones,
+                    "--contract",
+                    self.contract_path,
+                    "--out",
+                    out_json,
+                    "--markdown",
+                    out_md,
+                ]
+            )
+        self.assertEqual(code, 0)
+        with open(out_json, encoding="utf-8") as handle:
+            payload = json.load(handle)
+        self.assertEqual(payload["summary"]["repos_checked"], 1)
+        with open(out_md, encoding="utf-8") as handle:
+            self.assertIn("# Repository achievements", handle.read())
 
     def test_calc_prints_a_card_and_json(self):
         self.ready(self.one)
