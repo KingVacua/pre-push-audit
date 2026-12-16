@@ -1,0 +1,77 @@
+# Purpose: Write one monthly report for every active customer folder.
+# State: live
+# Runs by hand and on day 1 of each month at 07:13 UTC. Scans each customer
+# repository except the made-up EXAMPLE- folder, writes
+# customers/<owner>-<repo>/reports/<YYYY-MM>.md with its comparison against the
+# previous monthly report, updates each customer README, and commits the result
+# to main. It never sends mail and never takes payment.
+name: customers watch
+
+on:
+  schedule:
+    # Day 1 at 07:13 UTC (01:13 America/Chicago). The minute is off the busy
+    # :00 mark and away from the other scheduled workflows in this repo.
+    - cron: '13 7 1 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+# Shared with the other writers to main so only one runs at a time.
+concurrency:
+  group: status-writers-main
+  cancel-in-progress: false
+
+env:
+  GIT_AUTHOR_NAME: customers-watch
+  GIT_AUTHOR_EMAIL: customers-watch@invalid
+  GIT_COMMITTER_NAME: customers-watch
+  GIT_COMMITTER_EMAIL: customers-watch@invalid
+
+jobs:
+  watch:
+    name: Write monthly customer reports
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # commit the monthly reports and customer READMEs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write one monthly report per customer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/customers_watch.py --customers-dir customers
+
+      - name: Commit and push the monthly reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git add -- customers
+          if git diff --cached --quiet; then
+            echo "No customer monthly report change to commit."
+            exit 0
+          fi
+          git commit -q -m "customers-watch: write monthly customer reports"
+          # The token reaches git through a local config file, never argv.
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git pull --rebase --quiet origin main
+          if git push --quiet origin HEAD:main; then
+            echo "Monthly reports pushed."
+          else
+            # Main moved while this job ran. Re-sync and try once more.
+            echo "Push rejected; re-syncing with origin/main and retrying once."
+            git pull --rebase --quiet origin main
+            if ! git push --quiet origin HEAD:main; then
+              echo "::error title=Monthly reports not written::The customer monthly reports could not be pushed to main after one retry."
+              git config --local --unset http.https://github.com/.extraheader
+              exit 1
+            fi
+            echo "Monthly reports pushed on the second try."
+          fi
+          git config --local --unset http.https://github.com/.extraheader
