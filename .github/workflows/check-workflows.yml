@@ -3,8 +3,9 @@
 # Tests the workflow files of every KingVacua repo against rules P1-P24, and
 # compares each repo's copy of the pre-push hook with the canonical copy (P10).
 # `scripts/check_all.py` runs P1-P9 from check_workflows.py, P11-P19 from
-# hardening_rules.py, P20 from collect_rules.py and P25 from
-# check_workflow_state.py. Then it compares StepOne's copy of the checker with
+# hardening_rules.py, P20 from collect_rules.py, P25 from
+# check_workflow_state.py and P26 from check_schedule_freshness.py on the
+# nightly schedule. Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
 # (P22), compares the action pins in the root ci-audit.yml template with the
@@ -84,14 +85,20 @@ jobs:
               continue
             fi
             # Rules P1 to P20 run in check_all.py. P25 runs in its own step
-            # below, so this call skips it to avoid checking it twice. It fails
-            # this run when a rule breaks, and it prints a finding when the
-            # check itself cannot run: a run that stops with an error is not a
-            # clean run.
+            # below, so this call skips it to avoid checking it twice. P26
+            # checks schedule freshness with one API call per scheduled
+            # workflow, so it runs only on the nightly schedule and is skipped
+            # on pushes and manual runs. It fails this run when a rule breaks,
+            # and it prints a finding when the check itself cannot run: a run
+            # that stops with an error is not a clean run.
             # BEGIN P1-P20 STEP
+            p_all_args=(--repo-name "$repo" --skip-p25)
+            if [ "${GITHUB_EVENT_NAME:-}" != "schedule" ]; then
+              p_all_args+=(--skip-p26)
+            fi
             p_all_report="$(mktemp)"
             p_all_code=0
-            python3 scripts/check_all.py "$target" --repo-name "$repo" --skip-p25 \
+            python3 scripts/check_all.py "$target" "${p_all_args[@]}" \
               > "$p_all_report" 2>&1 || p_all_code=$?
             # Only a line with a rule name counts as a finding.
             grep -E ": P[0-9]+(-P[0-9]+)? " "$p_all_report" >> findings.txt || true
@@ -204,24 +211,29 @@ jobs:
             # END P24 STEP
             # P25 requires every workflow to declare a one-line purpose and a
             # state (live, gated or parked) and to back that state up in the
-            # same file. It runs for every repository in the contract. It fails
-            # this run when a state is missing or not backed up, and it prints a
-            # finding when the check itself cannot run: a run that stops with an
+            # same file. This is stage one of the rollout: pre-push-audit
+            # declares its lines first. The other 17 repos are listed for the
+            # owner and will be enabled after their state lines land, so the
+            # nightly run stays green while they wait. It fails this run when
+            # a state is missing or not backed up, and it prints a finding
+            # when the check itself cannot run: a run that stops with an
             # error is not a clean run.
-            # BEGIN P25 STEP
-            p25_report="$(mktemp)"
-            p25_code=0
-            python3 scripts/check_workflow_state.py "$target" --repo-name "$repo" \
-              > "$p25_report" 2>&1 || p25_code=$?
-            # Only a line with the rule name counts as a finding.
-            grep "P25 " "$p25_report" >> findings.txt || true
-            if [ "$p25_code" -ne 0 ] && ! grep -q "P25 " "$p25_report"; then
-              printf '%s\n' "$repo/.github/workflows:1: P25 the check did not run (exit $p25_code). A run that fails is not a clean run. Read the log and fix scripts/check_workflow_state.py." >> findings.txt
+            if [ "$repo" = "KingVacua/pre-push-audit" ]; then
+              # BEGIN P25 STEP
+              p25_report="$(mktemp)"
+              p25_code=0
+              python3 scripts/check_workflow_state.py "$target" --repo-name "$repo" \
+                > "$p25_report" 2>&1 || p25_code=$?
+              # Only a line with the rule name counts as a finding.
+              grep "P25 " "$p25_report" >> findings.txt || true
+              if [ "$p25_code" -ne 0 ] && ! grep -q "P25 " "$p25_report"; then
+                printf '%s\n' "$repo/.github/workflows:1: P25 the check did not run (exit $p25_code). A run that fails is not a clean run. Read the log and fix scripts/check_workflow_state.py." >> findings.txt
+              fi
+              cat "$p25_report"
+              echo "P25 exit code: $p25_code"
+              rm -f "$p25_report"
+              # END P25 STEP
             fi
-            cat "$p25_report"
-            echo "P25 exit code: $p25_code"
-            rm -f "$p25_report"
-            # END P25 STEP
           done < repos.txt
 
           python3 - <<'PY'

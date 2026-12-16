@@ -73,13 +73,14 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19 |
 | `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
-| `scripts/check_all.py` | Runs every rule set, including P25; this is the entry point |
+| `scripts/check_all.py` | Runs every rule set, including P25 and P26; this is the entry point |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
 | `scripts/check_self_check_drift.py` | Self-check template guard — rule P22: every repo's self-check template must match the canonical copy and render its committed workflow |
 | `scripts/check_ci_audit_drift.py` | Root template guard — rule P23: every action pin in `ci-audit.yml` must match the canonical workflows |
 | `scripts/check_action_pin_agreement.py` | Workflow pin guard — rule P24: every action in the canonical workflows uses one SHA in all of them |
 | `scripts/check_workflow_state.py` | Workflow state guard — rule P25: every canonical workflow declares a backed-up purpose and state |
+| `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
 | `scripts/contract.py` | Repo contract: what each repo needs, when to write it, who writes it |
 | `contract/contract.json` | The one list of needs per repo, and the templates for each file |
 | `contract/templates/` | The exact text of each file a tool may write |
@@ -88,7 +89,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24 and P25 |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24 and P25; P26 runs on the nightly schedule only |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md`, `reports/achievements.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
@@ -100,13 +101,31 @@ heartbeat here only reads those files from the public raw URL. If a repository
 is made private, its status file cannot be read without a token: add `GH_TOKEN`
 to the heartbeat then, and the report names that repository until you do.
 
+Scheduled workflows depend on GitHub's best-effort scheduler. Today 18 do:
+Orca (`heartbeat.yml`, `self-check.yml`); VacuaInterval's nine scheduled
+workflows (`apollyon-observer`, `apollyon-world-work`,
+`book-vacua-acceptance-evidence`, `book-vacua-adaptive`,
+`book-vacua-visual-assets`, `ci-response-events`, `database-hygiene-audit`,
+`read-write-governance-observer`, `self-check`); automations (`complexity.yml`,
+`scheduled-job.yml`, `self-check.yml`); and this repo (`check-workflows.yml`,
+`heartbeat.yml`, `self-check.yml`, `weekly-audit.yml`). Every one has a
+`workflow_dispatch` trigger, so it can be dispatched by hand as a fallback.
+Each of the four repos also has a `self-check.yml` that re-enables and re-runs
+quiet workflows, but that self-check also depends on the scheduler; only Orca
+documents an outside timer fallback in `Orca/docs/SELF-CHECK-TIMER.md`. P26
+reads each schedule's newest completed run on `main` during the nightly
+workflow checker, with one API call per workflow, using the existing `GH_TOKEN`
+environment (or a plain skip line when it is absent). When a workflow is stale,
+dispatch it by hand first, then look for the cause in its cron line or its
+permissions.
+
 ## Checker rules
 
 P1–P9 are in `scripts/check_workflows.py` and tested in `tests/test_check_workflows.py`.
 P11–P19 are in `scripts/hardening_rules.py` and tested in `tests/test_hardening_rules.py`.
 P20 is in `scripts/collect_rules.py` and tested in `tests/test_collect_rules.py`; it reads
 Python test files, not workflow YAML, so it sits in a file of its own.
-`scripts/check_all.py` runs all four, including P25.
+`scripts/check_all.py` runs all four, including P25 and P26.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
 P22 is in `scripts/check_self_check_drift.py`; it compares every repo's self-check template
@@ -128,6 +147,15 @@ it back in a `# Bring back:` line. A real exception belongs in
 workflow is a finding. P25 findings appear in the Monday audit for every repo. The nightly run
 enforces P25 on pre-push-audit first; the other 17 repos are listed for the owner and will be
 enabled after their state lines land.
+P26 is in `scripts/check_schedule_freshness.py`; it reads every workflow with an
+`on.schedule` trigger, works out the expected period from its cron, and reads the newest
+completed run on `main` with one API call per workflow (no pagination). A run inside two
+periods is `fresh`; a run older than two periods is `stale` and names its age; a failed or
+unavailable answer is `unknown` and prints one plain line naming the workflow and the reason.
+Only `stale` fails the check, except that an `unknown` caused by a failed API call while a
+token is available is also a finding. Without `GH_TOKEN` the API part is skipped with a plain
+line, no new secret is needed, and a repo with no schedules passes. P26 runs only on the
+nightly schedule in the checker loop; pushes and manual runs pass `--skip-p26`.
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24 or P25 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
@@ -165,6 +193,7 @@ updates the issue.
 | P23 | Every action pin in the root `ci-audit.yml` template is a full 40-character SHA and matches the pin for that action in the canonical `.github/workflows` files. A check that cannot run fails the nightly run (`check_ci_audit_drift.py`). |
 | P24 | Every action used in the canonical `.github/workflows` files is pinned to one full 40-character lowercase SHA in all of them, even when the root `ci-audit.yml` template does not use that action. A check that cannot run fails the nightly run (`check_action_pin_agreement.py`). |
 | P25 | Every canonical workflow declares a one-line `# Purpose:` and a `# State: live`, `gated` or `parked` in its own file. A `live` workflow has a trigger other than only `workflow_dispatch`; a `gated` workflow names its switch or secret in `# Gate:`; a `parked` workflow names what would bring it back in `# Bring back:`. An explicit exemption in `.github/workflow-state-exemptions.txt` (`workflow | reason`) passes. A check that cannot run fails the nightly run (`check_workflow_state.py`). |
+| P26 | Every workflow with a `schedule:` trigger has a newest completed run on `main` inside two cron periods (`fresh`); older than two periods is `stale` and names its age; an unavailable answer is `unknown` with one plain line naming the workflow and reason. Only `stale` fails, plus `unknown` when a token was available and the API call failed. No `GH_TOKEN` skips the API with a plain line and passes; a repo with no schedules passes. P26 uses one API call per workflow, no pagination, and stops with a clear line at the rate limit (`check_schedule_freshness.py`). |
 
 ## Repo contract and message channel
 

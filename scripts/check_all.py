@@ -2,15 +2,16 @@
 """Run every workflow rule on one repository checkout.
 
 P1 to P9 live in `check_workflows.py`, P11 to P19 in `hardening_rules.py`,
-P20 in `collect_rules.py`, and P25 in `check_workflow_state.py`. This file runs
-all four and prints one list.
+P20 in `collect_rules.py`, P25 in `check_workflow_state.py`, and P26 in
+`check_schedule_freshness.py`. This file runs all of them and prints one list.
 
 Usage:
-    python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name] [--skip-p25]
+    python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name] [--skip-p25] [--skip-p26]
 
 Output: one line per finding, `repo/file.yml:line: P<n> what is wrong and how to
-fix it`, then a count. Exit 1 when there are findings or the check itself fails,
-0 when clean.
+fix it`, then a count. P26 also prints a plain line for each unknown schedule
+when it is not a finding. Exit 1 when there are findings or the check itself
+fails, 0 when clean.
 
 When the check itself fails, it prints a `P1-P20` finding and the traceback to
 stderr, because a run that fails must never look clean.
@@ -25,14 +26,28 @@ import os
 import sys
 import traceback
 
+import check_schedule_freshness
 import check_workflow_state
 import check_workflows
 import collect_rules
 import hardening_rules
 
 
-def check_repo(root, repo_name, include_state=True):
-    """Every finding in one checkout, from every rule set, in one sorted list."""
+def check_repo(
+    root,
+    repo_name,
+    include_state=True,
+    include_freshness=True,
+    now=None,
+    token=None,
+    client=None,
+    notices=None,
+):
+    """Every finding in one checkout, from every rule set, in one sorted list.
+
+    P26 plain lines for unknown results that are not findings are appended to
+    `notices` when a list is given.
+    """
     findings = (
         check_workflows.check_repo(root, repo_name)
         + hardening_rules.check_repo(root, repo_name)
@@ -40,6 +55,13 @@ def check_repo(root, repo_name, include_state=True):
     )
     if include_state:
         findings += check_workflow_state.check_findings(root, repo_name)
+    if include_freshness:
+        records = check_schedule_freshness.evaluate(
+            root, repo_name, now=now, token=token, client=client
+        )
+        findings += [record["finding"] for record in records if record.get("finding")]
+        if notices is not None:
+            notices.extend(check_schedule_freshness.notice_lines(records))
     unique, seen = [], set()
     for finding in findings:
         if finding in seen:
@@ -72,6 +94,11 @@ def main(argv=None):
         action="store_true",
         help="skip P25 when the caller runs it in its own step",
     )
+    parser.add_argument(
+        "--skip-p26",
+        action="store_true",
+        help="skip P26 schedule freshness check",
+    )
     args = parser.parse_args(argv)
 
     root = os.path.abspath(args.repo)
@@ -79,8 +106,15 @@ def main(argv=None):
         print("not a directory: %s" % root, file=sys.stderr)
         return 2
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
+    notices = []
     try:
-        findings = check_repo(root, repo_name, include_state=not args.skip_p25)
+        findings = check_repo(
+            root,
+            repo_name,
+            include_state=not args.skip_p25,
+            include_freshness=not args.skip_p26,
+            notices=notices,
+        )
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
         traceback.print_exc()
         print(failed(error))
@@ -88,6 +122,8 @@ def main(argv=None):
         return 1
     for label, line, rule, message in findings:
         print("%s:%d: %s %s" % (label, line, rule, message))
+    for notice in notices:
+        print(notice)
     print("%d findings" % len(findings))
     return 1 if findings else 0
 
