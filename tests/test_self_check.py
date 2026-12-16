@@ -28,13 +28,15 @@ WORKFLOWS = [{"name": "Apollyon heartbeat", "file": "heartbeat.yml",
 class FakeClient:
     """Records every call, and answers like the API would."""
 
-    def __init__(self, runs=None, workflows=None, fail_dispatch=False, fail_rerun=False, fail_enable=False):
+    def __init__(self, runs=None, workflows=None, fail_dispatch=False, fail_rerun=False, fail_enable=False,
+                 dispatch_error=None):
         self.calls = []
         self.runs = runs or []
         self.workflows = workflows or []
         self.fail_dispatch = fail_dispatch
         self.fail_rerun = fail_rerun
         self.fail_enable = fail_enable
+        self.dispatch_error = dispatch_error
 
     def get(self, path):
         self.calls.append(("GET", path))
@@ -47,7 +49,9 @@ class FakeClient:
     def post(self, path, data=None):
         self.calls.append(("POST", path))
         if self.fail_dispatch and path.endswith("/dispatches"):
-            raise RuntimeError("HTTP 404 on POST " + path)
+            raise self_check.NotFound("HTTP 404 on POST " + path)
+        if self.dispatch_error is not None and path.endswith("/dispatches"):
+            raise self.dispatch_error
         if self.fail_rerun and path.endswith("/rerun"):
             raise self_check.NotFound("HTTP 404 on POST " + path)
         return {}
@@ -127,8 +131,20 @@ class HealTest(unittest.TestCase):
         state = {"reruns": {}, "dispatches": {}}
         report = self_check.assess(REPO, WORKFLOWS, [run(minutes_ago=1000)], NOW)
         self.assertEqual(self_check.heal(client, report, state, NOW), 0)
+        self.assertEqual(report["healed"], [])
         self.assertEqual(len(report["skipped"]), 1)
         self.assertIn("404", report["skipped"][0]["reason"])
+        self.assertEqual(len(state["dispatches"]), 1)
+
+    def test_a_dispatch_500_is_not_recorded_as_skipped(self):
+        client = FakeClient(dispatch_error=RuntimeError("HTTP 500 on POST dispatch"))
+        state = {"reruns": {}, "dispatches": {}}
+        report = self_check.assess(REPO, WORKFLOWS, [run(minutes_ago=1000)], NOW)
+        with self.assertRaisesRegex(RuntimeError, "HTTP 500"):
+            self_check.heal(client, report, state, NOW)
+        self.assertEqual(report["skipped"], [])
+        self.assertEqual(report["healed"], [])
+        self.assertEqual(state["dispatches"], {})
 
     def test_a_missing_run_is_skipped_not_healed(self):
         client = FakeClient(fail_rerun=True)
@@ -249,6 +265,16 @@ class RunTest(unittest.TestCase):
         with open(self.status, encoding="utf-8") as handle:
             payload = json.load(handle)
         self.assertEqual(payload["repos"][0]["skipped"][0]["reason"], "API limit reached")
+
+    def test_a_dispatch_api_limit_has_its_own_exit_code(self):
+        client = FakeClient(runs=[run(minutes_ago=1000)],
+                            dispatch_error=self_check.LimitReached("dispatch limit"))
+        self.assertEqual(self_check.run(self.args(), now=NOW, client=client), 3)
+        with open(self.status, encoding="utf-8") as handle:
+            payload = json.load(handle)
+        self.assertEqual(payload["repos"][0]["healed"], [])
+        self.assertEqual(payload["repos"][0]["skipped"],
+                         [{"workflow": "-", "reason": "API limit reached"}])
 
 
 class ClientTest(unittest.TestCase):
