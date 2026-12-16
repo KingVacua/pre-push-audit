@@ -551,9 +551,7 @@ on:
     - cron: '{keepalive_cron}'
   workflow_dispatch:
 
-permissions:
-  actions: write    # re-run, enable and dispatch this repository's own workflows
-  contents: write   # commit status/health.json and .github/keepalive.md
+permissions: {{}}
 
 concurrency:
   group: self-check-${{{{ github.event.schedule || 'manual' }}}}
@@ -572,6 +570,9 @@ env:
 jobs:
   check:
     name: Self-check and heal
+    permissions:
+      actions: write    # re-run, enable and dispatch this repository's own workflows
+      contents: write   # commit status/health.json
     if: github.event.schedule == '{cron}' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -649,6 +650,8 @@ jobs:
 
   keepalive:
     name: Monthly keepalive
+    permissions:
+      contents: write   # commit .github/keepalive.md
     if: github.event.schedule == '{keepalive_cron}' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
