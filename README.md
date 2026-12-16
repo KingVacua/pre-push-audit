@@ -29,7 +29,7 @@ cd your-repo
 ./install.sh audit                          # optional: verify with a manual run
 ```
 
-Any existing `pre-push` hook is backed up, not overwritten
+Any pre-existing `pre-push` hook is backed up, not overwritten
 (`install.sh uninstall` restores it).
 
 ## Manual audit (no push)
