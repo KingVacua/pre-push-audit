@@ -1,6 +1,6 @@
 import glob
-import subprocess
-import sys
 
+namespace = {"__name__": "__main__"}
 for path in sorted(glob.glob("_branch_patch_*.py")):
-    subprocess.run([sys.executable, path], check=True)
+    with open(path, encoding="utf-8") as handle:
+        exec(compile(handle.read(), path, "exec"), namespace)
