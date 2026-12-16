@@ -80,11 +80,13 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/contract.py` | Repo contract: what each repo needs, when to write it, who writes it |
 | `contract/contract.json` | The one list of needs per repo, and the templates for each file |
 | `contract/templates/` | The exact text of each file a tool may write |
+| `achievements/catalog.json` | The achievement catalog: XP, levels and the fact each achievement checks |
+| `scripts/achievements.py` | Achievement calculator: gives each repo a level and one next step |
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
 | `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10, P21 and P22 |
-| `.github/workflows/weekly-audit.yml` | Monday run of the checker and the contract on all 18 repos; writes `reports/weekly-audit.md` and keeps one issue |
+| `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md`, `reports/achievements.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
 
@@ -113,6 +115,8 @@ The nightly run treats an error in P1–P20 the same way: a crash in `check_all.
 `P1-P20` finding, and the step prints one when the run fails without a finding. The Monday
 audit writes the same finding into its report and fails the run. The nightly contract step
 fails when `contract.py` exits with any code other than 1: 1 only means a need is still open.
+The Monday audit also runs the achievement calculator; a failure there stops the run before it
+updates the issue.
 
 | Rule | Check |
 | --- | --- |
@@ -164,6 +168,31 @@ in `my-device` and `vacua-inbox`).
 
 See [contract/README.md](contract/README.md) for the schema and for how to add a
 repo.
+
+## Repository achievements
+
+`scripts/achievements.py` is the achievement calculator. It reads the checkouts,
+the repo contract and `achievements/catalog.json`. It gives each repo XP, a
+level and one next step. An achievement that does not apply to a repo is left
+out of its total: tests are left out for a repo with no code, and self-heal is
+left out for a repo with no schedule. So every kind of repo has a fair level.
+
+Levels: Starter (0%), Builder (25%), Operator (50%), Guardian (75%) and
+Standard (100%). The next step is the first applicable achievement the repo has
+not earned. When a repo has earned every achievement, the next step is the
+first owner setting the contract still names.
+
+```bash
+python3 scripts/achievements.py calc clones/Orca
+python3 scripts/achievements.py calc clones/Orca --json
+python3 scripts/achievements.py report clones --out status/achievements.json --markdown reports/achievements.md
+```
+
+`report` scores every repo in the contract. `calc` scores one checkout and
+prints its card. The weekly audit runs `report`, appends the scoreboard to the
+weekly issue and the run summary, and uploads both files as artifacts. It keeps
+the issue open while a repo has an unearned achievement, so the next step stays
+visible. Change points, levels or checks only in `achievements/catalog.json`.
 
 ## Requirements
 
