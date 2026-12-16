@@ -151,14 +151,17 @@ jobs:
             fi
             # P22 compares every self-check template in the repo with the
             # canonical copy and renders it against the committed self-check.yml.
-            # A repo without a template is skipped. It fails this run when a
-            # template drifts, and it prints a finding when the check itself
-            # cannot run: a run that stops with an error is not a clean run.
+            # The repo contract names the repositories that must have a
+            # self-check, so a missing template is a finding for them. A repo
+            # without that need and without a template is skipped. It fails this
+            # run when a template drifts, and it prints a finding when the check
+            # itself cannot run: a run that stops with an error is not a clean run.
             # BEGIN P22 STEP
             p22_report="$(mktemp)"
             p22_code=0
             python3 scripts/check_self_check_drift.py "$target" --repo-name "$repo" \
               --canonical "$PWD/scripts/self_check.py" \
+              --contract "$PWD/contract/contract.json" \
               > "$p22_report" 2>&1 || p22_code=$?
             # Only a line with the rule name counts as a finding. A failed run
             # without one is a crash, and a crash must fail this run too.
