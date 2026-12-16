@@ -835,6 +835,11 @@ def main(argv=None):
 
     report = sub.add_parser("report", help="score every repo in the contract")
     report.add_argument("clones", help="folder of checkouts, one directory per repo")
+    report.add_argument(
+        "--contract",
+        default=argparse.SUPPRESS,
+        help="path to contract.json (default: %s)" % DEFAULT_CONTRACT,
+    )
     report.add_argument("--out", default=DEFAULT_OUT, help="JSON score file")
     report.add_argument("--markdown", default="", help="Markdown scoreboard file")
     report.add_argument("--summary", default="", help="append the scoreboard to this file")
