@@ -455,10 +455,12 @@ def _state_finding(line, message):
     if "marked live" in message:
         return _finding(
             line,
-            "medium",
-            "Workflow is marked live but only starts by hand",
-            "The workflow is marked live but has no automatic trigger.",
-            "Add a push, pull request or schedule trigger, or mark the workflow gated if it waits on a switch.",
+            "low",
+            "Workflow is marked live but only starts by hand (advice)",
+            "Advice only. The workflow is marked live but has no automatic trigger. "
+            "A workflow that is only meant to start by hand can be a deliberate choice.",
+            "If the workflow should run by itself, add a push, pull request or schedule "
+            "trigger. If it is only meant to start by hand, ignore this advice.",
         )
     return _finding(
         line,
