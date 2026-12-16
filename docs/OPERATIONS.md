@@ -6,7 +6,7 @@ Times are America/Chicago. In winter (CST) they are as shown. In summer (CDT) ad
 
 ## What runs when
 
-The table lists 32 scheduled triggers across 24 scheduled workflow files. Seven self-check files each have a 15-minute heal trigger and a monthly keepalive trigger.
+The table lists 33 scheduled triggers across 25 scheduled workflow files. Seven self-check files each have a 15-minute heal trigger and a monthly keepalive trigger.
 
 | Repo | Scheduled thing | Local time (America/Chicago) | What it writes | If it does not run |
 | --- | --- | --- | --- | --- |
@@ -14,6 +14,7 @@ The table lists 32 scheduled triggers across 24 scheduled workflow files. Seven 
 | `KingVacua/pre-push-audit` | ecosystem report (`.github/workflows/ecosystem-report.yml`) | Tuesday at 04:43 | `status/ecosystem-report.md` and `status/ecosystem-report.json` (committed); repeat-failure issues; `reports/repeat-issues.log` in the run. | Report stays old; repeat-failure issues are not opened. |
 | `KingVacua/pre-push-audit` | customer-trial (`.github/workflows/customer-trial.yml`) | day 1 at 00:37 | No repo file; prints one line per repo. | No monthly comparison; a worse repo is not flagged until next month. |
 | `KingVacua/pre-push-audit` | schedule-reliability (`.github/workflows/schedule-reliability.yml`) | day 1 at 00:17 | Run summary only; no commit. | No monthly reliability table; the weekly report still shows the `## Schedules` section. |
+| `KingVacua/pre-push-audit` | learn-causes (`.github/workflows/learn-causes.yml`) | day 2 at 06:23 | `reports/learned/{date}.md` in the run and run summary; no commit. | No monthly learned-causes report; new failure groups are not listed. |
 | `KingVacua/pre-push-audit` | uptime (`.github/workflows/heartbeat.yml`) | every 15 min at :02, :17, :32, :47 | `status/health-report.json` (committed). | Combined report stays old; each repo still self-heals. |
 | `KingVacua/pre-push-audit` | self-check (`.github/workflows/self-check.yml`) | every 15 min at :09, :24, :39, :54 | `status/health.json` and `status/heal.json` (committed); heals this repo's own workflows. | No self-heal; P26 reports stale after 2 periods; weekly report lists late. |
 | `KingVacua/pre-push-audit` | keepalive (inside `.github/workflows/self-check.yml`) | last day of month at 22:07 | `.github/keepalive.md` (committed). | GitHub can disable the schedule after 60 days without activity. |
@@ -170,6 +171,12 @@ The one thing that breaks every time: the two repo lists drift. `uptime/repos.tx
 - `reliable` means 90 percent or more of expected runs happened; `late` means 50 to 90 percent; `dropped` means below 50 percent; `no data` means no runs or fewer than 3 expected runs.
 - A `dropped` workflow needs a hand dispatch first, then a check of its cron line and permissions.
 - If it drops again after that, consider an outside timer.
+
+## Cause learner
+
+- The monthly `learn-causes` workflow reads failing runs on main from the last 30 days, groups them by failing step and first error line, and writes `reports/learned/{date}.md` and the run summary.
+- The learner never edits `plans/knowledge/ci-causes.md` by itself; it only marks each group `new` or `known` with an entry id.
+- After it runs, a person reads the new groups and writes the prevention rule as a new entry and `Rule (K-N): ...` line in `plans/knowledge/ci-causes.md`.
 
 ## If it is quiet
 
