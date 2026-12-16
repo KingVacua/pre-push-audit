@@ -5,8 +5,9 @@
 # copy of the checker with the canonical copy (P21), renders every repo's
 # self-check template against its committed workflow and compares every copy
 # with the canonical template (P22), compares the action pins in the root
-# ci-audit.yml template with the canonical workflows (P23), checks the repo
-# contract and lists what each repo still needs written.
+# ci-audit.yml template with the canonical workflows (P23), checks that every
+# action in the canonical workflows uses one SHA in all workflows (P24), checks
+# the repo contract and lists what each repo still needs written.
 # Report only: it clones the repos read-only and never pushes to them.
 name: workflow checker
 
@@ -175,6 +176,26 @@ jobs:
             echo "P23 exit code: $p23_code"
             rm -f "$p23_report"
             # END P23 STEP
+            # P24 compares every action pin across the repo's canonical
+            # workflows. Each action must use one full commit SHA in every
+            # workflow where it appears, even when the root ci-audit.yml does
+            # not use it. It fails this run when a pin moves or differs, and it
+            # prints a finding when the check itself cannot run: a run that
+            # stops with an error is not a clean run.
+            # BEGIN P24 STEP
+            p24_report="$(mktemp)"
+            p24_code=0
+            python3 scripts/check_action_pin_agreement.py "$target" --repo-name "$repo" \
+              > "$p24_report" 2>&1 || p24_code=$?
+            # Only a line with the rule name counts as a finding.
+            grep "P24 " "$p24_report" >> findings.txt || true
+            if [ "$p24_code" -ne 0 ] && ! grep -q "P24 " "$p24_report"; then
+              printf '%s\n' "$repo/.github/workflows:1: P24 the check did not run (exit $p24_code). A run that fails is not a clean run. Read the log and fix scripts/check_action_pin_agreement.py." >> findings.txt
+            fi
+            cat "$p24_report"
+            echo "P24 exit code: $p24_code"
+            rm -f "$p24_report"
+            # END P24 STEP
           done < repos.txt
 
           python3 - <<'PY'
