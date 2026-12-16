@@ -58,8 +58,62 @@ HEX_RE = re.compile(r"\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b")
 NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 WORD_RE = re.compile(r"[a-z][a-z0-9_]{2,}")
 ERROR_WORDS = re.compile(
-    r"(?i)(error|fail|fatal|exception|traceback|not found|no module|denied|"
-    r"rejected|unrecognized|::error|exit code|missing|invalid|blocked)"
+    r"(?i)(\berror\b|\berrors\b|\bfailed\b|\bfailure\b|\bfailing\b|\bfail\b|"
+    r"\bfatal\b|\bexception\b|\btraceback\b|\b[a-z_][a-z0-9_]*(?:error|exception)\b|"
+    r"\[fail:|\btest_not_pass\b|\billegal option\b|no such file|cannot open|"
+    r"cannot|refused|not found|no module|denied|rejected|unrecognized|unregistered|"
+    r"::error|exit code|missing|invalid|blocked)"
+)
+GENERIC_ERROR_LINE_RE = re.compile(r"(?i)^process completed with exit code\s+\d+\.?$")
+
+# Lines to ignore when choosing the error line. Add one new pattern here when
+# a log shows another kind of echo, step header, setup or teardown noise,
+# shell option, bare timestamp or blank line.
+SKIP_LINE_PATTERNS = (
+    # Blank lines and bare timestamp lines.
+    re.compile(r"^\s*$"),
+    re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?$"),
+    # GitHub group markers, step headers and workflow progress lines.
+    re.compile(r"^##\[(?:group|endgroup|debug|notice|warning)\]", re.I),
+    re.compile(
+        r"^(?:Run\b|Complete job name:|Set up job|Post job cleanup\.?|"
+        r"Cleaning up orphan processes|Evaluate and set job outputs|Set output |"
+        r"Current runner version:|Prepare |Getting action download info|"
+        r"Download action repository |Syncing repository:|Working directory is |"
+        r"Removing auth|Uses: |Post Run |Artifact (?:name|ID|download|book)|"
+        r"With the provided path|Uploading artifact|Beginning upload|"
+        r"Uploaded bytes|Finished uploading|SHA256 digest|Finalizing artifact|"
+        r"Root directory input is valid!|Artifact name is valid!)",
+        re.I,
+    ),
+    # Setup and teardown action inputs, env dumps and Node warnings.
+    re.compile(
+        r"^(?:shell:|with:|env:|if-no-files-found:|fetch-depth:|persist-credentials:|"
+        r"repository:|token:|ssh-strict:|ssh-user:|clean:|sparse-checkout-cone-mode:|"
+        r"fetch-tags:|show-progress:|lfs:|submodules:|set-safe-directory:|"
+        r"allow-unsafe-pr-checkout:|name:|path:|retention-days:|compression-level:|"
+        r"overwrite:|include-hidden-files:|archive:|CI_LANE:|GH_TOKEN:|"
+        r"CHECKOUT_OUTCOME:|PREPARE_OUTCOME:|DEPENDENCIES_OUTCOME:|"
+        r"PREFLIGHT_OUTCOME:)",
+        re.I,
+    ),
+    re.compile(r"(?i)deprecationwarning|^\(node:\d+\)|^\(Use `node"),
+    # Git fetch/checkout progress and passing unittest lines.
+    re.compile(r"^\* \[new (?:branch|tag|ref)\]"),
+    re.compile(r"^From https?://"),
+    re.compile(r"^(?:Switched to a new branch|branch '.*' set up to track|hint:)"),
+    re.compile(r"\.\.\.\s+(?:ok|skipped)\s*$"),
+    re.compile(r"^(?:Ran \d+ tests? in|OK$)"),
+    # Echoed shell commands and script source.
+    re.compile(
+        r"^(?:echo|printf|if|elif|then|else|fi|for|while|do|done|case|esac|"
+        r"set|export|local|readonly|cd|mkdir|cp|mv|rm|touch|chmod|exit|return|"
+        r"\[|\]|\{|\})"
+    ),
+    re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S+|.*(?:;;|\|\||&&)\s*$)"),
+    # Shell option lines, including pipefail, except a real "Illegal option" error.
+    re.compile(r"(?i)^(?!.*illegal option).*\bpipefail\b"),
+    re.compile(r"^\s*set\s+[-+][A-Za-z]"),
 )
 HEADING_RE = re.compile(r"^##\s+.*?\((K-\d+)\)", re.MULTILINE)
 STOPWORDS = set(
@@ -116,11 +170,29 @@ def clean_log_line(line):
     return " ".join(text.split())
 
 
+def is_noise_line(line):
+    """True when one cleaned line is echo, header, setup, teardown or blank."""
+    text = clean_log_line(line)
+    if not text:
+        return True
+    return any(pattern.search(text) for pattern in SKIP_LINE_PATTERNS)
+
+
 def error_lines(log_text, limit=5):
-    """Return the last few log lines that show an error."""
-    lines = [clean_log_line(line) for line in str(log_text or "").splitlines()]
-    lines = [line for line in lines if line]
-    hits = [line for line in lines if ERROR_WORDS.search(line)]
+    """Return the last few non-noise lines that show a real error."""
+    lines = []
+    for raw in str(log_text or "").splitlines():
+        line = clean_log_line(raw)
+        if not line or is_noise_line(line):
+            continue
+        lines.append(line)
+    strong = [
+        line
+        for line in lines
+        if ERROR_WORDS.search(line) and not GENERIC_ERROR_LINE_RE.match(line)
+    ]
+    generic = [line for line in lines if GENERIC_ERROR_LINE_RE.match(line)]
+    hits = strong if strong else generic
     chosen = hits[-limit:] if hits else lines[-limit:]
     return chosen
 
