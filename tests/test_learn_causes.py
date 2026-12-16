@@ -264,6 +264,19 @@ class ErrorLineFilterTest(unittest.TestCase):
         log = "shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}\nwith:\n  fetch-depth: 0\nif-no-files-found: error\nPost job cleanup.\nError: real failure\n"
         self.assertEqual(self.picked(log), "Error: real failure")
 
+    def test_skips_git_fetch_and_passing_test_lines(self):
+        log = (
+            "From https://github.com/KingVacua/VacuaInterval\n"
+            " * [new branch]      apollyon/missing-records -> origin/apollyon/missing-records\n"
+            "Switched to a new branch 'main'\n"
+            "branch 'main' set up to track 'origin/main'.\n"
+            "test_item_larger_than_capacity_is_blocked_not_dropped (test_renewal.GroupTests) ... ok\n"
+            "Ran 47 tests in 0.251s\n"
+            "OK\n"
+            "UNREGISTERED self-check.yml\n"
+        )
+        self.assertEqual(self.picked(log), "UNREGISTERED self-check.yml")
+
     def test_skips_set_e_and_pipefail_lines(self):
         log = "set -euo pipefail\nset -o pipefail\nset -e\nError: real failure\n"
         self.assertEqual(self.picked(log), "Error: real failure")
@@ -283,6 +296,7 @@ class ErrorLineFilterTest(unittest.TestCase):
     def test_freshness_lane_blames_the_freshness_line_not_the_shell(self):
         log = (
             "shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}\n"
+            " * [new branch]      apollyon/missing-records -> origin/apollyon/missing-records\n"
             "## freshness: FAIL\n"
             "Commit: `98871aa5533d38b2fa7763938862d767122f1691`\n"
             'Stages: `{"tests": "FAIL", "review_checkpoint": "PASS"}`\n'
