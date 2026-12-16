@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-15T15:41:00Z",
+  "changed_at": "2026-12-16T07:30:03Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,23 +10,17 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "uptime",
-        "sha": "a85a605",
-        "conclusion": "success",
-        "started_at": "2026-12-15T13:57:01Z"
+        "workflow": "self-check",
+        "sha": "f008023",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-16T07:29:59Z"
       },
       "late": [
         {
           "workflow": "uptime",
           "file": "heartbeat.yml",
-          "last": "2026-12-15T13:57:01Z",
-          "reason": "quiet for 103 minutes"
-        },
-        {
-          "workflow": "self-check",
-          "file": "self-check.yml",
-          "last": "2026-12-15T02:13:33Z",
-          "reason": "quiet for 807 minutes"
+          "last": "2026-12-16T06:52:25Z",
+          "reason": "quiet for 37 minutes"
         },
         {
           "workflow": "weekly-audit",
@@ -42,16 +36,12 @@
           "action": "dispatch"
         },
         {
-          "workflow": "self-check",
-          "action": "dispatch"
-        },
-        {
           "workflow": "weekly-audit",
           "action": "dispatch"
         }
       ],
       "skipped": [],
-      "checked_at": "2026-12-15T15:41:00Z",
+      "checked_at": "2026-12-16T07:30:03Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
