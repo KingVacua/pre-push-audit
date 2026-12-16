@@ -101,17 +101,19 @@ heartbeat here only reads those files from the public raw URL. If a repository
 is made private, its status file cannot be read without a token: add `GH_TOKEN`
 to the heartbeat then, and the report names that repository until you do.
 
-Scheduled workflows depend on GitHub's best-effort scheduler. Today 18 do:
-Orca (`heartbeat.yml`, `self-check.yml`); VacuaInterval's nine scheduled
-workflows (`apollyon-observer`, `apollyon-world-work`,
-`book-vacua-acceptance-evidence`, `book-vacua-adaptive`,
-`book-vacua-visual-assets`, `ci-response-events`, `database-hygiene-audit`,
-`read-write-governance-observer`, `self-check`); automations (`complexity.yml`,
-`scheduled-job.yml`, `self-check.yml`); and this repo (`check-workflows.yml`,
-`heartbeat.yml`, `self-check.yml`, `weekly-audit.yml`). Every one has a
-`workflow_dispatch` trigger, so it can be dispatched by hand as a fallback.
-Each of the four repos also has a `self-check.yml` that re-enables and re-runs
-quiet workflows, but that self-check also depends on the scheduler; only Orca
+Scheduled workflows depend on GitHub's best-effort scheduler. Today 21 do:
+Orca (`heartbeat.yml`, `self-check.yml`); Stocks-Financial (`self-check.yml`);
+VacuaInterval's nine scheduled workflows (`apollyon-observer`,
+`apollyon-world-work`, `book-vacua-acceptance-evidence`,
+`book-vacua-adaptive`, `book-vacua-visual-assets`, `ci-response-events`,
+`database-hygiene-audit`, `read-write-governance-observer`, `self-check`);
+VacuaInterval-Canon (`self-check.yml`); automations (`complexity.yml`,
+`scheduled-job.yml`, `self-check.yml`); this repo (`check-workflows.yml`,
+`heartbeat.yml`, `self-check.yml`, `weekly-audit.yml`); and vacua-bridge
+(`self-check.yml`). Every one has a `workflow_dispatch` trigger, so it can be
+dispatched by hand as a fallback. Each of the seven repos also has a
+`self-check.yml` that re-enables and re-runs quiet workflows and heals its own
+missed schedules, but that self-check also depends on the scheduler; only Orca
 documents an outside timer fallback in `Orca/docs/SELF-CHECK-TIMER.md`. P26
 reads each schedule's newest completed run on `main` during the nightly
 workflow checker, with one API call per workflow, using the existing `GH_TOKEN`
@@ -129,8 +131,9 @@ Python test files, not workflow YAML, so it sits in a file of its own.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
 P22 is in `scripts/check_self_check_drift.py`; it compares every repo's self-check template
-copy with the canonical `scripts/self_check.py` in this repo, and it renders the template
-against that repo's committed `.github/workflows/self-check.yml`.
+copy with the canonical `scripts/self_check.py` in this repo, renders the template
+against that repo's committed `.github/workflows/self-check.yml`, and requires the copy
+for every repo the contract marks with the `self-check` need.
 P23 is in `scripts/check_ci_audit_drift.py`; it compares every action pin in a repo's root
 `ci-audit.yml` with the pins for the same action in its `.github/workflows/*.yml` files, so the
 root template cannot go stale when Dependabot updates a canonical workflow.
@@ -189,7 +192,7 @@ updates the issue.
 | P19 | Every `uses:` pinned to a SHA carries the release in a comment, for example `# v4.2.2`. |
 | P20 | Every test class and test function in a repo is one the runner collects: a class starts with `Test` or subclasses `unittest.TestCase`, and a test function sits in a `test_*.py` or `*_test.py` file. |
 | P21 | StepOne's `scripts/check_workflows.py` matches the canonical copy, and it is present. A check that cannot run fails the nightly run (`check_checker_drift.py`). |
-| P22 | Every repo with a self-check template has a copy that matches the canonical `scripts/self_check.py`, and it renders the same `.github/workflows/self-check.yml` as its committed file. A check that cannot run fails the nightly run (`check_self_check_drift.py`). |
+| P22 | Every repo with a self-check template has a copy that matches the canonical `scripts/self_check.py`, and it renders the same `.github/workflows/self-check.yml` as its committed file; every repo the contract marks with the `self-check` need must have the template. A check that cannot run fails the nightly run (`check_self_check_drift.py`). |
 | P23 | Every action pin in the root `ci-audit.yml` template is a full 40-character SHA and matches the pin for that action in the canonical `.github/workflows` files. A check that cannot run fails the nightly run (`check_ci_audit_drift.py`). |
 | P24 | Every action used in the canonical `.github/workflows` files is pinned to one full 40-character lowercase SHA in all of them, even when the root `ci-audit.yml` template does not use that action. A check that cannot run fails the nightly run (`check_action_pin_agreement.py`). |
 | P25 | Every canonical workflow declares a one-line `# Purpose:` and a `# State: live`, `gated` or `parked` in its own file. A `live` workflow has a trigger other than only `workflow_dispatch`; a `gated` workflow names its switch or secret in `# Gate:`; a `parked` workflow names what would bring it back in `# Bring back:`. An explicit exemption in `.github/workflow-state-exemptions.txt` (`workflow | reason`) passes. A check that cannot run fails the nightly run (`check_workflow_state.py`). |
