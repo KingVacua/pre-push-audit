@@ -94,8 +94,7 @@ def check(root, canonical, repo_name="", required=False):
         )
         return ["%s:1: %s" % (label, message)]
     if mine == theirs:
-        if mine == theirs:
-            return []
+        return []
     message = (
         "P21 %s differs from the canonical copy (%d bytes here, %d bytes there). "
         "Copy %s from %s over it."
@@ -110,7 +109,7 @@ def main(argv=None):
     )
     parser.add_argument("root", help="root of the repository to check")
     parser.add_argument("--canonical", required=True, help="path to the canonical %s" % CHECKER)
-    parser.add_argument("--repo-name", default="", help="output prefix, for example owner/line")
+    parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")
     parser.add_argument(
         "--required",
         action="store_true",
@@ -120,7 +119,7 @@ def main(argv=None):
 
     try:
         findings = check(args.root, args.canonical, args.repo_name, args.required)
-    except Exception as error:  # noxa: BLE001 - a crash must fail the run, not pass it
+    except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
         traceback.print_exc()
         findings = [failed(error)]
     for finding in findings:
