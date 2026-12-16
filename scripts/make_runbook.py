@@ -29,7 +29,7 @@ DEFAULT_OUT = os.path.join("docs", "RUNBOOK.md")
 HEADING = re.compile(
     r"^(?P<date>\d{4}-\d{2}-\d{2})\s+-\s+(?P<title>.+?)\s+\(K-(?P<num>\d+)\)\s+-\s+(?P<repos>.+?)\s*$"
 )
-SECTION = re.compile(r"^(Cause|Evidence|Fix|Rule|Decision|Final shape)(?: \(K-\d+\))?:\s*(.*)$")
+SECTION = re.compile(r"^(Cause|Evidence|Fix|Rule|Decision|Final shape|Check first)(?: \(K-\d+\))?:\s*(.*)$")
 PATH_TOKEN = re.compile(
     r"(?<![\w/.-])("
     r"(?:\.github|scripts|tests|hooks|plans|contract|uptime|docs|status|reports)/[A-Za-z0-9_./-]+"
@@ -176,6 +176,9 @@ def evidence_step(entry):
 
 def check_steps(entry):
     """Two or three plain first checks, taken from the entry only."""
+    explicit = clean(section(entry, "check_first"))
+    if explicit:
+        return [explicit]
     rule = clean(section(entry, "rule"))
     fix = clean(section(entry, "fix"))
     cause = clean(section(entry, "cause"))
