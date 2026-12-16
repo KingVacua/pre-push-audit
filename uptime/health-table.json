@@ -33,6 +33,29 @@
       }
     },
     {
+      "repo": "KingVacua/Stocks-Financial",
+      "workflows": [
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "9,24,39,54 * * * *",
+          "period_minutes": 15,
+          "requires": []
+        },
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "7 4 1 * *",
+          "period_minutes": 44640,
+          "requires": []
+        }
+      ],
+      "self_check": {
+        "cron": "9,24,39,54 * * * *",
+        "keepalive_cron": "7 4 1 * *"
+      }
+    },
+    {
       "repo": "KingVacua/VacuaInterval",
       "workflows": [
         {
@@ -118,6 +141,29 @@
       }
     },
     {
+      "repo": "KingVacua/VacuaInterval-Canon",
+      "workflows": [
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "9,24,39,54 * * * *",
+          "period_minutes": 15,
+          "requires": []
+        },
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "7 4 1 * *",
+          "period_minutes": 44640,
+          "requires": []
+        }
+      ],
+      "self_check": {
+        "cron": "9,24,39,54 * * * *",
+        "keepalive_cron": "7 4 1 * *"
+      }
+    },
+    {
       "repo": "KingVacua/automations",
       "workflows": [
         {
@@ -198,6 +244,29 @@
           "path": ".github/workflows/weekly-audit.yml",
           "cron": "11 9 * * 1",
           "period_minutes": 10080,
+          "requires": []
+        }
+      ],
+      "self_check": {
+        "cron": "9,24,39,54 * * * *",
+        "keepalive_cron": "7 4 1 * *"
+      }
+    },
+    {
+      "repo": "KingVacua/vacua-bridge",
+      "workflows": [
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "9,24,39,54 * * * *",
+          "period_minutes": 15,
+          "requires": []
+        },
+        {
+          "name": "self-check",
+          "path": ".github/workflows/self-check.yml",
+          "cron": "7 4 1 * *",
+          "period_minutes": 44640,
           "requires": []
         }
       ],
