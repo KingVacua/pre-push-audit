@@ -1,10 +1,11 @@
-# Purpose: Write a weekly report on the state of every KingVacua repo.
+# Purpose: Write the weekly report and open issues for repeat failures.
 # State: live
 # Reads each repo's newest main run, failed runs in the last 7 days, P24 and
 # P25 findings, open Dependabot pull requests and late scheduled workflows.
 # It writes status/ecosystem-report.md and status/ecosystem-report.json and
-# commits them to main. A repo that cannot be read is marked "not read" with
-# the reason, and the rest of the report still runs.
+# commits them to main. After the report, it opens one issue in each repo where
+# a workflow failed on main two or more times in the last 7 days. A repo that
+# cannot be read is marked "not read" with the reason, and the rest still runs.
 name: ecosystem report
 
 on:
@@ -14,10 +15,7 @@ on:
     - cron: '43 10 * * 2'
   workflow_dispatch:
 
-permissions:
-  contents: write   # commit the two report files
-  actions: read     # read workflow runs
-  pull-requests: read  # count open Dependabot pull requests
+permissions: {}
 
 # One run at a time, in the same group as the other writer to main
 # (self-check and uptime). A second run waits, so the commits never race.
@@ -38,6 +36,11 @@ jobs:
     name: Write the weekly ecosystem report
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      actions: read       # read workflow runs
+      contents: write     # commit the two report files
+      issues: write       # open issues for repeat failures
+      pull-requests: read # count open Dependabot pull requests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -97,3 +100,13 @@ jobs:
             fi
           fi
           git config --local --unset http.https://github.com/.extraheader
+
+      - name: Open issues for repeat failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/open_repeat_issues.py \
+            --contract contract/contract.json \
+            --causes plans/knowledge/ci-causes.md \
+            --log reports/repeat-issues.log
