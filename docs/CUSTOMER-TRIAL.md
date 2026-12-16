@@ -195,3 +195,8 @@ a YAML anchor before a nested block.
 - YAML reader: accept indentless lists and anchors before nested blocks.
 
 True findings keep their levels. No check was weakened.
+
+## Repeat the trial
+
+- Run the trial with `python3 scripts/customer_trial.py`; add `--update` only when you accept the new numbers, and it rewrites `config/customer-trial.json` and says how many repositories changed.
+- A red run means a repository gained a High or Medium finding, or a High or Medium count rose above the accepted baseline; Low advice findings may move freely.

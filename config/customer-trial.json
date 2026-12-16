@@ -1,0 +1,186 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-16",
+  "repositories": [
+    {
+      "repository": "actions/checkout",
+      "findings": 39,
+      "levels": {
+        "high": 21,
+        "medium": 4,
+        "low": 14
+      }
+    },
+    {
+      "repository": "actions/toolkit",
+      "findings": 57,
+      "levels": {
+        "high": 33,
+        "medium": 8,
+        "low": 16
+      }
+    },
+    {
+      "repository": "chalk/chalk",
+      "findings": 5,
+      "levels": {
+        "high": 2,
+        "medium": 1,
+        "low": 2
+      }
+    },
+    {
+      "repository": "django/django",
+      "findings": 120,
+      "levels": {
+        "high": 71,
+        "medium": 0,
+        "low": 49
+      }
+    },
+    {
+      "repository": "docker/build-push-action",
+      "findings": 30,
+      "levels": {
+        "high": 0,
+        "medium": 0,
+        "low": 30
+      }
+    },
+    {
+      "repository": "expressjs/express",
+      "findings": 15,
+      "levels": {
+        "high": 0,
+        "medium": 0,
+        "low": 15
+      }
+    },
+    {
+      "repository": "github/super-linter",
+      "findings": 53,
+      "levels": {
+        "high": 39,
+        "medium": 0,
+        "low": 14
+      }
+    },
+    {
+      "repository": "home-assistant/core",
+      "findings": 157,
+      "levels": {
+        "high": 117,
+        "medium": 0,
+        "low": 40
+      }
+    },
+    {
+      "repository": "lodash/lodash",
+      "findings": 24,
+      "levels": {
+        "high": 0,
+        "medium": 6,
+        "low": 18
+      }
+    },
+    {
+      "repository": "microsoft/vscode",
+      "findings": 47,
+      "levels": {
+        "high": 0,
+        "medium": 0,
+        "low": 47
+      }
+    },
+    {
+      "repository": "moment/moment",
+      "findings": 42,
+      "levels": {
+        "high": 22,
+        "medium": 0,
+        "low": 20
+      }
+    },
+    {
+      "repository": "nodejs/node",
+      "findings": 134,
+      "levels": {
+        "high": 1,
+        "medium": 0,
+        "low": 133
+      }
+    },
+    {
+      "repository": "octocat/Hello-World",
+      "findings": 0,
+      "levels": {
+        "high": 0,
+        "medium": 0,
+        "low": 0
+      }
+    },
+    {
+      "repository": "pallets/flask",
+      "findings": 10,
+      "levels": {
+        "high": 0,
+        "medium": 0,
+        "low": 10
+      }
+    },
+    {
+      "repository": "psf/requests",
+      "findings": 22,
+      "levels": {
+        "high": 1,
+        "medium": 0,
+        "low": 21
+      }
+    },
+    {
+      "repository": "pytest-dev/pytest",
+      "findings": 12,
+      "levels": {
+        "high": 0,
+        "medium": 0,
+        "low": 12
+      }
+    },
+    {
+      "repository": "python/cpython",
+      "findings": 127,
+      "levels": {
+        "high": 59,
+        "medium": 0,
+        "low": 68
+      }
+    },
+    {
+      "repository": "release-drafter/release-drafter",
+      "findings": 22,
+      "levels": {
+        "high": 5,
+        "medium": 0,
+        "low": 17
+      }
+    },
+    {
+      "repository": "sindresorhus/is",
+      "findings": 5,
+      "levels": {
+        "high": 2,
+        "medium": 1,
+        "low": 2
+      }
+    },
+    {
+      "repository": "urllib3/urllib3",
+      "findings": 21,
+      "levels": {
+        "high": 0,
+        "medium": 0,
+        "low": 21
+      }
+    }
+  ]
+}
