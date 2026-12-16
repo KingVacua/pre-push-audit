@@ -1,0 +1,5 @@
+# P25 workflow state exemptions for this repository.
+# One line per exempt workflow, with the reason the exception is visible:
+# .github/workflows/<file>.yml | <why this workflow is exempt>
+# Blank lines and lines starting with # are ignored.
+# Do not add an exemption for a workflow that can simply declare its true state.

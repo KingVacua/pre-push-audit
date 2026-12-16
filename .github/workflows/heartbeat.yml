@@ -1,3 +1,5 @@
+# Purpose: Read each repo's status file and commit one combined uptime report.
+# State: live
 # Reads every repository's own status file and writes one combined report.
 #
 # Each repository with a `schedule:` workflow heals itself: its own

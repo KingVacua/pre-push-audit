@@ -1,3 +1,5 @@
+# Purpose: Copy-and-go audit workflow for a repo's push and pull request gates.
+# State: live
 # Server-side copy of the pre-push audit — hardened workflow security
 # posture (SHA-pinned action, least-privilege token, bounded runtime,
 # no persisted credentials).
