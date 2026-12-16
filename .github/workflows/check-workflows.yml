@@ -204,29 +204,24 @@ jobs:
             # END P24 STEP
             # P25 requires every workflow to declare a one-line purpose and a
             # state (live, gated or parked) and to back that state up in the
-            # same file. This is stage one of the rollout: pre-push-audit
-            # declares its lines first. The other 17 repos are listed for the
-            # owner and will be enabled after their state lines land, so the
-            # nightly run stays green while they wait. It fails this run when
-            # a state is missing or not backed up, and it prints a finding
-            # when the check itself cannot run: a run that stops with an
+            # same file. It runs for every repository in the contract. It fails
+            # this run when a state is missing or not backed up, and it prints a
+            # finding when the check itself cannot run: a run that stops with an
             # error is not a clean run.
-            if [ "$repo" = "KingVacua/pre-push-audit" ]; then
-              # BEGIN P25 STEP
-              p25_report="$(mktemp)"
-              p25_code=0
-              python3 scripts/check_workflow_state.py "$target" --repo-name "$repo" \
-                > "$p25_report" 2>&1 || p25_code=$?
-              # Only a line with the rule name counts as a finding.
-              grep "P25 " "$p25_report" >> findings.txt || true
-              if [ "$p25_code" -ne 0 ] && ! grep -q "P25 " "$p25_report"; then
-                printf '%s\n' "$repo/.github/workflows:1: P25 the check did not run (exit $p25_code). A run that fails is not a clean run. Read the log and fix scripts/check_workflow_state.py." >> findings.txt
-              fi
-              cat "$p25_report"
-              echo "P25 exit code: $p25_code"
-              rm -f "$p25_report"
-              # END P25 STEP
+            # BEGIN P25 STEP
+            p25_report="$(mktemp)"
+            p25_code=0
+            python3 scripts/check_workflow_state.py "$target" --repo-name "$repo" \
+              > "$p25_report" 2>&1 || p25_code=$?
+            # Only a line with the rule name counts as a finding.
+            grep "P25 " "$p25_report" >> findings.txt || true
+            if [ "$p25_code" -ne 0 ] && ! grep -q "P25 " "$p25_report"; then
+              printf '%s\n' "$repo/.github/workflows:1: P25 the check did not run (exit $p25_code). A run that fails is not a clean run. Read the log and fix scripts/check_workflow_state.py." >> findings.txt
             fi
+            cat "$p25_report"
+            echo "P25 exit code: $p25_code"
+            rm -f "$p25_report"
+            # END P25 STEP
           done < repos.txt
 
           python3 - <<'PY'
