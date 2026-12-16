@@ -2,7 +2,7 @@
 """Catch a self-check workflow that is not what its template renders.
 
 Usage:
-    python3 scripts/check_self_check_drift.py <repo-root> --canonical <path> [--repo-name owner/name]
+    python3 scripts/check_self_check_drift.py <repo-root> --canonical <path> [--repo-name owner/name] [--contract <path>]
 
 The rule is P22. A repository that has the self-check script at
 `.github/self-check/self_check.py`, or a second copy at `scripts/self_check.py`
@@ -13,8 +13,11 @@ in KingVacua/pre-push-audit, byte for byte, so a stale copy cannot pass. A
 repository with the self-check must also hold
 `.github/self-check/heal_missed_schedules.py`, byte for byte equal to the
 canonical `scripts/heal_missed_schedules.py` beside the canonical self-check
-script. A repository without a template is skipped, so the rule reports drift
-only.
+script. The repo contract marks repositories with the `self-check` need; for
+these repositories a missing template is a P22 finding. A repository without a
+template and without that need is skipped, so optional repos still report drift
+only. The contract is read from `--contract` when given, or from the sibling
+`contract/contract.json` beside the canonical script when that file exists.
 
 When the template is missing its render function, cannot be loaded, the workflow
 is missing or the workflow does not hold two cron lines, the rule prints a P22
@@ -33,6 +36,7 @@ unusable, or the check itself fails, 0 otherwise.
 
 import argparse
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -47,6 +51,8 @@ CANONICAL = os.path.join("scripts", "self_check.py")
 HEAL = os.path.join(".github", "self-check", "heal_missed_schedules.py")
 HEAL_SCRIPTS = os.path.join("scripts", "heal_missed_schedules.py")
 SOURCE = "KingVacua/pre-push-audit"
+CONTRACT = os.path.join("contract", "contract.json")
+SELF_CHECK_NEED = "self-check"
 CRON = re.compile(r"^\s+- cron: '([^']+)'$", re.MULTILINE)
 
 
@@ -82,6 +88,39 @@ def unusable(reason, path):
         "Point --canonical at %s in %s." % (reason, CANONICAL.replace(os.sep, "/"), SOURCE)
     )
     return "%s:1: %s" % (label, message)
+
+
+def unusable_contract(reason, path):
+    """Return one finding that says the repo contract cannot be used."""
+    label = path or CONTRACT.replace(os.sep, "/")
+    message = (
+        "P22 %s. The self-check requirements cannot be read from the repo contract. "
+        "Fix %s or point --contract at a valid contract." % (reason, CONTRACT.replace(os.sep, "/"))
+    )
+    return "%s:1: %s" % (label, message)
+
+
+def contract_requires_self_check(contract_path, repo_name):
+    """True when the contract marks this repository with the self-check need."""
+    with open(contract_path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    repos = data.get("repos")
+    if not isinstance(repos, dict):
+        raise ValueError("repos must be an object")
+    if not repo_name:
+        return False
+    wanted = repo_name.lower()
+    matches = [name for name in repos if name.lower() == wanted]
+    if not matches:
+        matches = [
+            name
+            for name in repos
+            if name.lower().rsplit("/", 1)[-1] == wanted.rsplit("/", 1)[-1]
+        ]
+    if len(matches) != 1:
+        return False
+    spec = repos[matches[0]]
+    return isinstance(spec, dict) and SELF_CHECK_NEED in (spec.get("needs") or [])
 
 
 def unusable_heal(reason, path):
@@ -120,7 +159,7 @@ def load_template(root, rel):
     return module
 
 
-def check(root, canonical, repo_name=""):
+def check(root, canonical, repo_name="", contract=None):
     """Return a list of finding lines in the format the checker uses."""
     canon_findings = []
     canon = None
@@ -136,6 +175,48 @@ def check(root, canonical, repo_name=""):
             canon_findings.append(
                 unusable("%s cannot be read (%s)" % (canonical, error.strerror or error), canonical)
             )
+
+    contract_path = contract
+    if contract_path is None and canonical:
+        candidate = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(canonical))),
+            CONTRACT,
+        )
+        if os.path.isfile(candidate):
+            contract_path = candidate
+    required = False
+    if contract_path:
+        try:
+            required = contract_requires_self_check(contract_path, repo_name)
+        except FileNotFoundError:
+            canon_findings.append(unusable_contract("%s does not exist" % contract_path, contract_path))
+        except json.JSONDecodeError as error:
+            canon_findings.append(unusable_contract("%s is not JSON (%s)" % (contract_path, error), contract_path))
+        except OSError as error:
+            canon_findings.append(
+                unusable_contract(
+                    "%s cannot be read (%s)" % (contract_path, error.strerror or error), contract_path
+                )
+            )
+        except (ValueError, TypeError) as error:
+            canon_findings.append(unusable_contract(str(error), contract_path))
+
+    if required and not os.path.isfile(os.path.join(root, TEMPLATES[0])):
+        canon_findings.append(
+            finding(
+                TEMPLATES[0],
+                1,
+                "%s is missing. The repo contract marks this repository with the "
+                "%s need. Copy %s from %s into it."
+                % (
+                    label_of(TEMPLATES[0], ""),
+                    SELF_CHECK_NEED,
+                    CANONICAL.replace(os.sep, "/"),
+                    SOURCE,
+                ),
+                repo_name,
+            )
+        )
 
     templates = [rel for rel in TEMPLATES if os.path.isfile(os.path.join(root, rel))]
     if not templates:
@@ -332,10 +413,15 @@ def main(argv=None):
         "--canonical", required=True, help="path to the canonical %s" % CANONICAL.replace(os.sep, "/")
     )
     parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")
+    parser.add_argument(
+        "--contract",
+        default=None,
+        help="path to the repo contract with the self-check need (default: beside the canonical script)",
+    )
     args = parser.parse_args(argv)
 
     try:
-        findings = check(args.root, args.canonical, args.repo_name)
+        findings = check(args.root, args.canonical, args.repo_name, args.contract)
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
         traceback.print_exc()
         findings = [failed(error)]
