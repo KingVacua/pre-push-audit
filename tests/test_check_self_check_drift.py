@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -126,6 +127,12 @@ class DriftTest(unittest.TestCase):
     def workflow(self, text=WORKFLOW):
         return self.write(".github/workflows/self-check.yml", text)
 
+    def contract(self, needs, repo="o/r"):
+        path = os.path.join(self.tmp, "contract.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"schema_version": 1, "repos": {repo: {"needs": needs}}}, handle)
+        return path
+
     def test_accepts_a_template_that_renders_the_workflow_exactly(self):
         self.template()
         self.workflow()
@@ -176,6 +183,35 @@ class DriftTest(unittest.TestCase):
 
     def test_accepts_a_repo_without_a_template(self):
         self.assertEqual(drift.check(self.repo, self.canonical, "o/r"), [])
+
+    def test_flags_a_missing_template_when_the_contract_requires_self_check(self):
+        contract = self.contract(["self-check"])
+        found = drift.check(self.repo, self.canonical, "o/r", contract)
+        self.assertEqual(len(found), 1)
+        self.assertIn("o/r/.github/self-check/self_check.py:1: P22 ", found[0])
+        self.assertIn("is missing", found[0])
+        self.assertIn("self-check need", found[0])
+
+    def test_skips_a_repo_the_contract_does_not_mark_with_self_check(self):
+        contract = self.contract(["keepalive"])
+        self.assertEqual(drift.check(self.repo, self.canonical, "o/r", contract), [])
+
+    def test_flags_a_contract_that_cannot_be_read(self):
+        found = drift.check(
+            self.repo, self.canonical, "o/r", os.path.join(self.tmp, "gone.json")
+        )
+        self.assertEqual(len(found), 1)
+        self.assertIn("P22 ", found[0])
+        self.assertIn("does not exist", found[0])
+
+    def test_flags_a_contract_that_is_not_json(self):
+        contract = os.path.join(self.tmp, "bad.json")
+        with open(contract, "w", encoding="utf-8") as handle:
+            handle.write("{not json")
+        found = drift.check(self.repo, self.canonical, "o/r", contract)
+        self.assertEqual(len(found), 1)
+        self.assertIn("P22 ", found[0])
+        self.assertIn("not JSON", found[0])
 
     def test_flags_a_missing_canonical_even_without_a_template(self):
         os.remove(self.canonical)
@@ -353,6 +389,11 @@ class NightlyRunTest(unittest.TestCase):
         os.makedirs(os.path.join(self.work, "scripts"))
         os.makedirs(os.path.join(self.work, "hooks"))
         self.write(os.path.join(self.work, "hooks", "pre-push-audit.sh"), "")
+        os.makedirs(os.path.join(self.work, "contract"))
+        self.write(
+            os.path.join(self.work, "contract", "contract.json"),
+            json.dumps({"schema_version": 1, "repos": {"KingVacua/Orca": {"needs": ["self-check"]}}}),
+        )
         self.write(os.path.join(self.work, "scripts", "repo_list.py"), "print('KingVacua/Orca')\n")
         for name in ("check_all.py", "check_hook_drift.py", "check_ci_audit_drift.py", "check_action_pin_agreement.py", "check_workflow_state.py"):
             self.write(os.path.join(self.work, "scripts", name), "print('0 findings')\n")
@@ -436,6 +477,11 @@ class NightlyStepTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.work = os.path.join(self.tmp, "run")
         os.makedirs(os.path.join(self.work, "scripts"))
+        os.makedirs(os.path.join(self.work, "contract"))
+        self.write(
+            os.path.join(self.work, "contract", "contract.json"),
+            json.dumps({"schema_version": 1, "repos": {}}),
+        )
         self.write(os.path.join(self.work, "scripts", "self_check.py"), TEMPLATE)
         self.write(os.path.join(self.work, "scripts", "heal_missed_schedules.py"), HEAL)
         self.target = os.path.join(self.tmp, "clone")
@@ -534,6 +580,19 @@ class NightlyStepTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.findings().strip(), "")
         self.assertIn("0 findings", result.stdout)
+
+    def test_a_repo_the_contract_requires_cannot_skip_the_template(self):
+        self.use_real_checker()
+        os.remove(os.path.join(self.target, ".github", "self-check", "self_check.py"))
+        self.write(
+            os.path.join(self.work, "contract", "contract.json"),
+            json.dumps({"schema_version": 1, "repos": {"KingVacua/Orca": {"needs": ["self-check"]}}}),
+        )
+        result = self.run_step()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("P22 ", self.findings())
+        self.assertIn("is missing", self.findings())
+        self.assertIn("self-check need", self.findings())
 
     def test_a_broken_check_is_not_a_clean_run(self):
         broken = {
