@@ -1,1 +1,0 @@
-replace('.github/self-check/self_check.py', '        report["healed"].append({"workflow": item["workflow"], "action": "rerun", "run_id": item["run_id"]})\n        used += 1\n', '        report["healed"].append({"workflow": item["workflow"], "action": "rerun", "run_id": item["run_id"]})\n        used += 1\n        performed += 1\n')

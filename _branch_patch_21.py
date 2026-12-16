@@ -1,1 +1,0 @@
-replace('tests/test_self_check.py', '# __BRANCH_PATCH_PENDING__\n', '        self.assertEqual(self_check.heal(client, report, state, NOW), 0)\n        self.assertFalse([call for call in client.calls if call[0] == "POST"])\n\n# __BRANCH_PATCH_PENDING__\n')
