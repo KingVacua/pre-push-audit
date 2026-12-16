@@ -69,6 +69,21 @@ def run(conclusion="success", minutes_ago=10, run_id=7):
             "conclusion": conclusion, "created_at": started, "head_sha": "abcdef1234567"}
 
 
+class FakeResponse:
+    def __init__(self, body, headers=None):
+        self.headers = headers or {}
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return self.body
+
+
 class AssessTest(unittest.TestCase):
     def test_a_failed_run_is_reported(self):
         report = self_check.assess(REPO, WORKFLOWS, [run("failure")], NOW)
@@ -185,6 +200,63 @@ class HealTest(unittest.TestCase):
         state = {"reruns": {}, "dispatches": {}}
         self.assertEqual(self_check.enable_disabled(client, REPO, WORKFLOWS, state, NOW), [])
 
+    def test_enable_stops_at_the_heal_limit(self):
+        workflows = [
+            {
+                "name": "workflow %d" % number,
+                "file": "workflow-%d.yml" % number,
+                "path": ".github/workflows/workflow-%d.yml" % number,
+                "cron": "0 0 * * *",
+                "period_minutes": 1440,
+            }
+            for number in range(1, self_check.MAX_HEALS_PER_RUN + 2)
+        ]
+        listing = [
+            {"id": number, "path": workflow["path"], "state": "disabled_inactivity"}
+            for number, workflow in enumerate(workflows, 1)
+        ]
+        client = FakeClient(workflows=listing)
+        state = {"reruns": {}, "dispatches": {}}
+        healed = self_check.enable_disabled(client, REPO, workflows, state, NOW)
+        self.assertEqual(len(healed), self_check.MAX_HEALS_PER_RUN)
+        self.assertEqual(len(state["dispatches"]), self_check.MAX_HEALS_PER_RUN)
+        last = self_check.MAX_HEALS_PER_RUN + 1
+        self.assertNotIn(
+            ("PUT", "/repos/%s/actions/workflows/%d/enable" % (REPO, last)),
+            client.calls,
+        )
+
+    def test_enabled_workflows_count_toward_the_heal_limit(self):
+        workflows = [
+            {
+                "name": "workflow %d" % number,
+                "file": "workflow-%d.yml" % number,
+                "path": ".github/workflows/workflow-%d.yml" % number,
+                "cron": "0 0 * * *",
+                "period_minutes": 1440,
+            }
+            for number in range(1, self_check.MAX_HEALS_PER_RUN + 1)
+        ]
+        listing = [
+            {"id": number, "path": workflow["path"], "state": "disabled_inactivity"}
+            for number, workflow in enumerate(workflows, 1)
+        ]
+        client = FakeClient(workflows=listing)
+        state = {"reruns": {}, "dispatches": {}}
+        report = {
+            "repo": REPO,
+            "failed": [],
+            "late": [{"workflow": "heartbeat", "file": "heartbeat.yml"}],
+            "healed": [],
+            "skipped": [],
+        }
+        report["healed"].extend(
+            self_check.enable_disabled(client, REPO, workflows, state, NOW)
+        )
+        self.assertEqual(len(report["healed"]), self_check.MAX_HEALS_PER_RUN)
+        self.assertEqual(self_check.heal(client, report, state, NOW), 0)
+        self.assertFalse([call for call in client.calls if call[0] == "POST"])
+
 
 class RunTest(unittest.TestCase):
     def setUp(self):
@@ -287,6 +359,40 @@ class ClientTest(unittest.TestCase):
         with mock.patch.object(self_check.urllib.request, "urlopen", side_effect=missing):
             with self.assertRaises(self_check.NotFound):
                 client.post("/repos/%s/actions/runs/7/rerun" % REPO)
+
+    def test_a_successful_last_call_is_not_discarded_at_zero_remaining(self):
+        client = self_check.Client("token")
+        response = FakeResponse(b'{"ok": true}', {"X-RateLimit-Remaining": "0"})
+        with mock.patch.object(self_check.urllib.request, "urlopen", return_value=response):
+            self.assertEqual(client.get("/repos/%s/actions/runs" % REPO), {"ok": True})
+
+    def test_a_429_is_an_api_limit(self):
+        client = self_check.Client("token")
+        limited = urllib.error.HTTPError(
+            "https://api.github.com/x", 429, "Too Many Requests", {}, None
+        )
+        with mock.patch.object(self_check.urllib.request, "urlopen", side_effect=limited):
+            with self.assertRaises(self_check.LimitReached):
+                client.get("/repos/%s/actions/runs" % REPO)
+
+    def test_a_403_with_retry_after_is_an_api_limit(self):
+        client = self_check.Client("token")
+        limited = urllib.error.HTTPError(
+            "https://api.github.com/x", 403, "Forbidden", {"Retry-After": "60"}, None
+        )
+        with mock.patch.object(self_check.urllib.request, "urlopen", side_effect=limited):
+            with self.assertRaises(self_check.LimitReached):
+                client.get("/repos/%s/actions/runs" % REPO)
+
+    def test_a_plain_403_is_not_an_api_limit(self):
+        client = self_check.Client("token")
+        forbidden = urllib.error.HTTPError(
+            "https://api.github.com/x", 403, "Forbidden", {}, None
+        )
+        with mock.patch.object(self_check.urllib.request, "urlopen", side_effect=forbidden):
+            with self.assertRaises(RuntimeError) as caught:
+                client.get("/repos/%s/actions/runs" % REPO)
+        self.assertNotIsInstance(caught.exception, self_check.LimitReached)
 
 
 class KeepaliveTest(unittest.TestCase):
