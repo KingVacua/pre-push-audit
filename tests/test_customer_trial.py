@@ -172,6 +172,14 @@ class CustomerTrialTest(unittest.TestCase):
         self.assertIn("GitHub returned HTTP 404", lines[0])
         self.assertIn("Trial passed: no repository got worse.", out)
 
+    def test_own_repo_config_accepts_no_high_or_medium_findings(self):
+        path = os.path.join(ROOT, "config", "customer-trial-own.json")
+        entries = customer_trial.load_config(path)
+        self.assertEqual(len(entries), 18)
+        for entry in entries:
+            self.assertEqual(entry["levels"]["high"], 0, entry["repository"])
+            self.assertEqual(entry["levels"]["medium"], 0, entry["repository"])
+
     def test_update_rewrites_baseline_and_reports_changed_count(self):
         self.write_config([entry("acme/clean")])
         client = FakeClient({"acme/clean": self.files(HIGH)})
