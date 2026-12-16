@@ -67,6 +67,15 @@
       "when": "manual",
       "who": "owner",
       "why": "Decide whether apollyon-core stays. It is an empty duplicate of ApollyonCore and has no workflows."
+    },
+    "self-check": {
+      "kind": "rule",
+      "path": null,
+      "template": null,
+      "rule": "P22",
+      "when": "on-change",
+      "who": "bot",
+      "why": "The repository keeps its own self-check workflow and the canonical template copies. The self-check runs every 15 minutes, heals missed schedules with the repository's own token, and writes status/health.json. P22 compares the copies with the canonical files and renders the workflow."
     }
   },
   "repos": {
@@ -80,7 +89,7 @@
     },
     "KingVacua/Orca": {
       "role": "app",
-      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "branch-protection"]
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "branch-protection", "self-check"]
     },
     "KingVacua/StepOne": {
       "role": "app",
@@ -88,15 +97,15 @@
     },
     "KingVacua/Stocks-Financial": {
       "role": "app",
-      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection", "self-check"]
     },
     "KingVacua/VacuaInterval": {
       "role": "app",
-      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection", "self-check"]
     },
     "KingVacua/VacuaInterval-Canon": {
       "role": "app",
-      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection"]
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "secret-scanning", "branch-protection", "self-check"]
     },
     "KingVacua/VacuaInterval-GraphicNovel": {
       "role": "app",
@@ -113,7 +122,7 @@
     },
     "KingVacua/automations": {
       "role": "worker",
-      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "branch-protection"]
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "branch-protection", "self-check"]
     },
     "KingVacua/db-hygiene-audit": {
       "role": "app",
@@ -127,12 +136,12 @@
     },
     "KingVacua/pre-push-audit": {
       "role": "canonical",
-      "needs": ["keepalive", "dependabot", "workflow-check", "branch-protection"],
+      "needs": ["keepalive", "dependabot", "workflow-check", "branch-protection", "self-check"],
       "note": "This repo owns contract.json, the templates and the checker. It follows the same rules as the others."
     },
     "KingVacua/vacua-bridge": {
       "role": "worker",
-      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "branch-protection"]
+      "needs": ["keepalive", "dependabot", "workflow-check", "dependabot-alerts", "branch-protection", "self-check"]
     },
     "KingVacua/vacua-inbox": {
       "role": "worker",
