@@ -1,0 +1,14 @@
+# Purpose: Exercise a same-repository action reference.
+# State: live
+name: self action
+on: push
+permissions: {}
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: $/.github/actions/local
+      - run: echo ok

@@ -1,0 +1,13 @@
+# Purpose: Run one job with its own permissions.
+# State: live
+name: job permissions
+on: push
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - run: echo ok

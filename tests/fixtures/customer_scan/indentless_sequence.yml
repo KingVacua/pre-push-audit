@@ -1,0 +1,18 @@
+# Purpose: Check a workflow with an indentless branch list.
+# State: live
+name: indentless
+on:
+  push:
+    branches:
+    - main
+permissions:
+  contents: read
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - run: echo ok

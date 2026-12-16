@@ -51,9 +51,9 @@ REPO_PART = re.compile(r"^[A-Za-z0-9._-]+$")
 
 CHECKS = [
     "Every action is pinned to a full commit ID.",
-    "The permission block at the top of each workflow starts empty.",
+    "Every workflow declares permissions at the top or on every job.",
     "No workflow grants write permission at the top level.",
-    "Every workflow has a Purpose line and a State line.",
+    "Every workflow has a Purpose line and a State line (advice).",
     "No schedule uses a range with a step.",
     "No workflow is parked or in an unknown state.",
 ]
@@ -273,16 +273,51 @@ def _top_permissions(doc):
     return True, False, [], line
 
 
+def _reusable_only(doc):
+    """True when a workflow runs only when another workflow calls it."""
+    triggers = doc.data.get("on")
+    if isinstance(triggers, str):
+        events = {triggers}
+    elif isinstance(triggers, list):
+        events = {item for item in triggers if isinstance(item, str)}
+    elif isinstance(triggers, dict):
+        events = set(triggers)
+    else:
+        events = set()
+    return events == {"workflow_call"}
+
+
 def _permission_findings(doc):
-    """Check the top permission block starts empty and grants no write."""
+    """Check permissions are declared and no write is granted at the top."""
     present, empty, writes, line = _top_permissions(doc)
     if not present:
+        # Reuse the existing repository rule: a workflow passes when every job
+        # declares its own permissions, even without a top-level block.
+        missing = hardening_rules.check_p11(doc)
+        if not missing:
+            return []
+        if _reusable_only(doc):
+            return [
+                _finding(
+                    missing[0][0],
+                    "low",
+                    "Reusable workflow has no permission block (advice)",
+                    "Advice only. This reusable workflow declares no permissions. It gets the "
+                    "permissions of the job that calls it, or the repository default if the "
+                    "caller sets none. Check every caller, or declare the permissions here.",
+                    "Declare only the permissions this workflow needs at the top or on each job.",
+                )
+            ]
+        message = missing[0][2]
+        match = re.search(r"job\(s\) (.*?) get the repository default token scope", message)
+        jobs = match.group(1) if match else "one or more jobs"
         return [
             _finding(
-                line,
+                missing[0][0],
                 "medium",
-                "Top permission block is missing",
-                "The workflow does not start with an empty permission block at the top.",
+                "Permission block is missing",
+                "This workflow has no top permission block, and these jobs have none: %s. "
+                "They get the repository default token scope." % jobs,
                 "Add `permissions: {}` at the top and give each job only the permissions it needs.",
             )
         ]
@@ -303,7 +338,7 @@ def _permission_findings(doc):
             )
         ]
     if not empty:
-        detail = "The top permission block is not empty, so it gives permissions to every job."
+        detail = "Advice only. The top permission block is not empty, so it gives permissions to every job."
         value = doc.data.get("permissions")
         if isinstance(value, dict) and value:
             pairs = []
@@ -311,16 +346,24 @@ def _permission_findings(doc):
                 if isinstance(permission, str):
                     pairs.append("%s: %s" % (scope, permission.strip()))
             if pairs:
-                detail = "The top permission block is not empty (%s), so it gives permissions to every job." % ", ".join(pairs)
+                detail = (
+                    "Advice only. The top permission block is not empty (%s), so it gives "
+                    "permissions to every job. Read-only permissions at the top are a common "
+                    "style choice." % ", ".join(pairs)
+                )
         elif isinstance(value, str) and value.strip() not in ("{}", "{ }"):
-            detail = "The top permission block is not empty (`%s`), so it gives permissions to every job." % value.strip()
+            detail = (
+                "Advice only. The top permission block is not empty (`%s`), so it gives "
+                "permissions to every job. Read-only permissions at the top are a common "
+                "style choice." % value.strip()
+            )
         return [
             _finding(
                 line,
-                "medium",
-                "Top permission block is not empty",
+                "low",
+                "Top permission block is not empty (advice)",
                 detail,
-                "Start with `permissions: {}` and give each job only the permissions it needs.",
+                "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs.",
             )
         ]
     return []
@@ -353,7 +396,7 @@ def _state_finding(line, message):
             line,
             "low",
             "Missing Purpose line",
-            "This workflow has no Purpose line.",
+            "Advice only. This workflow has no Purpose line. It is a style convention, not a security problem.",
             "Add a top comment line starting with `# Purpose:` that says what the workflow does.",
         )
     if "has no state" in message:
@@ -361,7 +404,7 @@ def _state_finding(line, message):
             line,
             "low",
             "Missing State line",
-            "This workflow has no State line.",
+            "Advice only. This workflow has no State line. It is a style convention, not a security problem.",
             "Add a top comment line starting with `# State:` and set it to `live` or `gated`.",
         )
     if "more than one state line" in message:

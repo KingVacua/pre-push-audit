@@ -1,0 +1,20 @@
+# Purpose: Check a workflow with a YAML anchor on a list.
+# State: live
+name: anchor block
+on:
+  pull_request:
+    paths: &paths
+      - 'script/**'
+  push:
+    paths: *paths
+permissions:
+  contents: read
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - run: echo ok
