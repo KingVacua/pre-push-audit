@@ -1,0 +1,48 @@
+# Purpose: Measure how often GitHub's scheduler runs each scheduled workflow.
+# State: live
+# Reads every scheduled workflow on main in the contract, counts expected and
+# real schedule runs in the last 30 days, and prints the reliability table in
+# the run summary. The weekly ecosystem report already carries the same
+# `## Schedules` section in status/ecosystem-report.md, so this workflow
+# commits no new file.
+name: schedule-reliability
+
+on:
+  schedule:
+    # Monthly on day 1 at 06:17 UTC (00:17 America/Chicago), off the busy :00
+    # minute and away from the other scheduled workflows in this repo.
+    - cron: '17 6 1 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: schedule-reliability
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Measure schedule reliability
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read    # read workflow runs
+      contents: read   # read workflow files on main
+      issues: read     # read issue metadata used by the report path
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Measure schedule reliability
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error title=GH_TOKEN missing::The schedule reliability report needs a token to read workflow runs."
+            exit 1
+          fi
+          python3 scripts/schedule_reliability.py \
+            --contract contract/contract.json \
+            --summary "$GITHUB_STEP_SUMMARY"

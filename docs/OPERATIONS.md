@@ -6,13 +6,14 @@ Times are America/Chicago. In winter (CST) they are as shown. In summer (CDT) ad
 
 ## What runs when
 
-The table lists 31 scheduled triggers across 23 scheduled workflow files. Seven self-check files each have a 15-minute heal trigger and a monthly keepalive trigger.
+The table lists 32 scheduled triggers across 24 scheduled workflow files. Seven self-check files each have a 15-minute heal trigger and a monthly keepalive trigger.
 
 | Repo | Scheduled thing | Local time (America/Chicago) | What it writes | If it does not run |
 | --- | --- | --- | --- | --- |
 | `KingVacua/pre-push-audit` | workflow checker (`.github/workflows/check-workflows.yml`) | nightly at 21:23 | Run summary and `status/contract-state.json` in the run; no commit. | No nightly rule report; P26 stale checks wait for the next night. |
 | `KingVacua/pre-push-audit` | ecosystem report (`.github/workflows/ecosystem-report.yml`) | Tuesday at 04:43 | `status/ecosystem-report.md` and `status/ecosystem-report.json` (committed); repeat-failure issues; `reports/repeat-issues.log` in the run. | Report stays old; repeat-failure issues are not opened. |
 | `KingVacua/pre-push-audit` | customer-trial (`.github/workflows/customer-trial.yml`) | day 1 at 00:37 | No repo file; prints one line per repo. | No monthly comparison; a worse repo is not flagged until next month. |
+| `KingVacua/pre-push-audit` | schedule-reliability (`.github/workflows/schedule-reliability.yml`) | day 1 at 00:17 | Run summary only; no commit. | No monthly reliability table; the weekly report still shows the `## Schedules` section. |
 | `KingVacua/pre-push-audit` | uptime (`.github/workflows/heartbeat.yml`) | every 15 min at :02, :17, :32, :47 | `status/health-report.json` (committed). | Combined report stays old; each repo still self-heals. |
 | `KingVacua/pre-push-audit` | self-check (`.github/workflows/self-check.yml`) | every 15 min at :09, :24, :39, :54 | `status/health.json` and `status/heal.json` (committed); heals this repo's own workflows. | No self-heal; P26 reports stale after 2 periods; weekly report lists late. |
 | `KingVacua/pre-push-audit` | keepalive (inside `.github/workflows/self-check.yml`) | last day of month at 22:07 | `.github/keepalive.md` (committed). | GitHub can disable the schedule after 60 days without activity. |
@@ -113,6 +114,7 @@ This is the weekly report for every repo in the contract. It has:
 | `Open Dependabot pull requests` | Count of open Dependabot pull requests. | A count that is not a number. |
 | `Scheduled workflows running late` | `none`, a list of workflow names and times, or `not measured`. | `not measured` for every repo. |
 | `Not read` | Why a repo could not be read. | An empty reason. |
+| `## Schedules` | Worst ten workflows by reliability, with expected, actual, percent, gaps and verdict. | A workflow with no verdict or a missing total. |
 | `## Customers` | One line per customer folder, or `No customer folders.` | A customer folder with no line or an empty line. |
 | Customer errors | Folder name and reason for a bad customer folder. | A line with no folder name or no reason. |
 
@@ -162,6 +164,12 @@ The one thing that breaks every time: the two repo lists drift. `uptime/repos.tx
 - Never edit a generated file by hand: `docs/RUNBOOK.md`, `status/health.json`, `status/heal.json`, `status/health-report.json`, `status/ecosystem-report.md`, `status/ecosystem-report.json`, `.github/keepalive.md`, or a rendered `.github/workflows/self-check.yml`. Change the source and let the workflow write it.
 - Never change a workflow on `main` without a pull request.
 - Never turn off a check to make a red run green. Fix the cause or record it in `plans/knowledge/ci-causes.md`.
+
+## Schedule reliability
+
+- `reliable` means 90 percent or more of expected runs happened; `late` means 50 to 90 percent; `dropped` means below 50 percent; `no data` means no runs or fewer than 3 expected runs.
+- A `dropped` workflow needs a hand dispatch first, then a check of its cron line and permissions.
+- If it drops again after that, consider an outside timer.
 
 ## If it is quiet
 
