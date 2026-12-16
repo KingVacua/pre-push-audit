@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "about": "The achievement calculator reads this file. Each achievement is one repo fact. XP counts only when the achievement applies to that repo. Edit this file to change points, levels or checks; never edit the tools.",
+  "levels": [
+    {"number": 1, "name": "Starter", "min_percent": 0},
+    {"number": 2, "name": "Builder", "min_percent": 25},
+    {"number": 3, "name": "Operator", "min_percent": 50},
+    {"number": 4, "name": "Guardian", "min_percent": 75},
+    {"number": 5, "name": "Standard", "min_percent": 100}
+  ],
+  "achievements": [
+    {
+      "id": "readme",
+      "name": "Front Door",
+      "xp": 5,
+      "description": "The repository has a README.md with a Markdown title.",
+      "applies": "all",
+      "check": {"type": "readme"},
+      "action": "Write a README.md with a title and a short description."
+    },
+    {
+      "id": "contract",
+      "name": "Contract Kept",
+      "xp": 15,
+      "description": "Every file the repository contract asks for is present.",
+      "applies": "all",
+      "check": {"type": "contract"},
+      "action": "Write the open contract files with `python3 scripts/contract.py render <checkout> --out out/contract`."
+    },
+    {
+      "id": "clean-workflows",
+      "name": "Clean Workflows",
+      "xp": 20,
+      "description": "The workflow checker finds no problem under rules P1 to P20.",
+      "applies": "workflows",
+      "check": {"type": "clean-workflows"},
+      "action": "Fix the workflow checker findings in this repository."
+    },
+    {
+      "id": "hook",
+      "name": "Guard in Place",
+      "xp": 10,
+      "description": "The repository carries the pre-push audit hook.",
+      "applies": "code",
+      "check": {"type": "hook"},
+      "action": "Add hooks/pre-push-audit.sh from the canonical pre-push-audit repository."
+    },
+    {
+      "id": "first-test",
+      "name": "First Test",
+      "xp": 10,
+      "description": "The repository has at least one test.",
+      "applies": "code",
+      "check": {"type": "tests", "min": 1},
+      "action": "Add the first test function."
+    },
+    {
+      "id": "docs",
+      "name": "Field Guide",
+      "xp": 10,
+      "description": "The repository has at least two Markdown guides besides README.md and files under .github.",
+      "applies": "active",
+      "check": {"type": "docs", "min": 2},
+      "action": "Add Markdown guides outside .github."
+    },
+    {
+      "id": "self-heal",
+      "name": "Self-Heal",
+      "xp": 25,
+      "description": "A scheduled repository carries its own self-check workflow and status file.",
+      "applies": "scheduled",
+      "check": {"type": "self-heal"},
+      "action": "Add .github/workflows/self-check.yml and status/health.json, rendered from the canonical templates."
+    },
+    {
+      "id": "all-green",
+      "name": "All Green",
+      "xp": 20,
+      "description": "The repository's own status file reports no failed workflow.",
+      "applies": "scheduled",
+      "check": {"type": "all-green"},
+      "action": "Fix the workflows that status/health.json reports as failed."
+    },
+    {
+      "id": "suite",
+      "name": "Test Suite",
+      "xp": 15,
+      "description": "The repository has at least 25 tests.",
+      "applies": "code",
+      "check": {"type": "tests", "min": 25},
+      "action": "Grow the test suite."
+    },
+    {
+      "id": "deep-suite",
+      "name": "Deep Suite",
+      "xp": 20,
+      "description": "The repository has at least 100 tests.",
+      "applies": "code",
+      "check": {"type": "tests", "min": 100},
+      "action": "Grow the test suite."
+    },
+    {
+      "id": "marathon",
+      "name": "Test Marathon",
+      "xp": 25,
+      "description": "The repository has at least 250 tests.",
+      "applies": "code",
+      "check": {"type": "tests", "min": 250},
+      "action": "Grow the test suite."
+    },
+    {
+      "id": "legend",
+      "name": "Test Legend",
+      "xp": 30,
+      "description": "The repository has at least 1000 tests.",
+      "applies": "code",
+      "check": {"type": "tests", "min": 1000},
+      "action": "Grow the test suite."
+    }
+  ]
+}
