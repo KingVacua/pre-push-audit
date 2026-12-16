@@ -1,7 +1,7 @@
 # To-do list
 
 Project: the KingVacua GitHub repositories. 18 repos, branch main, owner KingVacua.
-Kept for Jermont Powell. Last update: 2026-12-16 04:45.
+Kept for Jermont Powell. Last update: 2026-12-16 05:43.
 
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
@@ -10,6 +10,7 @@ https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 
 Newest first. Ask a reader for this section to see what is new.
 
+- 2026-12-16 05:43: new rule P25. Every workflow in `.github/workflows` must declare a one-line purpose and a backed-up state: `live` (not only dispatch), `gated` (names its switch or secret in `# Gate:`), or `parked` (names what brings it back in `# Bring back:`). A visible exemption file `.github/workflow-state-exemptions.txt` lists a workflow and why. pre-push-audit's six workflows now declare `live`; the nightly P25 step is on pre-push-audit first while the other 17 repos get their state lines, and the Monday audit reports them in the meantime. 314 tests.
 - 2026-12-16 04:45: new rule P24. The nightly check now compares every action used in a repo's canonical `.github/workflows` files. An action that uses a moving ref, or more than one SHA across the workflows, fails the nightly check, even when the root `ci-audit.yml` does not use that action. 287 tests.
 - 2026-12-16 03:50: new rule P23. The nightly check now compares the action pins in the root `ci-audit.yml` template with the pins for the same action in each repo's canonical workflows. A template pin that can move, or that differs from a canonical workflow, fails the nightly check. 268 tests.
 - 2026-12-15 21:38: new achievement calculator. `scripts/achievements.py` reads `achievements/catalog.json`, gives each repo XP, a level and one next step, and leaves out achievements that do not apply to a repo. First run on 18 repos: 50% average, levels Builder to Standard. The weekly audit now appends the scoreboard to the issue and summary and keeps the issue open while a repo has an open achievement. 252 tests, 16 of them for the calculator.

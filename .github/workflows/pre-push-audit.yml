@@ -1,3 +1,5 @@
+# Purpose: Run the pre-push audit gates on every push and pull request.
+# State: live
 # Server-side copy of the pre-push audit — hardened workflow security
 # posture (SHA-pinned action, least-privilege token, bounded runtime,
 # no persisted credentials).

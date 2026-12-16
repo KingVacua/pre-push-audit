@@ -1,4 +1,6 @@
-# Runs the workflow checker (rules P1 to P20) on every KingVacua repo once a week, reads the repo
+# Purpose: Run the weekly repo audit and keep one issue with the reports.
+# State: live
+# Runs the workflow checker (rules P1 to P25) on every KingVacua repo once a week, reads the repo
 # contract to see what each repo still needs written, calculates the achievement
 # scoreboard, writes `reports/weekly-audit.md` and `reports/achievements.md`, and
 # keeps one issue named "Weekly workflow audit" as the place to read them. With
@@ -50,7 +52,7 @@ jobs:
               continue
             fi
             checked=$((checked + 1))
-            # Rules P1 to P20 run in check_all.py. A run that stops with an
+            # Rules P1 to P25 run in check_all.py. A run that stops with an
             # error must not look like a clean run: it writes a finding here,
             # and this run fails at the end.
             # BEGIN P1-P20 STEP
@@ -94,7 +96,7 @@ jobs:
               cat "$work/findings-only.txt"
               echo '```'
             else
-              echo "No finding. Every workflow file passes rules P1 to P20, and every test class is collected."
+              echo "No finding. Every workflow file passes rules P1 to P25, and every test class is collected."
             fi
           } > reports/weekly-audit.md
           cp "$work/findings-only.txt" reports/weekly-audit-findings.txt
@@ -174,7 +176,7 @@ jobs:
           if [ "$FINDINGS" -eq 0 ] && [ "$NEEDS" -eq 0 ] && [ "$LOCKED" -eq 0 ]; then
             echo "No finding, no open need and no open achievement this week."
             if [ -n "$number" ]; then
-              gh issue close "$number" --comment "No finding, no open need and no open achievement on this run. Every workflow file passes rules P1 to P20, every test class is collected, every repo has what the contract asks for, and every repo has earned every achievement that applies to it."
+              gh issue close "$number" --comment "No finding, no open need and no open achievement on this run. Every workflow file passes rules P1 to P25, every test class is collected, every repo has what the contract asks for, and every repo has earned every achievement that applies to it."
             fi
             exit 0
           fi
