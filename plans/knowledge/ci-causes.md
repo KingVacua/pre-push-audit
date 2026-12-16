@@ -2,6 +2,78 @@
 
 One entry per live break. Each entry names the cause, the evidence, and the rule that stops it coming back. The numbers (K-1, K-2, ...) are the same in every KingVacua repository that keeps this file. K-7 is the workflow-only gap in rule P9; the rest are listed in the repositories that met them.
 
+## 2026-12-14 - start check used exact content text (K-1) - VacuaInterval-RiftWardens
+
+Status: closed.
+
+Cause (K-1): the start check looked for the exact text `Open chapters: prologue`. A chapter was renamed, so the `godot` `headless` job went red even though the new chapter opened correctly. The job log held the new chapter name and the check still held the old text.
+
+Evidence: the `.github/workflows/godot.yml` `headless` job log held the new chapter name and the check held the old text `Open chapters: prologue`.
+
+Fix: the program now prints `START OK` and `.github/workflows/godot.yml` checks for that marker instead of the chapter text.
+
+Rule (K-1): a check must test a rule or a marker, never exact content text.
+
+## 2026-12-14 - red on main after a green PR (K-2) - VacuaInterval-RiftWardens
+
+Status: closed.
+
+Cause (K-2): PR #2 was green, then its merge commit `9980fa9` went red on `main`. Runs 49253475200 and 49256537391 failed. The cause was unknown at the time, and a file-mode fix did not help.
+
+Evidence: PR #2 passed before merge; run 49253475200 (commit `9980fa9`) and run 49256537391 (commit `45f592c`) failed on `main` in workflow `pre-push audit`.
+
+Fix: P21 covers it (`scripts/check_checker_drift.py`). After every merge, check the newest run on `main`, not only the PR run.
+
+Rule (K-2): after every merge, check the newest run on main, not only the PR run.
+
+## 2026-12-14 - gate ran with no test runner (K-3) - VacuaInterval-RiftWardens
+
+Status: closed.
+
+Cause (K-3): the `pre-push audit` gate ran on commit `45f592c` without a test runner. The gate found tests, but `pytest` was not installed, so it fell back to `python3 -m unittest`; that import failed with `ModuleNotFoundError: No module named 'pytest'`. The job went red in seven seconds with `PUSH BLOCKED — 1 failure(s)`.
+
+Evidence: run 49256537391 on `45f592c`; the job went red in seven seconds with `PUSH BLOCKED — 1 failure(s)` and `ModuleNotFoundError: No module named 'pytest'`.
+
+Fix: the workflow now sets up Python with setup-python and installs the tools it needs before the gate runs.
+
+Rule (K-3): a gate installs what it needs and fails loud when a tool is missing; it never guesses a fallback runner.
+
+## 2026-12-14 - red runs on old commits look like live breaks (K-4) - all repos
+
+Status: closed.
+
+Cause (K-4): Actions still showed red after `main` turned green, because each old run ran the old workflow at an old commit. A failed run on an older commit looked like a live break.
+
+Evidence: the old failed runs stayed red on the Actions run list after `main` turned green; each old run still pointed at an old commit and the old workflow.
+
+Fix: the sweep compares a failed run's head SHA with the current head of `main` and skips any run on an older commit.
+
+Rule (K-4): when checking failures, compare a failed run's head SHA with the current head of main and skip any run on an older commit.
+
+## 2026-12-14 - a repo whose CI ignores the workflow folder cannot catch a workflow break (K-7) - my-device, vacua-inbox
+
+Status: closed.
+
+Cause (K-7): `my-device` and `vacua-inbox` only ran on data paths. A pull request that changed only `.github/workflows/**` started no job and merged with zero checks, so a workflow break could not be caught.
+
+Evidence: `my-device` and `vacua-inbox` each had `.github/workflows/validate.yml`; it ran only on data paths before the fix, so neither repo had a job for a workflow path change.
+
+Fix: both repos now have `.github/workflows/workflow-check.yml` with a job on `pull_request` and `push` for paths `.github/workflows/**`; fixed in both `my-device` and `vacua-inbox`.
+
+Rule (K-7): every repo that holds a workflow needs at least one job that runs on a workflow path change.
+
+## 2026-12-14 - pin every action to a full commit SHA (K-8) - 10 repos
+
+Status: closed.
+
+Cause (K-8): 31 findings across 10 repos used moving action tags in `.github/workflows` instead of a full commit SHA.
+
+Evidence: the workflow audit found 31 findings across 10 repos where a `uses:` line in `.github/workflows` used a moving tag.
+
+Fix: every `uses:` line was pinned to a full 40-character commit SHA with the release in a comment; `scripts/check_workflows.py` checks the pin and the comment.
+
+Rule (K-8): a uses line always ends in a 40-character SHA with the release in a comment.
+
 ## 2026-12-14 - the workflow checker stopped on a secret it does not need (K-9) - pre-push-audit
 
 Cause (K-9): the step `Check every repository` opened with a guard on `GH_TOKEN`. The secret does not exist in this repository, so the guard printed `::error title=GH_TOKEN missing::` and ran `exit 1` before the step listed or cloned a single repository. The token was needed for one thing only: the call to `GET /user/repos`. Every one of the 18 repositories is public, and `contract/contract.json` already names all of them, so the list costs no token. The repositories in the contract are the same 18 that the authenticated call returned.
