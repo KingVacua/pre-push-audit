@@ -147,8 +147,8 @@ def newest_main_run(client, repo):
     }
 
 
-def failed_runs_last_7_days(client, repo, now):
-    """Count failed runs on main in the last 7 days and group them by workflow."""
+def failed_runs(client, repo, now):
+    """Return every failed workflow run on main in the last 7 days."""
     since = (now - dt.timedelta(days=FAILED_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     runs = []
     page = 1
@@ -180,12 +180,18 @@ def failed_runs_last_7_days(client, repo, now):
         if isinstance(total, int) and len(runs) >= total:
             break
         page += 1
+    return runs
+
+
+def failed_runs_last_7_days(client, repo, now):
+    """Count failed runs on main in the last 7 days and group them by workflow."""
+    runs = failed_runs(client, repo, now)
     counts = collections.Counter(
         str(run.get("name") or run.get("path") or "unknown") for run in runs
     )
     return {
         "count": len(runs),
-        "workflows": {name: counts[name] for name in sorted(counts)},
+        "workflows": {str(name): counts[name] for name in sorted(counts)},
     }
 
 
