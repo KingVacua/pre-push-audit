@@ -73,16 +73,20 @@ def check(root, canonical, repo_name=""):
         return [unusable("%s cannot be read (%s)" % (canonical, error.strerror or error), canonical)]
 
     path = os.path.join(root, HOOK)
+    label = "%s/%s" % (repo_name, HOOK) if repo_name else HOOK
     if not os.path.isfile(path):
         return []
     try:
         with open(path, "rb") as handle:
             mine = handle.read()
-    except OSError:
-        return []
+    except OSError as error:
+        message = (
+            "P10 %s cannot be read (%s). Drift cannot be checked, so this copy may differ "
+            "from the canonical file." % (HOOK, error.strerror or error)
+        )
+        return ["%s:1: %s" % (label, message)]
     if mine == theirs:
         return []
-    label = "%s/%s" % (repo_name, HOOK) if repo_name else HOOK
     message = (
         "P10 %s differs from the canonical copy (%d bytes here, %d bytes there). "
         "Copy %s from KingVacua/pre-push-audit over it, or re-run install.sh."

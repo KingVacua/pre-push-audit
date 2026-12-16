@@ -87,8 +87,12 @@ def check(root, canonical, repo_name="", required=False):
     try:
         with open(path, "rb") as handle:
             mine = handle.read()
-    except OSError:
-        return []
+    except OSError as error:
+        message = (
+            "P21 %s cannot be read (%s). Drift cannot be checked, so this copy may differ "
+            "from the canonical file." % (CHECKER, error.strerror or error)
+        )
+        return ["%s:1: %s" % (label, message)]
     if mine == theirs:
         return []
     message = (
