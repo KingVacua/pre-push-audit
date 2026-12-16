@@ -35,6 +35,7 @@ import urllib.request
 import check_action_pin_agreement
 import check_workflow_state
 import customer_status
+import schedule_reliability
 import uptime
 
 API = "https://api.github.com"
@@ -336,12 +337,61 @@ def measure_late_scheduled(client, repo, workflows, now):
     return late
 
 
-def collect_repo(client, repo, now):
+class ReliabilityCollector:
+    """Collect schedule reliability across repos without failing the report."""
+
+    def __init__(self, now, days=schedule_reliability.DEFAULT_DAYS):
+        self.now = now
+        self.days = days
+        self.records = []
+        self.missing = []
+        self.rate_limited = None
+
+    def add(self, client, repo, workflows):
+        if self.rate_limited:
+            for workflow in schedule_reliability.scheduled_workflows_from_texts(workflows):
+                self.missing.append(
+                    {
+                        "repo": repo,
+                        "workflow": workflow.get("workflow") or workflow["file"],
+                        "file": workflow["file"],
+                        "reason": self.rate_limited,
+                    }
+                )
+            return
+        try:
+            records, missing, limit = schedule_reliability.measure_workflows(
+                client, repo, workflows, self.now, self.days
+            )
+        except Exception as error:  # noqa: BLE001 - a reliability read is not a report failure
+            self.missing.append(
+                {
+                    "repo": repo,
+                    "workflow": "(not read)",
+                    "file": "",
+                    "reason": "%s: %s" % (type(error).__name__, error),
+                }
+            )
+            return
+        self.records.extend(records)
+        self.missing.extend(missing)
+        if limit:
+            self.rate_limited = limit
+
+    def payload(self):
+        return schedule_reliability.build_payload(
+            self.records, self.missing, self.now, self.days, self.rate_limited
+        )
+
+
+def collect_repo(client, repo, now, reliability=None):
     """Collect every fact for one repository. A read failure becomes a row."""
     try:
         newest = newest_main_run(client, repo)
         failed = failed_runs_last_7_days(client, repo, now)
         workflows = fetch_workflows(client, repo)
+        if reliability is not None:
+            reliability.add(client, repo, workflows)
         exemptions = fetch_exemptions(client, repo)
         p24, p25 = local_findings(repo, workflows, exemptions)
         dependabot = open_dependabot_prs(client, repo)
@@ -374,7 +424,11 @@ def sort_key(row):
 
 def build_report(contract, client, now, customers_dir="customers"):
     """Build the JSON payload for every repository in the contract."""
-    rows = [collect_repo(client, repo, now) for repo in sorted(contract.get("repos") or {})]
+    reliability = ReliabilityCollector(now)
+    rows = [
+        collect_repo(client, repo, now, reliability=reliability)
+        for repo in sorted(contract.get("repos") or {})
+    ]
     rows.sort(key=sort_key)
     today = now.date() if now.tzinfo is None else now.astimezone(dt.timezone.utc).date()
     records, errors = customer_status.load_customers(customers_dir)
@@ -398,6 +452,7 @@ def build_report(contract, client, now, customers_dir="customers"):
         "generated_at": now.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "branch": BRANCH,
         "repos": rows,
+        "schedules": reliability.payload(),
         "customers": customers,
         "customer_errors": [
             {"folder": error["folder"], "field": error["field"], "message": error["message"]}
@@ -461,6 +516,8 @@ def render_markdown(payload):
                 parts.append("%s (%s)" % (name, last))
             lines.append("- Scheduled workflows running late: %s." % ", ".join(parts))
         lines.append("")
+    lines.append(schedule_reliability.render_section(payload.get("schedules") or {}, limit=10).rstrip())
+    lines.append("")
     lines.append("## Customers")
     customers = payload.get("customers") or []
     if not customers:
