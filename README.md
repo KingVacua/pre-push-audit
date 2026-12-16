@@ -4,6 +4,8 @@ A Git `pre-push` hook that blocks any push until the repository passes a
 five-point audit: merge-conflict state, working-tree cleanliness, branch
 divergence against the remote, linters, and the local test suite.
 
+Start here when a check goes red: [docs/RUNBOOK.md](docs/RUNBOOK.md) lists every known failure, what to check and what to do. It is generated from `plans/knowledge/ci-causes.md` by `scripts/make_runbook.py`; do not edit it by hand.
+
 ## What it enforces
 
 1. **Merge conflicts** — no merge/cherry-pick/revert in progress, no unmerged
@@ -81,6 +83,9 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_action_pin_agreement.py` | Workflow pin guard — rule P24: every action in the canonical workflows uses one SHA in all of them |
 | `scripts/check_workflow_state.py` | Workflow state guard — rule P25: every canonical workflow declares a backed-up purpose and state |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
+| `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
+| `scripts/runbook_check.py` | Runbook drift guard: every K entry covered, no stale entries, no blank lines |
+| `docs/RUNBOOK.md` | Generated one-page response guide; do not edit by hand |
 | `scripts/contract.py` | Repo contract: what each repo needs, when to write it, who writes it |
 | `contract/contract.json` | The one list of needs per repo, and the templates for each file |
 | `contract/templates/` | The exact text of each file a tool may write |
@@ -193,7 +198,7 @@ updates the issue.
 | P20 | Every test class and test function in a repo is one the runner collects: a class starts with `Test` or subclasses `unittest.TestCase`, and a test function sits in a `test_*.py` or `*_test.py` file. |
 | P21 | StepOne's `scripts/check_workflows.py` matches the canonical copy, and it is present. A check that cannot run fails the nightly run (`check_checker_drift.py`). |
 | P22 | Every repo with a self-check template has a copy that matches the canonical `scripts/self_check.py`, and it renders the same `.github/workflows/self-check.yml` as its committed file; every repo the contract marks with the `self-check` need must have the template. A check that cannot run fails the nightly run (`check_self_check_drift.py`). |
-| P23 | Every action pin in the root `ci-audit.yml` template is a full 40-character SHA and matches the pin for that action in the canonical `.github/workflows` files. A check that cannot run fails the nightly run (`check_ci_audit_drift.py`). |
+| P23 | Every action pin in the root `ci-audit.yml` template is a full 40-character SHA and matches the tag for that action in the canonical `.github/workflows` files. A check that cannot run fails the nightly run (`check_ci_audit_drift.py`). |
 | P24 | Every action used in the canonical `.github/workflows` files is pinned to one full 40-character lowercase SHA in all of them, even when the root `ci-audit.yml` template does not use that action. A check that cannot run fails the nightly run (`check_action_pin_agreement.py`). |
 | P25 | Every canonical workflow declares a one-line `# Purpose:` and a `# State: live`, `gated` or `parked` in its own file. A `live` workflow has a trigger other than only `workflow_dispatch`; a `gated` workflow names its switch or secret in `# Gate:`; a `parked` workflow names what would bring it back in `# Bring back:`. An explicit exemption in `.github/workflow-state-exemptions.txt` (`workflow | reason`) passes. A check that cannot run fails the nightly run (`check_workflow_state.py`). |
 | P26 | Every workflow with a `schedule:` trigger has a newest completed run on `main` inside two cron periods (`fresh`); older than two periods is `stale` and names its age; an unavailable answer is `unknown` with one plain line naming the workflow and reason. Only `stale` fails, plus `unknown` when a token was available and the API call failed. No `GH_TOKEN` skips the API with a plain line and passes; a repo with no schedules passes. P26 uses one API call per workflow, no pagination, and stops with a clear line at the rate limit (`check_schedule_freshness.py`). |
