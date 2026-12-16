@@ -96,6 +96,8 @@ class DriftTest(unittest.TestCase):
         self.repo = os.path.join(self.tmp, "repo")
         os.makedirs(os.path.join(self.repo, ".github", "self-check"))
         os.makedirs(os.path.join(self.repo, ".github", "workflows"))
+        self.canonical = os.path.join(self.tmp, "canonical.py")
+        self.set_canonical()
 
     def write(self, rel, text):
         path = os.path.join(self.repo, rel)
@@ -103,6 +105,10 @@ class DriftTest(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(text)
         return path
+
+    def set_canonical(self, text=TEMPLATE):
+        with open(self.canonical, "w", encoding="utf-8") as handle:
+            handle.write(text)
 
     def template(self, rel=".github/self-check/self_check.py", text=TEMPLATE):
         return self.write(rel, text)
@@ -113,21 +119,43 @@ class DriftTest(unittest.TestCase):
     def test_accepts_a_template_that_renders_the_workflow_exactly(self):
         self.template()
         self.workflow()
-        self.assertEqual(drift.check(self.repo, "o/r"), [])
+        self.assertEqual(drift.check(self.repo, self.canonical, "o/r"), [])
 
     def test_accepts_both_template_paths(self):
         self.template()
         self.template("scripts/self_check.py")
         self.workflow()
-        self.assertEqual(drift.check(self.repo, "o/r"), [])
+        self.assertEqual(drift.check(self.repo, self.canonical, "o/r"), [])
 
     def test_accepts_a_repo_without_a_template(self):
-        self.assertEqual(drift.check(self.repo, "o/r"), [])
+        self.assertEqual(drift.check(self.repo, self.canonical, "o/r"), [])
+
+    def test_flags_a_missing_canonical_even_without_a_template(self):
+        os.remove(self.canonical)
+        found = drift.check(self.repo, self.canonical, "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("does not exist", found[0])
+        self.assertIn("Point --canonical at scripts/self_check.py in KingVacua/pre-push-audit.", found[0])
+
+    def test_flags_a_missing_canonical_argument(self):
+        self.template()
+        self.workflow()
+        found = drift.check(self.repo, "", "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("no canonical copy was given", found[0])
+
+    def test_flags_a_canonical_copy_that_cannot_be_read(self):
+        folder = os.path.join(self.tmp, "folder")
+        os.makedirs(folder)
+        found = drift.check(self.repo, folder, "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("cannot be read", found[0])
+        self.assertIn("Point --canonical at scripts/self_check.py in KingVacua/pre-push-audit.", found[0])
 
     def test_flags_a_workflow_that_does_not_match_the_render(self):
         self.template()
         self.workflow(WORKFLOW.replace("name: self-check", "name: other"))
-        found = drift.check(self.repo, "o/r")
+        found = drift.check(self.repo, self.canonical, "o/r")
         self.assertEqual(len(found), 1)
         self.assertIn("o/r/.github/workflows/self-check.yml:1: P22 ", found[0])
         self.assertIn(".github/self-check/self_check.py does not render", found[0])
@@ -135,21 +163,40 @@ class DriftTest(unittest.TestCase):
     def test_flags_a_trailing_blank_line(self):
         self.template()
         self.workflow(WORKFLOW + "\n")
-        found = drift.check(self.repo, "o/r")
+        found = drift.check(self.repo, self.canonical, "o/r")
         self.assertEqual(len(found), 1)
         self.assertIn("o/r/.github/workflows/self-check.yml:6: P22 ", found[0])
 
-    def test_flags_each_template_that_differs(self):
-        self.template(text=TEMPLATE.replace("name: self-check", "name: other"))
-        self.template("scripts/self_check.py")
+    def test_flags_a_stale_copy_that_still_renders_the_workflow(self):
+        self.template()
         self.workflow()
-        found = drift.check(self.repo, "o/r")
+        self.set_canonical(TEMPLATE + "\n# newer canonical line\n")
+        found = drift.check(self.repo, self.canonical, "o/r")
         self.assertEqual(len(found), 1)
-        self.assertIn(".github/self-check/self_check.py does not render", found[0])
+        self.assertTrue(found[0].startswith("o/r/.github/self-check/self_check.py:"))
+        self.assertIn(": P22 ", found[0])
+        self.assertIn("differs from the canonical copy", found[0])
+
+    def test_flags_each_stale_template_copy(self):
+        self.template()
+        self.template("scripts/self_check.py", TEMPLATE + "\n# stale copy\n")
+        self.workflow()
+        found = drift.check(self.repo, self.canonical, "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("o/r/scripts/self_check.py:"))
+        self.assertIn("differs from the canonical copy", found[0])
+
+    def test_flags_both_a_stale_copy_and_its_wrong_render(self):
+        self.template(text=TEMPLATE.replace("name: self-check", "name: other"))
+        self.workflow()
+        found = drift.check(self.repo, self.canonical, "o/r")
+        self.assertEqual(len(found), 2)
+        self.assertTrue(any("differs from the canonical copy" in line for line in found))
+        self.assertTrue(any(".github/self-check/self_check.py does not render" in line for line in found))
 
     def test_flags_a_missing_workflow(self):
         self.template()
-        found = drift.check(self.repo, "o/r")
+        found = drift.check(self.repo, self.canonical, "o/r")
         self.assertEqual(len(found), 1)
         self.assertIn("o/r/.github/workflows/self-check.yml:1: P22 ", found[0])
         self.assertIn("no .github/workflows/self-check.yml", found[0])
@@ -157,30 +204,33 @@ class DriftTest(unittest.TestCase):
     def test_flags_a_workflow_with_the_wrong_cron_count(self):
         self.template()
         self.workflow(WORKFLOW.replace("    - cron: '7 4 1 * *'\n", ""))
-        found = drift.check(self.repo, "o/r")
+        found = drift.check(self.repo, self.canonical, "o/r")
         self.assertEqual(len(found), 1)
         self.assertIn("must hold two cron lines", found[0])
         self.assertIn("holds 1", found[0])
 
     def test_flags_a_template_that_cannot_be_loaded(self):
+        self.set_canonical("def broken(:\n")
         self.template(text="def broken(:\n")
         self.workflow()
-        found = drift.check(self.repo, "o/r")
+        found = drift.check(self.repo, self.canonical, "o/r")
         self.assertEqual(len(found), 1)
         self.assertIn("o/r/.github/self-check/self_check.py:1: P22 ", found[0])
         self.assertIn("SyntaxError", found[0])
 
     def test_flags_a_template_without_the_render_function(self):
+        self.set_canonical("VALUE = 1\n")
         self.template(text="VALUE = 1\n")
         self.workflow()
-        found = drift.check(self.repo, "o/r")
+        found = drift.check(self.repo, self.canonical, "o/r")
         self.assertEqual(len(found), 1)
         self.assertIn("workflow_text is missing", found[0])
 
     def test_flags_a_template_that_raises_while_rendering(self):
+        self.set_canonical("def workflow_text(cron, keepalive_cron):\n    raise RuntimeError('boom')\n")
         self.template(text="def workflow_text(cron, keepalive_cron):\n    raise RuntimeError('boom')\n")
         self.workflow()
-        found = drift.check(self.repo, "o/r")
+        found = drift.check(self.repo, self.canonical, "o/r")
         self.assertEqual(len(found), 1)
         self.assertIn("RuntimeError: boom", found[0])
 
@@ -191,7 +241,7 @@ class DriftTest(unittest.TestCase):
         err = io.StringIO()
         with mock.patch.object(drift, "check", side_effect=RuntimeError("boom")):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = drift.main([self.repo])
+                code = drift.main([self.repo, "--canonical", self.canonical])
         self.assertEqual(code, 1)
         self.assertIn("P22 the check itself failed", out.getvalue())
         self.assertIn("RuntimeError: boom", out.getvalue())
@@ -204,7 +254,7 @@ class DriftTest(unittest.TestCase):
         self.template()
         self.workflow()
         ok = subprocess.run(
-            [sys.executable, script, self.repo, "--repo-name", "o/r"],
+            [sys.executable, script, self.repo, "--canonical", self.canonical, "--repo-name", "o/r"],
             capture_output=True,
             text=True,
         )
@@ -212,13 +262,26 @@ class DriftTest(unittest.TestCase):
         self.assertIn("0 findings", ok.stdout)
         self.workflow(WORKFLOW.replace("name: self-check", "name: other"))
         bad = subprocess.run(
-            [sys.executable, script, self.repo, "--repo-name", "o/r"],
+            [sys.executable, script, self.repo, "--canonical", self.canonical, "--repo-name", "o/r"],
             capture_output=True,
             text=True,
         )
         self.assertEqual(bad.returncode, 1)
         self.assertIn(": P22 ", bad.stdout)
         self.assertIn("1 findings", bad.stdout)
+
+    def test_script_fails_on_a_wrong_canonical_path(self):
+        script = os.path.join(ROOT, "scripts", "check_self_check_drift.py")
+        self.template()
+        self.workflow()
+        wrong = subprocess.run(
+            [sys.executable, script, self.repo, "--canonical", os.path.join(self.tmp, "gone.py")],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(wrong.returncode, 1)
+        self.assertIn("does not exist", wrong.stdout)
+        self.assertIn("1 findings", wrong.stdout)
 
 
 GIT_STUB = """git() {
@@ -248,6 +311,7 @@ class NightlyRunTest(unittest.TestCase):
             self.write(os.path.join(self.work, "scripts", name), "print('0 findings')\n")
         with open(os.path.join(ROOT, "scripts", "check_self_check_drift.py"), encoding="utf-8") as handle:
             self.write(os.path.join(self.work, "scripts", "check_self_check_drift.py"), handle.read())
+        self.write(os.path.join(self.work, "scripts", "self_check.py"), TEMPLATE)
         self.step_summary = os.path.join(self.tmp, "step-summary.md")
         self.write(self.step_summary, "")
         self.fixture = os.path.join(self.tmp, "clone-source")
@@ -302,6 +366,18 @@ class NightlyRunTest(unittest.TestCase):
         with open(self.step_summary, encoding="utf-8") as handle:
             self.assertIn("P22 ", handle.read())
 
+    def test_a_stale_template_copy_in_the_loop_fails_the_nightly_run(self):
+        self.write(
+            os.path.join(self.fixture, ".github", "self-check", "self_check.py"),
+            TEMPLATE + "\n# stale copy\n",
+        )
+        run = self.run_step()
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("KingVacua/Orca/.github/self-check/self_check.py:", self.read("findings.txt"))
+        self.assertIn("differs from the canonical copy", self.read("findings.txt"))
+        self.assertEqual(self.read("exit-code.txt"), "1")
+        self.assertIn("Findings: 1", self.read("summary.md"))
+
 
 class NightlyStepTest(unittest.TestCase):
     """Run the exact shell lines the nightly workflow uses for P22."""
@@ -311,6 +387,7 @@ class NightlyStepTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.work = os.path.join(self.tmp, "run")
         os.makedirs(os.path.join(self.work, "scripts"))
+        self.write(os.path.join(self.work, "scripts", "self_check.py"), TEMPLATE)
         self.target = os.path.join(self.tmp, "clone")
         os.makedirs(os.path.join(self.target, ".github", "self-check"))
         os.makedirs(os.path.join(self.target, ".github", "workflows"))
@@ -348,6 +425,8 @@ class NightlyStepTest(unittest.TestCase):
     def test_the_block_is_in_the_nightly_run(self):
         step = nightly_step()
         self.assertIn("check_self_check_drift.py", step)
+        self.assertIn("--canonical", step)
+        self.assertIn("scripts/self_check.py", step)
         self.assertIn("P22", step)
 
     def test_a_clean_run_writes_no_finding(self):
@@ -367,6 +446,24 @@ class NightlyStepTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("P22 ", self.findings())
         self.assertIn("does not render", self.findings())
+
+    def test_a_stale_template_copy_writes_the_finding(self):
+        self.use_real_checker()
+        self.write(
+            os.path.join(self.target, ".github", "self-check", "self_check.py"),
+            TEMPLATE + "\n# stale copy\n",
+        )
+        result = self.run_step()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("differs from the canonical copy", self.findings())
+
+    def test_a_wrong_canonical_path_is_not_a_clean_run(self):
+        self.use_real_checker()
+        os.remove(os.path.join(self.work, "scripts", "self_check.py"))
+        result = self.run_step()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("P22 ", self.findings())
+        self.assertNotIn("0 findings", self.findings())
 
     def test_a_repo_without_a_template_is_skipped(self):
         self.use_real_checker()

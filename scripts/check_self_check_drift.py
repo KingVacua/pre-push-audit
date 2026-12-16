@@ -2,18 +2,23 @@
 """Catch a self-check workflow that is not what its template renders.
 
 Usage:
-    python3 scripts/check_self_check_drift.py <repo-root> [--repo-name owner/name]
+    python3 scripts/check_self_check_drift.py <repo-root> --canonical <path> [--repo-name owner/name]
 
 The rule is P22. A repository that has the self-check script at
 `.github/self-check/self_check.py`, or a second copy at `scripts/self_check.py`
 as this repository does, must have `.github/workflows/self-check.yml` equal to
 what `workflow_text(cron, keepalive_cron)` renders from the two cron lines in
-that workflow. A repository without a template is skipped, so the rule reports
-drift only.
+that workflow. Each copy must also match the canonical `scripts/self_check.py`
+in KingVacua/pre-push-audit, byte for byte, so a stale copy cannot pass. A
+repository without a template is skipped, so the rule reports drift only.
 
 When the template is missing its render function, cannot be loaded, the workflow
 is missing or the workflow does not hold two cron lines, the rule prints a P22
 finding for that file. A repository with a template never passes in silence.
+
+When the canonical copy is missing, cannot be read or was not given, the rule
+prints a P22 finding for that path. A wrong path must fail the run instead of
+letting every repo pass.
 
 When the check itself fails, it prints a P22 finding too and the traceback to
 stderr, because a run that fails must never look clean.
@@ -34,13 +39,16 @@ TEMPLATES = (
     os.path.join(".github", "self-check", "self_check.py"),
     os.path.join("scripts", "self_check.py"),
 )
+CANONICAL = os.path.join("scripts", "self_check.py")
+SOURCE = "KingVacua/pre-push-audit"
 CRON = re.compile(r"^\s+- cron: '([^']+)'$", re.MULTILINE)
 
 
 def first_different_line(mine, theirs):
     """Return the 1-based number of the first line that differs."""
-    mine_lines = mine.split("\n")
-    theirs_lines = theirs.split("\n")
+    separator = b"\n" if isinstance(mine, bytes) else "\n"
+    mine_lines = mine.split(separator)
+    theirs_lines = theirs.split(separator)
     line = 1
     for left, right in zip(mine_lines, theirs_lines):
         if left != right:
@@ -58,6 +66,16 @@ def label_of(rel, repo_name):
 def finding(rel, line, message, repo_name):
     """One finding line in the format the checker uses."""
     return "%s:%d: P22 %s" % (label_of(rel, repo_name), int(line), message)
+
+
+def unusable(reason, path):
+    """Return one finding that says the canonical copy cannot be used."""
+    label = path or "canonical copy"
+    message = (
+        "P22 %s. The template copies cannot be compared with the canonical file. "
+        "Point --canonical at %s in %s." % (reason, CANONICAL.replace(os.sep, "/"), SOURCE)
+    )
+    return "%s:1: %s" % (label, message)
 
 
 def failed(error):
@@ -85,15 +103,30 @@ def load_template(root, rel):
     return module
 
 
-def check(root, repo_name=""):
+def check(root, canonical, repo_name=""):
     """Return a list of finding lines in the format the checker uses."""
+    canon_findings = []
+    canon = None
+    if not canonical:
+        canon_findings.append(unusable("no canonical copy was given", None))
+    else:
+        try:
+            with open(canonical, "rb") as handle:
+                canon = handle.read()
+        except FileNotFoundError:
+            canon_findings.append(unusable("%s does not exist" % canonical, canonical))
+        except OSError as error:
+            canon_findings.append(
+                unusable("%s cannot be read (%s)" % (canonical, error.strerror or error), canonical)
+            )
+
     templates = [rel for rel in TEMPLATES if os.path.isfile(os.path.join(root, rel))]
     if not templates:
-        return []
+        return canon_findings
 
     workflow_path = os.path.join(root, WORKFLOW)
     if not os.path.isfile(workflow_path):
-        return [
+        return canon_findings + [
             finding(
                 WORKFLOW,
                 1,
@@ -106,7 +139,7 @@ def check(root, repo_name=""):
         with open(workflow_path, encoding="utf-8") as handle:
             committed = handle.read()
     except OSError as error:
-        return [
+        return canon_findings + [
             finding(
                 WORKFLOW,
                 1,
@@ -118,7 +151,7 @@ def check(root, repo_name=""):
 
     crons = CRON.findall(committed)
     if len(crons) != 2:
-        return [
+        return canon_findings + [
             finding(
                 WORKFLOW,
                 1,
@@ -128,9 +161,41 @@ def check(root, repo_name=""):
             )
         ]
 
-    out = []
+    out = list(canon_findings)
     for rel in templates:
         template_label = label_of(rel, "")
+        if canon is not None:
+            try:
+                with open(os.path.join(root, rel), "rb") as handle:
+                    mine = handle.read()
+            except OSError as error:
+                out.append(
+                    finding(
+                        rel,
+                        1,
+                        "%s cannot be read (%s). The template copy cannot be compared with "
+                        "the canonical file." % (template_label, error.strerror or error),
+                        repo_name,
+                    )
+                )
+            else:
+                if mine != canon:
+                    out.append(
+                        finding(
+                            rel,
+                            first_different_line(mine, canon),
+                            "%s differs from the canonical copy (%d bytes here, %d bytes there). "
+                            "Copy %s from %s over it."
+                            % (
+                                template_label,
+                                len(mine),
+                                len(canon),
+                                CANONICAL.replace(os.sep, "/"),
+                                SOURCE,
+                            ),
+                            repo_name,
+                        )
+                    )
         try:
             module = load_template(root, rel)
             render = getattr(module, "workflow_text", None)
@@ -178,11 +243,14 @@ def main(argv=None):
         description="Catch a self-check workflow that drifted from its template."
     )
     parser.add_argument("root", help="root of the repository to check")
+    parser.add_argument(
+        "--canonical", required=True, help="path to the canonical %s" % CANONICAL.replace(os.sep, "/")
+    )
     parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")
     args = parser.parse_args(argv)
 
     try:
-        findings = check(args.root, args.repo_name)
+        findings = check(args.root, args.canonical, args.repo_name)
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
         traceback.print_exc()
         findings = [failed(error)]
