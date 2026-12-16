@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-16T07:30:03Z",
+  "changed_at": "2026-12-16T18:18:15Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -11,16 +11,28 @@
       "repo": "KingVacua/pre-push-audit",
       "newest": {
         "workflow": "self-check",
-        "sha": "f008023",
+        "sha": "b29221a",
         "conclusion": "in_progress",
-        "started_at": "2026-12-16T07:29:59Z"
+        "started_at": "2026-12-16T18:18:04Z"
       },
       "late": [
         {
+          "workflow": "customer-trial",
+          "file": "customer-trial.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "ecosystem report",
+          "file": "ecosystem-report.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
           "workflow": "uptime",
           "file": "heartbeat.yml",
-          "last": "2026-12-16T06:52:25Z",
-          "reason": "quiet for 37 minutes"
+          "last": "2026-12-16T17:44:29Z",
+          "reason": "quiet for 33 minutes"
         },
         {
           "workflow": "weekly-audit",
@@ -29,19 +41,30 @@
           "reason": "no run on main"
         }
       ],
-      "failed": [],
+      "failed": [
+        {
+          "workflow": "workflow checker",
+          "run_id": 49821358993,
+          "conclusion": "failure"
+        }
+      ],
       "healed": [
         {
-          "workflow": "uptime",
+          "workflow": "workflow checker",
+          "action": "rerun",
+          "run_id": 49821358993
+        },
+        {
+          "workflow": "customer-trial",
           "action": "dispatch"
         },
         {
-          "workflow": "weekly-audit",
+          "workflow": "ecosystem report",
           "action": "dispatch"
         }
       ],
       "skipped": [],
-      "checked_at": "2026-12-16T07:30:03Z",
+      "checked_at": "2026-12-16T18:18:15Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
