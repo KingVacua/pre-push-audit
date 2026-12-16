@@ -5,3 +5,4 @@
 # Do not add an exemption for a workflow that can simply declare its true state.
 .github/workflows/customer-scan.yml | manual-only customer report button; it has no schedule or push trigger by design.
 .github/workflows/customer-monthly.yml | manual-only monthly customer report button; it has no schedule or push trigger by design.
+.github/workflows/customer-onboard.yml | manual-only customer onboarding button; it has no schedule or push trigger by design.

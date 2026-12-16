@@ -5,6 +5,10 @@ Price: $19.77 per month for each repository.
 Customer folder: `customers/<owner>-<repo>/`. Copy `customers/README.md` to
 `customers/<owner>-<repo>/README.md` and fill it in.
 
+- Onboard a customer: run `python3 scripts/add_customer_from_request.py --repository <owner>/<repo> --customers-dir customers && python3 scripts/first_report.py --repository <owner>/<repo> --customers-dir customers`, or run the `customer onboard` workflow with the repository address.
+- Read before sending: open `customers/<owner>-<repo>/FIRST-REPORT.md` and check its state; when the state says `needs access`, do not send a report.
+- Sending and payment stay with the owner: this service never sends mail and never takes money; send the report and collect the $19.77 monthly payment by hand.
+
 ## Run from the GitHub app
 
 - Run from the app: open Actions and choose `customer scan` for one repository or `customer monthly` for every customer; click Run workflow, fill the inputs when asked, and tap Run workflow.

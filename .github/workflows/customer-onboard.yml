@@ -1,0 +1,87 @@
+# Purpose: Onboard one requested repository and write its measured first report.
+# State: live
+# Manual only. Input: repository (owner/repo or GitHub URL). It creates or keeps
+# one customer folder, runs the customer scan, writes FIRST-REPORT.md and the
+# state file, prints the report in the run summary, and commits the result to
+# main. It never sends mail and never takes payment.
+name: customer onboard
+
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: 'Repository as owner/repo or GitHub URL'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: customer-onboard
+  cancel-in-progress: false
+
+env:
+  GIT_AUTHOR_NAME: customer-onboard
+  GIT_AUTHOR_EMAIL: customer-onboard@invalid
+  GIT_COMMITTER_NAME: customer-onboard
+  GIT_COMMITTER_EMAIL: customer-onboard@invalid
+
+jobs:
+  onboard:
+    name: Onboard one customer repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # commit the customer folder, first report and state
+      issues: read      # read access requested for the onboarding path
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Add the customer folder
+        id: customer
+        env:
+          REPOSITORY: ${{ inputs.repository }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/add_customer_from_request.py \
+            --repository "$REPOSITORY" \
+            --customers-dir customers
+
+      - name: Write the first report
+        id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ inputs.repository }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/first_report.py \
+            --repository "$REPOSITORY" \
+            --customers-dir customers
+
+      - name: Print the report in the run summary
+        env:
+          REPORT_PATH: ${{ steps.report.outputs.report_path }}
+        run: |
+          set -Eeuo pipefail
+          cat "$REPORT_PATH" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit the customer folder and state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ inputs.repository }}
+        run: |
+          set -Eeuo pipefail
+          git add -- customers
+          if git diff --cached --quiet; then
+            echo "No customer change to commit."
+            exit 0
+          fi
+          git commit -q -m "customer-onboard: add first report for ${REPOSITORY}"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git pull --rebase --quiet origin main
+          git push --quiet origin HEAD:main
+          git config --local --unset http.https://github.com/.extraheader
