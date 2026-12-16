@@ -1,47 +1,38 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-16T07:14:34Z",
+  "generated_at": "2026-12-16T07:35:22Z",
   "branch": "main",
   "repos": [
     {
-      "repo": "KingVacua/pre-push-audit",
+      "repo": "KingVacua/automations",
       "status": "read",
       "newest_run": {
         "workflow": "self-check template",
         "conclusion": "success",
-        "commit": "ba1071d",
-        "time": "2026-12-16T07:14:26Z"
+        "commit": "75fb0b2",
+        "time": "2026-12-16T07:33:03Z"
       },
       "failed_runs_last_7_days": {
-        "count": 33,
+        "count": 5,
         "workflows": {
-          ".github/workflows/check-workflows.yml": 1,
-          "pre-push audit": 2,
-          "uptime": 2,
-          "workflow checker": 28
+          "events": 3,
+          "probe": 1,
+          "schedule": 1
         }
       },
       "p24_findings": 0,
       "p25_findings": 0,
       "open_dependabot_prs": 0,
-      "late_scheduled_workflows": [
-        {
-          "workflow": "self-check",
-          "file": "self-check.yml",
-          "last_run": "2026-12-15T15:40:55Z",
-          "period_minutes": 15,
-          "reason": "the newest scheduled run is older than twice its period"
-        }
-      ]
+      "late_scheduled_workflows": []
     },
     {
       "repo": "KingVacua/VacuaInterval",
       "status": "read",
       "newest_run": {
-        "workflow": "Read-Write Governance Observer",
-        "conclusion": "success",
+        "workflow": "Database hygiene audit",
+        "conclusion": "skipped",
         "commit": "722d8b1",
-        "time": "2026-12-16T07:09:38Z"
+        "time": "2026-12-16T07:32:12Z"
       },
       "failed_runs_last_7_days": {
         "count": 298,
@@ -91,6 +82,13 @@
           "reason": "the newest scheduled run is older than twice its period"
         },
         {
+          "workflow": "BOOK-VACUA adaptive operations",
+          "file": "book-vacua-adaptive.yml",
+          "last_run": "2026-12-16T07:03:59Z",
+          "period_minutes": 15,
+          "reason": "the newest scheduled run is older than twice its period"
+        },
+        {
           "workflow": "BOOK-VACUA visual asset audit",
           "file": "book-vacua-visual-assets.yml",
           "last_run": "2026-12-15T15:30:18Z",
@@ -98,67 +96,31 @@
           "reason": "the newest scheduled run is older than twice its period"
         },
         {
-          "workflow": "self-check",
-          "file": "self-check.yml",
-          "last_run": "2026-12-15T15:49:14Z",
+          "workflow": "CI incident reporting",
+          "file": "ci-response-events.yml",
+          "last_run": "2026-12-16T06:46:17Z",
           "period_minutes": 15,
           "reason": "the newest scheduled run is older than twice its period"
         }
       ]
     },
     {
-      "repo": "KingVacua/vacua-site",
+      "repo": "KingVacua/pre-push-audit",
       "status": "read",
       "newest_run": {
-        "workflow": "pre-push audit",
+        "workflow": "self-check template",
         "conclusion": "success",
-        "commit": "d05dc41",
-        "time": "2026-12-16T07:04:06Z"
+        "commit": "1db1592",
+        "time": "2026-12-16T07:31:41Z"
       },
       "failed_runs_last_7_days": {
-        "count": 0,
-        "workflows": {}
-      },
-      "p24_findings": 0,
-      "p25_findings": 0,
-      "open_dependabot_prs": 2,
-      "late_scheduled_workflows": []
-    },
-    {
-      "repo": "KingVacua/VacuaInterval-Canon",
-      "status": "read",
-      "newest_run": {
-        "workflow": "pre-push audit",
-        "conclusion": "success",
-        "commit": "ea7c624",
-        "time": "2026-12-16T07:00:40Z"
-      },
-      "failed_runs_last_7_days": {
-        "count": 1,
+        "count": 35,
         "workflows": {
-          "ci": 1
-        }
-      },
-      "p24_findings": 0,
-      "p25_findings": 0,
-      "open_dependabot_prs": 1,
-      "late_scheduled_workflows": []
-    },
-    {
-      "repo": "KingVacua/automations",
-      "status": "read",
-      "newest_run": {
-        "workflow": "schedule",
-        "conclusion": "success",
-        "commit": "846ac73",
-        "time": "2026-12-16T06:56:24Z"
-      },
-      "failed_runs_last_7_days": {
-        "count": 5,
-        "workflows": {
-          "events": 3,
-          "probe": 1,
-          "schedule": 1
+          ".github/workflows/check-workflows.yml": 1,
+          "pre-push audit": 2,
+          "uptime": 2,
+          "weekly-audit": 1,
+          "workflow checker": 29
         }
       },
       "p24_findings": 0,
@@ -166,55 +128,13 @@
       "open_dependabot_prs": 0,
       "late_scheduled_workflows": [
         {
-          "workflow": "self-check",
-          "file": "self-check.yml",
-          "last_run": "2026-12-15T15:44:10Z",
+          "workflow": "uptime",
+          "file": "heartbeat.yml",
+          "last_run": "2026-12-16T06:52:25Z",
           "period_minutes": 15,
           "reason": "the newest scheduled run is older than twice its period"
         }
       ]
-    },
-    {
-      "repo": "KingVacua/VacuaInterval-RiftWardens",
-      "status": "read",
-      "newest_run": {
-        "workflow": "audit",
-        "conclusion": "success",
-        "commit": "4136fea",
-        "time": "2026-12-16T06:47:55Z"
-      },
-      "failed_runs_last_7_days": {
-        "count": 13,
-        "workflows": {
-          "audit": 3,
-          "godot": 7,
-          "pre-push audit": 3
-        }
-      },
-      "p24_findings": 0,
-      "p25_findings": 0,
-      "open_dependabot_prs": 1,
-      "late_scheduled_workflows": []
-    },
-    {
-      "repo": "KingVacua/VacuaInterval-GraphicNovel",
-      "status": "read",
-      "newest_run": {
-        "workflow": "pre-push audit",
-        "conclusion": "success",
-        "commit": "873feed",
-        "time": "2026-12-16T06:46:25Z"
-      },
-      "failed_runs_last_7_days": {
-        "count": 1,
-        "workflows": {
-          "ci": 1
-        }
-      },
-      "p24_findings": 0,
-      "p25_findings": 0,
-      "open_dependabot_prs": 1,
-      "late_scheduled_workflows": []
     },
     {
       "repo": "KingVacua/Orca",
@@ -222,8 +142,8 @@
       "newest_run": {
         "workflow": "pre-push audit",
         "conclusion": "success",
-        "commit": "4777242",
-        "time": "2026-12-16T06:32:34Z"
+        "commit": "6adaf7a",
+        "time": "2026-12-16T07:29:59Z"
       },
       "failed_runs_last_7_days": {
         "count": 16,
@@ -247,6 +167,86 @@
           "reason": "the newest scheduled run is older than twice its period"
         }
       ]
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-RiftWardens",
+      "status": "read",
+      "newest_run": {
+        "workflow": "audit",
+        "conclusion": "success",
+        "commit": "60a232f",
+        "time": "2026-12-16T07:22:07Z"
+      },
+      "failed_runs_last_7_days": {
+        "count": 13,
+        "workflows": {
+          "audit": 3,
+          "godot": 7,
+          "pre-push audit": 3
+        }
+      },
+      "p24_findings": 0,
+      "p25_findings": 0,
+      "open_dependabot_prs": 1,
+      "late_scheduled_workflows": []
+    },
+    {
+      "repo": "KingVacua/vacua-site",
+      "status": "read",
+      "newest_run": {
+        "workflow": "signup e2e",
+        "conclusion": "success",
+        "commit": "6c0080f",
+        "time": "2026-12-16T07:19:37Z"
+      },
+      "failed_runs_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
+      "p24_findings": 0,
+      "p25_findings": 0,
+      "open_dependabot_prs": 2,
+      "late_scheduled_workflows": []
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-GraphicNovel",
+      "status": "read",
+      "newest_run": {
+        "workflow": "pre-push audit",
+        "conclusion": "success",
+        "commit": "ec3ce77",
+        "time": "2026-12-16T07:19:01Z"
+      },
+      "failed_runs_last_7_days": {
+        "count": 1,
+        "workflows": {
+          "ci": 1
+        }
+      },
+      "p24_findings": 0,
+      "p25_findings": 0,
+      "open_dependabot_prs": 1,
+      "late_scheduled_workflows": []
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-Canon",
+      "status": "read",
+      "newest_run": {
+        "workflow": "pre-push audit",
+        "conclusion": "success",
+        "commit": "ea7c624",
+        "time": "2026-12-16T07:00:40Z"
+      },
+      "failed_runs_last_7_days": {
+        "count": 1,
+        "workflows": {
+          "ci": 1
+        }
+      },
+      "p24_findings": 0,
+      "p25_findings": 0,
+      "open_dependabot_prs": 1,
+      "late_scheduled_workflows": []
     },
     {
       "repo": "KingVacua/vacua-bridge",
