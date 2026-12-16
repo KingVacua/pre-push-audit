@@ -16,6 +16,8 @@ import hardening_rules as hr  # noqa: E402
 
 SHA = "11bd71901bbe5b1630ceea73d27597364c9af683"
 CLEAN = """
+# Purpose: Test workflow.
+# State: live
 permissions: {contents: read}
 concurrency:
   group: t-${{ github.ref }}

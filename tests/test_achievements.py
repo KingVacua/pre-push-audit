@@ -19,6 +19,8 @@ import achievements  # noqa: E402
 
 SHA = "11bd71901bbe5b1630ceea73d27597364c9af683"
 CLEAN = """
+# Purpose: Test workflow.
+# State: live
 on: [push, pull_request]
 permissions:
   contents: read
@@ -36,6 +38,8 @@ jobs:
       - run: echo ok
 """.replace("SHAHERE", SHA)
 SCHEDULED = """
+# Purpose: Test workflow.
+# State: live
 on:
   push:
     branches: [main]
