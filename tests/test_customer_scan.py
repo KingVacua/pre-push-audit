@@ -182,6 +182,19 @@ class RuleFindingTest(unittest.TestCase):
         self.assertEqual(rows[0]["severity"], "medium")
         self.assertEqual(rows[0]["title"], "Workflow is parked")
 
+    def test_a_manual_only_live_workflow_is_low_advice(self):
+        text = clean_workflow().replace(
+            "on:\n  push:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n"
+        )
+        result = report_for({".github/workflows/ci.yml": text})
+        rows = result["files"][0]["findings"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["severity"], "low")
+        self.assertEqual(
+            rows[0]["title"], "Workflow is marked live but only starts by hand (advice)"
+        )
+        self.assertIn("Advice only", rows[0]["detail"])
+
 
 FIXTURE_DIR = os.path.join(HERE, "fixtures", "customer_scan")
 FIXTURE_EXPECTED = {
@@ -194,6 +207,9 @@ FIXTURE_EXPECTED = {
     "missing_permissions.yml": [("medium", "Permission block is missing")],
     "reusable_workflow_permissions.yml": [
         ("low", "Reusable workflow has no permission block (advice)")
+    ],
+    "manual_only_live.yml": [
+        ("low", "Workflow is marked live but only starts by hand (advice)")
     ],
 }
 
