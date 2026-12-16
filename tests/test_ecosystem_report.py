@@ -158,7 +158,7 @@ class EcosystemReportTest(unittest.TestCase):
         with open(self.contract, "w", encoding="utf-8") as handle:
             json.dump({"schema_version": 1, "repos": {repo: {} for repo in repos}}, handle)
 
-    def run_main(self, client, out_md=None, out_json=None):
+    def run_main(self, client, out_md=None, out_json=None, customers_dir=None):
         args = [
             "--contract",
             self.contract,
@@ -169,6 +169,8 @@ class EcosystemReportTest(unittest.TestCase):
             "--summary",
             "",
         ]
+        if customers_dir is not None:
+            args += ["--customers-dir", customers_dir]
         out = io.StringIO()
         err = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -310,6 +312,35 @@ class EcosystemReportTest(unittest.TestCase):
         self.assertEqual(row["status"], "read")
         self.assertEqual(row["late_scheduled_workflows"], "not measured")
         self.assertIn("- Scheduled workflows running late: not measured.", self.read_md())
+
+    def test_customers_section_lists_overdue_customer(self):
+        self.write_contract(["KingVacua/Alpha"])
+        customers = os.path.join(self.tmp, "customers")
+        folder = os.path.join(customers, "acme-old")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "README.md"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "# Customer: acme/old\n\n"
+                "- Repository: https://github.com/acme/old\n"
+                "- Start date: 2026-12-16\n"
+                "- Price: $19.77 per month\n"
+                "- Day 1 findings: 1 finding (1 Low)\n"
+                "- Last monthly report: 2026-11-01\n\n"
+                "## Fixed\n\n"
+                "- 2026-12-01: Pinned one action.\n"
+            )
+        client = FakeClient({"KingVacua/Alpha": repo_data()})
+        code, _out, err = self.run_main(client, customers_dir=customers)
+        self.assertEqual(code, 0, err)
+        markdown = self.read_md()
+        self.assertIn("## Customers", markdown)
+        self.assertIn(
+            "- acme-old: start 2026-12-16, fixes 1, last report 2026-11-01 (OVERDUE: 45 days)",
+            markdown,
+        )
+        payload = self.read_json()
+        self.assertEqual(payload["customers"][0]["folder"], "acme-old")
+        self.assertTrue(payload["customers"][0]["overdue"])
 
     def test_exit_one_only_when_a_report_file_cannot_be_written(self):
         self.write_contract(["KingVacua/Alpha"])

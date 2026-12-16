@@ -31,6 +31,8 @@ import customer_scan
 DEFAULT_CONFIG = "config/customer-trial.json"
 LEVELS = ("high", "medium", "low")
 COUNT_KEYS = ("findings", "high", "medium", "low")
+# Customer folders hold private notes and reports, never workflow files.
+IGNORED_PREFIXES = ("customers/",)
 
 
 def _non_negative_int(value, label):
@@ -118,9 +120,19 @@ def counts_from_result(result):
     return counts
 
 
+def _ignored_path(path):
+    """True for a path inside the top-level customers folder."""
+    normalized = str(path or "").replace("\\", "/").lstrip("/")
+    return normalized == "customers" or normalized.startswith(IGNORED_PREFIXES)
+
+
 def scan_repository(repo, client, date=None):
     """Read and analyze one repository through the supplied client."""
     files, unreadable = client(repo)
+    files = [item for item in (files or []) if not _ignored_path(item.get("path"))]
+    unreadable = [
+        item for item in (unreadable or []) if not _ignored_path(item.get("path"))
+    ]
     result = customer_scan.analyze_repository(repo, files, unreadable, date=date)
     return counts_from_result(result)
 

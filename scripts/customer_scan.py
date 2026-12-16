@@ -48,6 +48,8 @@ USER_AGENT = "kingvacua-customer-scan"
 SEVERITY_ORDER = {"low": 1, "medium": 2, "high": 3}
 RANGE_STEP = re.compile(r"(?:^|,)\d+-\d+/\d+")
 REPO_PART = re.compile(r"^[A-Za-z0-9._-]+$")
+# Customer folders hold private notes and reports, never workflow files.
+IGNORED_PREFIXES = ("customers/",)
 
 CHECKS = [
     "Every action is pinned to a full commit ID.",
@@ -73,6 +75,12 @@ def parse_repository(value):
     if not REPO_PART.fullmatch(owner) or not REPO_PART.fullmatch(name):
         raise ValueError("repository must be written as owner/repo")
     return owner, name
+
+
+def _ignored_path(path):
+    """True for a path inside the top-level customers folder."""
+    normalized = str(path or "").replace("\\", "/").lstrip("/")
+    return normalized == "customers" or normalized.startswith(IGNORED_PREFIXES)
 
 
 def _json_request(url, opener):
@@ -156,6 +164,8 @@ def fetch_workflow_files(repo, opener=None):
         if item.get("type") != "file":
             continue
         item_path = str(item.get("path") or "")
+        if _ignored_path(item_path):
+            continue
         if not item_path.endswith((".yml", ".yaml")):
             continue
         file_url = "%s/contents/%s" % (base, urllib.parse.quote(item_path, safe="/"))
@@ -514,7 +524,7 @@ def analyze_repository(repo, files, unreadable=None, date=None):
     seen = set()
     for item in files or []:
         path = str(item.get("path") or "").replace("\\", "/").lstrip("/")
-        if not path:
+        if not path or _ignored_path(path):
             continue
         if not path.startswith(".github/workflows/"):
             path = WORKFLOW_DIR + "/" + path
@@ -527,7 +537,7 @@ def analyze_repository(repo, files, unreadable=None, date=None):
     unreadable_rows = []
     for item in unreadable or []:
         path = str(item.get("path") or "").replace("\\", "/").lstrip("/")
-        if not path:
+        if not path or _ignored_path(path):
             continue
         unreadable_rows.append(
             {"path": path, "reason": str(item.get("reason") or "the file could not be read")}
