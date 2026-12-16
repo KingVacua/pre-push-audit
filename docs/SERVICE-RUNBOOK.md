@@ -1,0 +1,86 @@
+# Service runbook
+
+Price: $19.77 per month for each repository.
+
+Customer folder: `customers/<owner>-<repo>/`. Copy `customers/README.md` to
+`customers/<owner>-<repo>/README.md` and fill it in.
+
+## 1. Day 0: a request arrives
+
+- Run: open `https://github.com/<owner>/<repo>`.
+- Check: the repository is public, has at least one `.yml` or `.yaml` file in
+  `.github/workflows/`, and is not a fork of a bot-only repository.
+- Reply: "Thanks. I checked `<owner>/<repo>`: it is public and has workflow
+  files, so I can start. The service is $19.77 per month for this repository.
+  I will send the first report on day 1. Reply yes and I will begin."
+- Worked: the page says Public, shows a workflow file, and the repository is
+  not a fork of a bot-only repository.
+- If it fails: if the page says Private, has no workflow files, or is a fork
+  of a bot-only repository, do not accept.
+
+## 2. Day 1: the first scan
+
+- Run:
+
+  ```sh
+  mkdir -p customers/<owner>-<repo>/reports
+  cp customers/README.md customers/<owner>-<repo>/README.md
+  python3 scripts/customer_scan.py <owner>/<repo> --out-dir customers/<owner>-<repo>/reports
+  ```
+
+- Report lands in `customers/<owner>-<repo>/reports/<owner>-<repo>.md` and
+  `customers/<owner>-<repo>/reports/<owner>-<repo>.json`.
+- Fill `customers/<owner>-<repo>/README.md`: repository address, start date,
+  price, day 1 findings, and set `Last monthly report` to the scan date.
+- Send the customer the Markdown report and this line: "Read N workflow files.
+  Found N findings. Worst level: X."
+- Worked: the command prints the summary line and both report paths; the
+  README has all fields.
+- If it fails: if the command says `GitHub returned HTTP 404`, check the
+  repository name and that the repository is public.
+
+## 3. First fixes
+
+- Run: open the workflow file on GitHub, click Edit, choose "Create a new
+  branch for this commit and start a pull request". Use one branch and one
+  pull request for one fix.
+- Say in the pull request: "This pull request fixes `<finding>` in
+  `.github/workflows/<file>.yml`. It changes no logic, no tests, and no
+  wording. Please review and merge if it looks right."
+- Never change without asking: their logic, their tests, or their wording.
+- After the customer merges, add one line under `## Fixed` in
+  `customers/<owner>-<repo>/README.md`: `- YYYY-MM-DD: <what changed>.`
+- Worked: the pull request shows only workflow files changed, the checks pass,
+  and the customer merges it.
+- If it fails: if a check fails, read the failing line and check the pinned
+  action version; do not change their code to make it pass.
+
+## 4. Monthly report
+
+- Run:
+
+  ```sh
+  python3 scripts/customer_scan.py <owner>/<repo> --out-dir customers/<owner>-<repo>/reports
+  ```
+
+- Update `Last monthly report` in `customers/<owner>-<repo>/README.md` to
+  today's date.
+- Send the customer the Markdown report and this line: "This month's report:
+  read N workflow files, found N findings, worst level X."
+- Run `python3 scripts/customer_status.py --strict` once a month; it exits 1
+  if any customer is overdue.
+- Worked: the scan prints the summary and report paths; the status line shows
+  the new report date and no `OVERDUE`.
+- If it fails: if the scan says `GitHub returned HTTP 404`, check the
+  repository name and that it is still public; if status says `OVERDUE`, send
+  the report now.
+
+## 5. When to stop
+
+- Run: `python3 scripts/customer_status.py` or read the `## Customers` section
+  of the weekly ecosystem report.
+- Stop line: drop a customer when the repository is private or deleted, has no
+  workflow files, or the customer asks to stop.
+- Worked: the customer line shows a recent last report and no `OVERDUE`.
+- If it fails: if the line says `OVERDUE` or the repository is private or
+  deleted, stop and close the customer folder.
