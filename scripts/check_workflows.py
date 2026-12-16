@@ -128,8 +128,28 @@ def _parse_map(recs, idx, indent, path, lines):
             lines[path + (key, "#block")] = rec.line + 1
             idx += 1
             continue
+        # An anchor can label a nested block: `paths: &paths`.
+        if (
+            rest is not None
+            and re.fullmatch(r"&[A-Za-z0-9_-]+", rest.strip())
+            and idx + 1 < len(recs)
+            and (
+                recs[idx + 1].indent > indent
+                or (recs[idx + 1].indent == indent and recs[idx + 1].text.startswith("- "))
+            )
+        ):
+            child, idx = _parse_block(recs, idx + 1, recs[idx + 1].indent, path + (key,), lines)
+            result[key] = child
+            continue
         if rest is None or rest.strip() == "":
-            if idx + 1 < len(recs) and recs[idx + 1].indent > indent:
+            # A block sequence can start at the same indent as its key:
+            #
+            #     branches:
+            #     - main
+            if idx + 1 < len(recs) and (
+                recs[idx + 1].indent > indent
+                or (recs[idx + 1].indent == indent and recs[idx + 1].text.startswith("- "))
+            ):
                 child, idx = _parse_block(recs, idx + 1, recs[idx + 1].indent, path + (key,), lines)
                 result[key] = child
             else:
@@ -350,7 +370,9 @@ def check_p2(doc):
 
 def _p2_one(uses, line):
     value = uses.strip()
-    if value.startswith("./") or value.startswith("docker://") or "${{" in value:
+    # `./` is workspace-local and `$/` is same-repository at the running commit.
+    # Both are already pinned to the commit that runs the workflow.
+    if value.startswith(("./", "$/")) or value.startswith("docker://") or "${{" in value:
         return []
     if "@" not in value:
         return [(line, "P2", "action %s has no ref. Pin it to the full 40-character commit SHA." % value)]

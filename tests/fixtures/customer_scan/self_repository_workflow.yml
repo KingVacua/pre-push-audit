@@ -1,0 +1,8 @@
+# Purpose: Call a same-repository reusable workflow.
+# State: live
+name: self workflow
+on: push
+permissions: {}
+jobs:
+  call:
+    uses: $/.github/workflows/shared.yml

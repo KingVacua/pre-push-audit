@@ -5,14 +5,14 @@
   "summary": {
     "files_read": 1,
     "findings": 1,
-    "worst_level": "medium",
+    "worst_level": "low",
     "files_unreadable": 0
   },
   "checks": [
     "Every action is pinned to a full commit ID.",
-    "The permission block at the top of each workflow starts empty.",
+    "Every workflow declares permissions at the top or on every job.",
     "No workflow grants write permission at the top level.",
-    "Every workflow has a Purpose line and a State line.",
+    "Every workflow has a Purpose line and a State line (advice).",
     "No schedule uses a range with a step.",
     "No workflow is parked or in an unknown state."
   ],
@@ -22,10 +22,10 @@
       "findings": [
         {
           "line": 13,
-          "severity": "medium",
-          "title": "Top permission block is not empty",
-          "detail": "The top permission block is not empty (contents: read), so it gives permissions to every job.",
-          "fix": "Start with `permissions: {}` and give each job only the permissions it needs."
+          "severity": "low",
+          "title": "Top permission block is not empty (advice)",
+          "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+          "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
         }
       ]
     }

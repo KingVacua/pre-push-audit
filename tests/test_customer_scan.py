@@ -121,13 +121,14 @@ class RuleFindingTest(unittest.TestCase):
         self.assertEqual(rows[0]["severity"], "high")
         self.assertEqual(rows[0]["title"], "Write permission is granted at the workflow level")
 
-    def test_a_non_empty_top_permission_block_is_a_medium_finding(self):
+    def test_a_non_empty_top_permission_block_is_a_low_advice_finding(self):
         text = workflow_with(permissions="permissions: {contents: read}")
         result = report_for({".github/workflows/ci.yml": text})
         rows = result["files"][0]["findings"]
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["severity"], "medium")
-        self.assertEqual(rows[0]["title"], "Top permission block is not empty")
+        self.assertEqual(rows[0]["severity"], "low")
+        self.assertEqual(rows[0]["title"], "Top permission block is not empty (advice)")
+        self.assertIn("Advice only", rows[0]["detail"])
 
     def test_a_missing_header_is_a_low_finding(self):
         text = workflow_with(headers="# State: live\n")
@@ -180,6 +181,32 @@ class RuleFindingTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["severity"], "medium")
         self.assertEqual(rows[0]["title"], "Workflow is parked")
+
+
+FIXTURE_DIR = os.path.join(HERE, "fixtures", "customer_scan")
+FIXTURE_EXPECTED = {
+    "self_repository_action.yml": [],
+    "self_repository_workflow.yml": [],
+    "job_level_permissions.yml": [],
+    "indentless_sequence.yml": [("low", "Top permission block is not empty (advice)")],
+    "yaml_anchor_block.yml": [("low", "Top permission block is not empty (advice)")],
+    "top_read_permissions.yml": [("low", "Top permission block is not empty (advice)")],
+    "missing_permissions.yml": [("medium", "Permission block is missing")],
+    "reusable_workflow_permissions.yml": [
+        ("low", "Reusable workflow has no permission block (advice)")
+    ],
+}
+
+
+class TrialFixtureTest(unittest.TestCase):
+    def test_fixture_files_match_expected_findings(self):
+        for name, expected in FIXTURE_EXPECTED.items():
+            with open(os.path.join(FIXTURE_DIR, name), encoding="utf-8") as handle:
+                text = handle.read()
+            result = report_for({".github/workflows/" + name: text})
+            rows = result["files"][0]["findings"]
+            actual = [(row["severity"], row["title"]) for row in rows]
+            self.assertEqual(actual, expected, name)
 
 
 class UnreadableFileTest(unittest.TestCase):

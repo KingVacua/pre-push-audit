@@ -1,0 +1,12 @@
+# Purpose: Call a reusable workflow that declares no permissions.
+# State: live
+name: reusable workflow
+on:
+  workflow_call:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - run: echo ok

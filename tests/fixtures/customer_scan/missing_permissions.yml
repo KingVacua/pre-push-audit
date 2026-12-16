@@ -1,0 +1,11 @@
+# Purpose: Check a job with no permission block.
+# State: live
+name: missing permissions
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - run: echo ok
