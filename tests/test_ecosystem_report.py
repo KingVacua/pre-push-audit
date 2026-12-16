@@ -1,0 +1,325 @@
+"""Tests for scripts/ecosystem_report.py."""
+
+import base64
+import contextlib
+import datetime as dt
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+import urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+import ecosystem_report as eco  # noqa: E402
+
+NOW = dt.datetime(2026, 12, 16, 12, 0, 0, tzinfo=dt.timezone.utc)
+
+GOOD_WORKFLOW = """# Purpose: Run the repository checks.
+# State: live
+name: ci
+on:
+  push:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+"""
+
+BAD_WORKFLOW = """name: broken
+on:
+  push:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+"""
+
+SCHEDULED_WORKFLOW = """# Purpose: Run a scheduled check.
+# State: live
+name: nightly
+on:
+  schedule:
+    - cron: '0 12 * * *'
+  push:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+"""
+
+
+def run(name="ci", conclusion="success", sha="abcdef1234567890", created="2026-12-16T10:00:00Z"):
+    return {
+        "name": name,
+        "conclusion": conclusion,
+        "status": "completed",
+        "head_sha": sha,
+        "created_at": created,
+    }
+
+
+def repo_data(workflows=None, newest=None, failed=None, pulls=None, scheduled=None, exemptions=None):
+    return {
+        "workflows": {"ci.yml": GOOD_WORKFLOW} if workflows is None else workflows,
+        "newest": [run()] if newest is None else newest,
+        "failed": [] if failed is None else failed,
+        "pulls": [] if pulls is None else pulls,
+        "scheduled": {} if scheduled is None else scheduled,
+        "exemptions": exemptions,
+    }
+
+
+class FakeClient:
+    """A small GitHub API fake for the paths the report reads."""
+
+    def __init__(self, repos, errors=None, scheduled_errors=None):
+        self.repos = repos
+        self.errors = errors or {}
+        self.scheduled_errors = scheduled_errors or {}
+        self.paths = []
+
+    def get(self, path):
+        self.paths.append(path)
+        parsed = urllib.parse.urlsplit(path)
+        parts = [part for part in parsed.path.split("/") if part]
+        if len(parts) < 4 or parts[0] != "repos":
+            raise AssertionError("unexpected API path: %s" % path)
+        repo = parts[1] + "/" + parts[2]
+        rest = "/".join(parts[3:])
+        query = urllib.parse.parse_qs(parsed.query)
+        if repo in self.errors:
+            raise self.errors[repo]
+        data = self.repos[repo]
+
+        if rest == "actions/runs":
+            if query.get("status", [""])[0] == "failure":
+                failed = data.get("failed", [])
+                return {"total_count": len(failed), "workflow_runs": failed}
+            newest = data.get("newest", [])
+            return {"total_count": len(newest), "workflow_runs": newest}
+
+        if rest == "pulls":
+            page = int(query.get("page", ["1"])[0])
+            return data.get("pulls", []) if page == 1 else []
+
+        if rest == "contents/.github/workflows":
+            return [
+                {"name": name, "path": ".github/workflows/" + name, "type": "file"}
+                for name in sorted(data.get("workflows", {}))
+            ]
+
+        if rest.startswith("contents/.github/workflows/"):
+            name = rest.split("/")[-1]
+            files = data.get("workflows", {})
+            if name not in files:
+                raise eco.NotFound("HTTP 404 on GET %s" % path)
+            return {
+                "content": base64.b64encode(files[name].encode("utf-8")).decode("ascii"),
+                "encoding": "base64",
+            }
+
+        if rest == "contents/.github/workflow-state-exemptions.txt":
+            exemptions = data.get("exemptions")
+            if exemptions is None:
+                raise eco.NotFound("HTTP 404 on GET %s" % path)
+            return {
+                "content": base64.b64encode(exemptions.encode("utf-8")).decode("ascii"),
+                "encoding": "base64",
+            }
+
+        if rest.startswith("actions/workflows/") and rest.endswith("/runs"):
+            if repo in self.scheduled_errors:
+                raise self.scheduled_errors[repo]
+            filename = rest.split("/")[2]
+            runs = data.get("scheduled", {}).get(filename, [])
+            return {"total_count": len(runs), "workflow_runs": runs}
+
+        raise AssertionError("unexpected API path: %s" % path)
+
+
+class EcosystemReportTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.contract = os.path.join(self.tmp, "contract.json")
+        self.out_md = os.path.join(self.tmp, "status", "ecosystem-report.md")
+        self.out_json = os.path.join(self.tmp, "status", "ecosystem-report.json")
+
+    def write_contract(self, repos):
+        with open(self.contract, "w", encoding="utf-8") as handle:
+            json.dump({"schema_version": 1, "repos": {repo: {} for repo in repos}}, handle)
+
+    def run_main(self, client, out_md=None, out_json=None):
+        args = [
+            "--contract",
+            self.contract,
+            "--out-md",
+            out_md or self.out_md,
+            "--out-json",
+            out_json or self.out_json,
+            "--summary",
+            "",
+        ]
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = eco.main(args, client=client, now=NOW)
+        return code, out.getvalue(), err.getvalue()
+
+    def read_json(self):
+        with open(self.out_json, encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def read_md(self):
+        with open(self.out_md, encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_all_repos_green_writes_both_files_newest_first(self):
+        self.write_contract(["KingVacua/Alpha", "KingVacua/Beta"])
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": repo_data(
+                    newest=[run(sha="1111111000000000", created="2026-12-16T11:00:00Z")]
+                ),
+                "KingVacua/Beta": repo_data(
+                    newest=[run(sha="2222222000000000", created="2026-12-16T08:00:00Z")]
+                ),
+            }
+        )
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        payload = self.read_json()
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(payload["generated_at"], "2026-12-16T12:00:00Z")
+        self.assertEqual([row["repo"] for row in payload["repos"]], ["KingVacua/Alpha", "KingVacua/Beta"])
+        for row in payload["repos"]:
+            self.assertEqual(row["status"], "read")
+            self.assertEqual(row["failed_runs_last_7_days"], {"count": 0, "workflows": {}})
+            self.assertEqual(row["p24_findings"], 0)
+            self.assertEqual(row["p25_findings"], 0)
+            self.assertEqual(row["open_dependabot_prs"], 0)
+            self.assertEqual(row["late_scheduled_workflows"], [])
+        markdown = self.read_md()
+        self.assertLess(markdown.index("## KingVacua/Alpha"), markdown.index("## KingVacua/Beta"))
+        self.assertIn("Repositories: 2 (read: 2, not read: 0)", markdown)
+        self.assertIn("- Newest main run: success; commit 1111111; 2026-12-16 11:00 UTC; workflow ci.", markdown)
+        self.assertIn("- Failed runs on main in the last 7 days: 0.", markdown)
+        self.assertIn("- P24 findings: 0.", markdown)
+        self.assertIn("- P25 findings: 0.", markdown)
+
+    def test_one_red_repo_is_named_and_every_other_repo_continues(self):
+        self.write_contract(["KingVacua/Alpha", "KingVacua/Red"])
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": repo_data(
+                    newest=[run(sha="1111111000000000", created="2026-12-16T11:00:00Z")]
+                ),
+                "KingVacua/Red": repo_data(
+                    workflows={"broken.yml": BAD_WORKFLOW},
+                    newest=[run(name="broken", conclusion="failure", sha="3333333000000000")],
+                    failed=[
+                        run(name="self-check", conclusion="failure"),
+                        run(name="self-check", conclusion="failure"),
+                        run(name="pre-push audit", conclusion="failure"),
+                    ],
+                ),
+            }
+        )
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        payload = self.read_json()
+        rows = {row["repo"]: row for row in payload["repos"]}
+        red = rows["KingVacua/Red"]
+        self.assertEqual(red["status"], "read")
+        self.assertEqual(red["newest_run"]["conclusion"], "failure")
+        self.assertEqual(red["failed_runs_last_7_days"]["count"], 3)
+        self.assertEqual(
+            red["failed_runs_last_7_days"]["workflows"],
+            {"pre-push audit": 1, "self-check": 2},
+        )
+        self.assertEqual(red["p24_findings"], 1)
+        self.assertEqual(red["p25_findings"], 2)
+        self.assertEqual(rows["KingVacua/Alpha"]["status"], "read")
+        self.assertEqual(rows["KingVacua/Alpha"]["newest_run"]["conclusion"], "success")
+        markdown = self.read_md()
+        self.assertIn(
+            "- Failed runs on main in the last 7 days: 3 (pre-push audit (1), self-check (2)).",
+            markdown,
+        )
+        self.assertIn("- P24 findings: 1.", markdown)
+        self.assertIn("- P25 findings: 2.", markdown)
+
+    def test_one_unreadable_repo_says_not_read_and_the_report_is_written(self):
+        self.write_contract(["KingVacua/Alpha", "KingVacua/Lost"])
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": repo_data(
+                    newest=[run(sha="1111111000000000", created="2026-12-16T11:00:00Z")]
+                ),
+                "KingVacua/Lost": repo_data(),
+            },
+            errors={"KingVacua/Lost": eco.ApiError("HTTP 500 on GET /repos/KingVacua/Lost/actions/runs")},
+        )
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        payload = self.read_json()
+        rows = {row["repo"]: row for row in payload["repos"]}
+        self.assertEqual(rows["KingVacua/Lost"]["status"], "not read")
+        self.assertIn("HTTP 500", rows["KingVacua/Lost"]["reason"])
+        self.assertEqual(rows["KingVacua/Alpha"]["status"], "read")
+        markdown = self.read_md()
+        self.assertIn("Repositories: 2 (read: 1, not read: 1)", markdown)
+        self.assertIn("## KingVacua/Lost\n- Not read: HTTP 500", markdown)
+        self.assertIn("## KingVacua/Alpha", markdown)
+        self.assertIn("- Newest main run: success", markdown)
+
+    def test_open_dependabot_pull_requests_are_counted(self):
+        self.write_contract(["KingVacua/Alpha"])
+        pulls = [
+            {"user": {"login": "dependabot[bot]"}, "head": {"ref": "dependabot/actions/checkout"}},
+            {"user": {"login": "dependabot[bot]"}, "head": {"ref": "dependabot/pip/requests"}},
+            {"user": {"login": "someone"}, "head": {"ref": "dependabot/other"}},
+            {"user": {"login": "Jermont"}, "head": {"ref": "fix/report"}},
+            {"user": {"login": "renovate[bot]"}, "head": {"ref": "renovate/actions"}},
+        ]
+        client = FakeClient({"KingVacua/Alpha": repo_data(pulls=pulls)})
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        payload = self.read_json()
+        self.assertEqual(payload["repos"][0]["open_dependabot_prs"], 3)
+        self.assertIn("- Open Dependabot pull requests: 3.", self.read_md())
+
+    def test_scheduled_check_can_say_not_measured(self):
+        self.write_contract(["KingVacua/Alpha"])
+        client = FakeClient(
+            {"KingVacua/Alpha": repo_data(workflows={"nightly.yml": SCHEDULED_WORKFLOW})},
+            scheduled_errors={"KingVacua/Alpha": eco.ApiError("HTTP 500 on scheduled runs")},
+        )
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        row = self.read_json()["repos"][0]
+        self.assertEqual(row["status"], "read")
+        self.assertEqual(row["late_scheduled_workflows"], "not measured")
+        self.assertIn("- Scheduled workflows running late: not measured.", self.read_md())
+
+    def test_exit_one_only_when_a_report_file_cannot_be_written(self):
+        self.write_contract(["KingVacua/Alpha"])
+        client = FakeClient({"KingVacua/Alpha": repo_data()})
+        bad_json = os.path.join(self.tmp, "not-a-file")
+        os.makedirs(bad_json)
+        code, _out, err = self.run_main(client, out_json=bad_json)
+        self.assertEqual(code, 1)
+        self.assertIn("Report not written", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

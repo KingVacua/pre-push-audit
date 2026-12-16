@@ -1,0 +1,99 @@
+# Purpose: Write a weekly report on the state of every KingVacua repo.
+# State: live
+# Reads each repo's newest main run, failed runs in the last 7 days, P24 and
+# P25 findings, open Dependabot pull requests and late scheduled workflows.
+# It writes status/ecosystem-report.md and status/ecosystem-report.json and
+# commits them to main. A repo that cannot be read is marked "not read" with
+# the reason, and the rest of the report still runs.
+name: ecosystem report
+
+on:
+  schedule:
+    # Tuesday at 10:43 UTC (04:43 America/Chicago). The minute is off the busy
+    # :00 mark and away from the other scheduled workflows in this repo.
+    - cron: '43 10 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # commit the two report files
+  actions: read     # read workflow runs
+  pull-requests: read  # count open Dependabot pull requests
+
+# One run at a time, in the same group as the other writer to main
+# (self-check and uptime). A second run waits, so the commits never race.
+concurrency:
+  group: status-writers-main
+  cancel-in-progress: false
+
+env:
+  GIT_AUTHOR_NAME: ecosystem-report
+  GIT_AUTHOR_EMAIL: ecosystem-report@invalid
+  GIT_COMMITTER_NAME: ecosystem-report
+  GIT_COMMITTER_EMAIL: ecosystem-report@invalid
+  ECOSYSTEM_REPORT_MD: status/ecosystem-report.md
+  ECOSYSTEM_REPORT_JSON: status/ecosystem-report.json
+
+jobs:
+  report:
+    name: Write the weekly ecosystem report
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/ecosystem_report.py \
+            --contract contract/contract.json \
+            --out-md "$ECOSYSTEM_REPORT_MD" \
+            --out-json "$ECOSYSTEM_REPORT_JSON"
+
+      - name: Commit the report when it changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git add -- "$ECOSYSTEM_REPORT_MD" "$ECOSYSTEM_REPORT_JSON"
+          if git diff --cached --quiet; then
+            echo "No change to the ecosystem report."
+            exit 0
+          fi
+          git commit -q -m "ecosystem-report: refresh the weekly report"
+          # The token reaches git through a local config file, never argv.
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          # The self-check or uptime heartbeat may have pushed first; take its
+          # commit before pushing.
+          git pull --rebase --quiet origin main
+          if git push --quiet origin HEAD:main; then
+            echo "Report pushed."
+          else
+            # Main moved while this job ran. Re-sync with main, keep this run's
+            # report, and try once more.
+            echo "Push rejected; re-syncing with origin/main and retrying once."
+            cp "$ECOSYSTEM_REPORT_MD" "$RUNNER_TEMP/ecosystem-report.md"
+            cp "$ECOSYSTEM_REPORT_JSON" "$RUNNER_TEMP/ecosystem-report.json"
+            git fetch --quiet origin main
+            git reset --hard --quiet origin/main
+            mkdir -p "$(dirname "$ECOSYSTEM_REPORT_MD")" "$(dirname "$ECOSYSTEM_REPORT_JSON")"
+            cp "$RUNNER_TEMP/ecosystem-report.md" "$ECOSYSTEM_REPORT_MD"
+            cp "$RUNNER_TEMP/ecosystem-report.json" "$ECOSYSTEM_REPORT_JSON"
+            git add -- "$ECOSYSTEM_REPORT_MD" "$ECOSYSTEM_REPORT_JSON"
+            if git diff --cached --quiet; then
+              echo "The report on main is already current."
+            else
+              git commit -q -m "ecosystem-report: refresh the weekly report"
+              if ! git push --quiet origin HEAD:main; then
+                echo "::error title=Report not written::The ecosystem report could not be pushed to main after one retry."
+                git config --local --unset http.https://github.com/.extraheader
+                exit 1
+              fi
+              echo "Report pushed on the second try."
+            fi
+          fi
+          git config --local --unset http.https://github.com/.extraheader
