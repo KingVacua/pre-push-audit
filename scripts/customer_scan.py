@@ -606,7 +606,7 @@ def summary_line(result):
     return " ".join(parts)
 
 
-def render_markdown(result):
+def render_markdown(result, note=""):
     """Render the report data as a plain Markdown report."""
     lines = [
         "# Workflow report for %s" % result["repository"],
@@ -614,11 +614,16 @@ def render_markdown(result):
         "Repository: %s" % result["repository_url"],
         "Date: %s" % result["date"],
         "",
+    ]
+    note_text = " ".join(str(note or "").split())
+    if note_text:
+        lines.extend(["Note: %s" % note_text, ""])
+    lines.extend([
         "**%s**" % summary_line(result),
         "",
         "## What was checked",
         "",
-    ]
+    ])
     for item in result["checks"]:
         lines.append("- %s" % item)
     lines.extend(["", "## Files read", ""])
@@ -670,14 +675,14 @@ def report_slug(repo):
     return re.sub(r"[^A-Za-z0-9._-]", "-", "%s-%s" % (owner, name))
 
 
-def write_reports(result, out_dir):
+def write_reports(result, out_dir, note=""):
     """Write the Markdown and JSON report files and return their paths."""
     os.makedirs(out_dir, exist_ok=True)
     stem = report_slug(result["repository"])
     markdown_path = os.path.join(out_dir, stem + ".md")
     json_path = os.path.join(out_dir, stem + ".json")
     with open(markdown_path, "w", encoding="utf-8") as handle:
-        handle.write(render_markdown(result))
+        handle.write(render_markdown(result, note=note))
     with open(json_path, "w", encoding="utf-8") as handle:
         handle.write(render_json(result))
     return markdown_path, json_path

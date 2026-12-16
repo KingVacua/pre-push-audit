@@ -342,6 +342,17 @@ class EcosystemReportTest(unittest.TestCase):
         self.assertEqual(payload["customers"][0]["folder"], "acme-old")
         self.assertTrue(payload["customers"][0]["overdue"])
 
+    def test_example_customer_is_not_listed(self):
+        self.write_contract(["KingVacua/Alpha"])
+        client = FakeClient({"KingVacua/Alpha": repo_data()})
+        code, _out, err = self.run_main(
+            client, customers_dir=os.path.join(ROOT, "customers")
+        )
+        self.assertEqual(code, 0, err)
+        markdown = self.read_md()
+        self.assertNotIn("EXAMPLE-owner-repo", markdown)
+        self.assertEqual(self.read_json()["customers"], [])
+
     def test_exit_one_only_when_a_report_file_cannot_be_written(self):
         self.write_contract(["KingVacua/Alpha"])
         client = FakeClient({"KingVacua/Alpha": repo_data()})

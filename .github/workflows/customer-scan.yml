@@ -1,0 +1,88 @@
+# Purpose: Scan one public customer repository from the GitHub app and write its report.
+# State: live
+# Manual only. Inputs: repository (owner/repo), a note for the report header, and
+# a mode. report-only keeps the report as a run artifact and makes no commit.
+# report-and-commit writes the report and customer README to main.
+name: customer scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: 'Repository as owner/repo'
+        required: true
+        type: string
+      note:
+        description: 'Note for the report header'
+        required: false
+        default: ''
+        type: string
+      mode:
+        description: 'Report only, or report and commit'
+        required: true
+        default: 'report-only'
+        type: choice
+        options:
+          - report-only
+          - report-and-commit
+
+permissions: {}
+
+# Shared with the other writers to main so only one runs at a time.
+concurrency:
+  group: status-writers-main
+  cancel-in-progress: false
+
+env:
+  GIT_AUTHOR_NAME: customer-scan
+  GIT_AUTHOR_EMAIL: customer-scan@invalid
+  GIT_COMMITTER_NAME: customer-scan
+  GIT_COMMITTER_EMAIL: customer-scan@invalid
+
+jobs:
+  scan:
+    name: Scan one customer repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # commit the report and customer README
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan and write the report
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ inputs.repository }}
+          NOTE: ${{ inputs.note }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/customer_dispatch.py \
+            --repository "$REPOSITORY" \
+            --note "$NOTE" \
+            --mode "$MODE" \
+            --customers-dir customers
+
+      - name: Push the report and README
+        if: inputs.mode == 'report-and-commit'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git pull --rebase --quiet origin main
+          git push --quiet origin HEAD:main
+          git config --local --unset http.https://github.com/.extraheader
+
+      - name: Keep the report in the run
+        if: inputs.mode == 'report-only'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: customer-report
+          path: ${{ steps.scan.outputs.report_path }}
+          retention-days: 90
+          if-no-files-found: error
