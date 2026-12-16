@@ -117,7 +117,7 @@ This is the weekly report for every repo in the contract. It has:
 | `Not read` | Why a repo could not be read. | An empty reason. |
 | `## Schedules` | Worst ten workflows by reliability, with expected, actual, percent, gaps and verdict. | A workflow with no verdict or a missing total. |
 | `## Customers` | One line per customer folder, or `No customer folders.` | A customer folder with no line or an empty line. |
-| Customer errors | Folder name and reason for a bad customer folder. | A line with no line or an empty reason. |
+| Customer errors | Folder name and reason for a bad customer folder. | A line with no folder name or no reason. |
 
 `status/ecosystem-report.json` is the machine copy of the same report.
 
