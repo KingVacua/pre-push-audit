@@ -1,0 +1,41 @@
+# Purpose: Run the monthly customer scan trial and fail when a report gets worse.
+# State: live
+# Reads the accepted baseline in config/customer-trial.json, scans the 20
+# outside repositories, and prints one line per repository. It fails the run
+# when a repository gains a High or Medium finding, or when a High or Medium
+# count rises above the accepted baseline. Low advice findings may move freely.
+# It never updates the baseline; accept a new baseline by hand with --update.
+name: customer-trial
+
+on:
+  schedule:
+    # Monthly on day 1 at 06:37 UTC. The minute is off the busy :00 mark and
+    # away from the other scheduled workflows in this repo.
+    - cron: '37 6 1 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+# Shared with the other scheduled workflows so only one runs at a time.
+concurrency:
+  group: status-writers-main
+  cancel-in-progress: false
+
+jobs:
+  trial:
+    name: Run the customer scan trial
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the customer scan trial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/customer_trial.py
