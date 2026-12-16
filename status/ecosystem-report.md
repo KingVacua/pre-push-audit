@@ -1,15 +1,23 @@
 # Ecosystem report
 
-Generated: 2026-12-16 07:07 UTC
+Generated: 2026-12-16 07:14 UTC
 Repositories: 18 (read: 18, not read: 0)
 
 ## KingVacua/pre-push-audit
-- Newest main run: in_progress; commit 7121d69; 2026-12-16 07:07 UTC; workflow ecosystem report.
+- Newest main run: success; commit ba1071d; 2026-12-16 07:14 UTC; workflow self-check template.
 - Failed runs on main in the last 7 days: 33 (.github/workflows/check-workflows.yml (1), pre-push audit (2), uptime (2), workflow checker (28)).
 - P24 findings: 0.
 - P25 findings: 0.
 - Open Dependabot pull requests: 0.
-- Scheduled workflows running late: ecosystem report (no scheduled run), self-check (2026-12-15 15:40 UTC), weekly-audit (no scheduled run).
+- Scheduled workflows running late: self-check (2026-12-15 15:40 UTC).
+
+## KingVacua/VacuaInterval
+- Newest main run: success; commit 722d8b1; 2026-12-16 07:09 UTC; workflow Read-Write Governance Observer.
+- Failed runs on main in the last 7 days: 298 (.github/workflows/self-hosted-probe.yml (2), Apollyon OPEN world writing batch (1), Apollyon read-only observer (2), BOOK-VACUA Living World Tests (14), BOOK-VACUA MCP bridge tests (1), BOOK-VACUA Render deployment regression (2), BOOK-VACUA Storyflow boundary verification (1), BOOK-VACUA World Kernel Tests (14), BOOK-VACUA acceptance evidence (2), BOOK-VACUA adaptive operations (9), BOOK-VACUA canon gate (10), BOOK-VACUA coordinated CI (34), BOOK-VACUA ecosystem lint (28), BOOK-VACUA reconciliation review (7), BOOK-VACUA registry baseline (8), BOOK-VACUA repair regression (16), BOOK-VACUA round-trip record validation (1), BOOK-VACUA run monitor regression (1), BOOK-VACUA state drift (3), BOOK-VACUA visual asset audit (25), CI response package checks (55), Read-Write Governance Observer (2), pre-push audit (57), self-check (3)).
+- P24 findings: 0.
+- P25 findings: 0.
+- Open Dependabot pull requests: 0.
+- Scheduled workflows running late: Apollyon read-only observer (2026-12-15 14:32 UTC), BOOK-VACUA acceptance evidence (2026-12-15 14:02 UTC), BOOK-VACUA visual asset audit (2026-12-15 15:30 UTC), self-check (2026-12-15 15:49 UTC).
 
 ## KingVacua/vacua-site
 - Newest main run: success; commit d05dc41; 2026-12-16 07:04 UTC; workflow pre-push audit.
@@ -18,14 +26,6 @@ Repositories: 18 (read: 18, not read: 0)
 - P25 findings: 0.
 - Open Dependabot pull requests: 2.
 - Scheduled workflows running late: none.
-
-## KingVacua/VacuaInterval
-- Newest main run: success; commit 722d8b1; 2026-12-16 07:03 UTC; workflow BOOK-VACUA adaptive operations.
-- Failed runs on main in the last 7 days: 298 (.github/workflows/self-hosted-probe.yml (2), Apollyon OPEN world writing batch (1), Apollyon read-only observer (2), BOOK-VACUA Living World Tests (14), BOOK-VACUA MCP bridge tests (1), BOOK-VACUA Render deployment regression (2), BOOK-VACUA Storyflow boundary verification (1), BOOK-VACUA World Kernel Tests (14), BOOK-VACUA acceptance evidence (2), BOOK-VACUA adaptive operations (9), BOOK-VACUA canon gate (10), BOOK-VACUA coordinated CI (34), BOOK-VACUA ecosystem lint (28), BOOK-VACUA reconciliation review (7), BOOK-VACUA registry baseline (8), BOOK-VACUA repair regression (16), BOOK-VACUA round-trip record validation (1), BOOK-VACUA run monitor regression (1), BOOK-VACUA state drift (3), BOOK-VACUA visual asset audit (25), CI response package checks (55), Read-Write Governance Observer (2), pre-push audit (57), self-check (3)).
-- P24 findings: 0.
-- P25 findings: 0.
-- Open Dependabot pull requests: 0.
-- Scheduled workflows running late: Apollyon read-only observer (2026-12-15 14:32 UTC), BOOK-VACUA acceptance evidence (2026-12-15 14:02 UTC), BOOK-VACUA visual asset audit (2026-12-15 15:30 UTC), Read-Write Governance Observer (2026-12-15 14:24 UTC), self-check (2026-12-15 15:49 UTC).
 
 ## KingVacua/VacuaInterval-Canon
 - Newest main run: success; commit ea7c624; 2026-12-16 07:00 UTC; workflow pre-push audit.
@@ -41,7 +41,7 @@ Repositories: 18 (read: 18, not read: 0)
 - P24 findings: 0.
 - P25 findings: 0.
 - Open Dependabot pull requests: 0.
-- Scheduled workflows running late: complexity (no scheduled run), self-check (2026-12-15 15:44 UTC).
+- Scheduled workflows running late: self-check (2026-12-15 15:44 UTC).
 
 ## KingVacua/VacuaInterval-RiftWardens
 - Newest main run: success; commit 4136fea; 2026-12-16 06:47 UTC; workflow audit.
