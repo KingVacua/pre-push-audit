@@ -67,7 +67,7 @@ def uses_pins(text):
         if not match:
             continue
         value = match.group(2).strip()
-        if value.startswith("./") or value.startswith("docker://") or "${" in value:
+        if value.startswith("./") or value.startswith("docker://") or "${{ " in value or "${{ " in value:
             continue
         if "@" not in value:
             pins.append((number, value, ""))
