@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Check docs/OPERATIONS.md against the repository.
+
+Fails when:
+- OPERATIONS.md names a workflow, a status file or a script that does not exist;
+- a scheduled workflow in this repository is missing from OPERATIONS.md.
+
+Usage:
+    python3 scripts/operations_check.py [--root .] [--operations PATH]
+
+Plain Python 3, no third-party packages.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+
+try:
+    import check_workflows
+except ImportError:  # pragma: no cover - the script is normally run from scripts/
+    check_workflows = None
+
+DEFAULT_OPERATIONS = os.path.join("docs", "OPERATIONS.md")
+WORKFLOW_DIR = ".github/workflows"
+BACKTICK = re.compile(r"`([^`\n]+)`")
+WORKFLOW_PATH = re.compile(
+    r"(?<![\w/.-])(\.github/workflows/[A-Za-z0-9_.-]+\.(?:yml|yaml))"
+)
+BARE_WORKFLOW = re.compile(r"(?<![\w/.-])([A-Za-z0-9_.-]+\.(?:yml|yaml))")
+STATUS_PATH = re.compile(
+    r"(?<![\w/.-])(status/[A-Za-z0-9_./-]+\.(?:json|md))"
+)
+KEEPALIVE_PATH = re.compile(r"(?<![\w/.-])(\.github/keepalive\.md)")
+SCRIPT_PATH = re.compile(
+    r"(?<![\w/.-])((?:scripts|\.github/self-check)/[A-Za-z0-9_./-]+\.py)"
+)
+
+
+def _line_of(text, offset):
+    return text.count("\n", 0, offset) + 1
+
+
+def _tokens(text):
+    """Yield (token, line) for every backticked span in the page."""
+    for match in BACKTICK.finditer(text):
+        token = match.group(1).strip().rstrip(".,;:")
+        if token.startswith("./"):
+            token = token[2:]
+        yield token, _line_of(text, match.start())
+
+
+def _scheduled_workflows(root):
+    """Return (file name, relative path) for every scheduled workflow."""
+    folder = os.path.join(root, WORKFLOW_DIR)
+    if not os.path.isdir(folder):
+        return []
+    found = []
+    for filename in sorted(os.listdir(folder)):
+        if not filename.endswith((".yml", ".yaml")):
+            continue
+        path = os.path.join(folder, filename)
+        try:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        scheduled = False
+        if check_workflows is not None:
+            try:
+                doc = check_workflows.load_yaml(text)
+                triggers = doc.data.get("on") if isinstance(doc.data, dict) else None
+                if isinstance(triggers, dict):
+                    scheduled = "schedule" in triggers
+                elif isinstance(triggers, list):
+                    scheduled = "schedule" in triggers
+                elif isinstance(triggers, str):
+                    scheduled = triggers.strip() == "schedule"
+            except Exception:  # noqa: BLE001 - a bad file still gets a text check
+                scheduled = bool(re.search(r"(?m)^\s*schedule:\s*(?:#.*)?$", text))
+        else:
+            scheduled = bool(re.search(r"(?m)^\s*schedule:\s*(?:#.*)?$", text))
+        if scheduled:
+            found.append((filename, WORKFLOW_DIR + "/" + filename))
+    return found
+
+
+def check(root, operations_text=None, operations_label=DEFAULT_OPERATIONS):
+    """Return a list of findings for the given repository root and page text."""
+    root = os.path.abspath(root)
+    if operations_text is None:
+        path = os.path.join(root, DEFAULT_OPERATIONS)
+        try:
+            with open(path, encoding="utf-8") as handle:
+                operations_text = handle.read()
+        except OSError as error:
+            return ["%s: cannot read operations page: %s" % (operations_label, error)]
+
+    findings = []
+    seen = set()
+
+    def add(line, message):
+        key = (line, message)
+        if key in seen:
+            return
+        seen.add(key)
+        findings.append("%s:%d: %s" % (operations_label, line, message))
+
+    for token, line in _tokens(operations_text):
+        for match in WORKFLOW_PATH.finditer(token):
+            rel = match.group(1)
+            if not os.path.isfile(os.path.join(root, rel)):
+                add(line, "workflow `%s` does not exist." % rel)
+        for match in BARE_WORKFLOW.finditer(token):
+            name = match.group(1)
+            if os.path.isfile(os.path.join(root, WORKFLOW_DIR, name)):
+                continue
+            if os.path.isfile(os.path.join(root, name)):
+                continue
+            add(line, "workflow `%s` does not exist." % name)
+        for match in STATUS_PATH.finditer(token):
+            rel = match.group(1)
+            if not os.path.isfile(os.path.join(root, rel)):
+                add(line, "status file `%s` does not exist." % rel)
+        for match in KEEPALIVE_PATH.finditer(token):
+            rel = match.group(1)
+            if not os.path.isfile(os.path.join(root, rel)):
+                add(line, "status file `%s` does not exist." % rel)
+        for match in SCRIPT_PATH.finditer(token):
+            rel = match.group(1)
+            if not os.path.isfile(os.path.join(root, rel)):
+                add(line, "script `%s` does not exist." % rel)
+
+    for filename, rel in _scheduled_workflows(root):
+        if rel not in operations_text and filename not in operations_text:
+            add(1, "scheduled workflow `%s` is missing from the list." % rel)
+
+    return findings
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Check docs/OPERATIONS.md against the repository."
+    )
+    parser.add_argument("root", nargs="?", default=None, help="repository root (default: .)")
+    parser.add_argument("--root", dest="root_option", default=None, help="repository root (default: .)")
+    parser.add_argument(
+        "--operations",
+        default=None,
+        help="path to docs/OPERATIONS.md (default: docs/OPERATIONS.md)",
+    )
+    args = parser.parse_args(argv)
+    root = args.root_option or args.root or "."
+    operations = args.operations or os.path.join(root, DEFAULT_OPERATIONS)
+    try:
+        with open(operations, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError as error:
+        print("%s: cannot read operations page: %s" % (operations, error))
+        return 1
+    findings = check(root, text, operations)
+    if not findings:
+        print("Operations page matches the repository.")
+        return 0
+    for finding in findings:
+        print(finding)
+    print("%d operations finding(s)." % len(findings))
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
