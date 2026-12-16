@@ -46,6 +46,8 @@ Cause (K-4): Actions still showed red after `main` turned green, because each ol
 
 Evidence: the old failed runs stayed red on the Actions run list after `main` turned green; each old run still pointed at an old commit and the old workflow.
 
+Check first (K-4): Compare the failed run's head SHA with the newest commit on main; if they differ, the red run is old and there is nothing to fix. The sweep that does this runs outside the repo (Buffy), and P26 reads the newest run per workflow.
+
 Fix: the sweep compares a failed run's head SHA with the current head of `main` and skips any run on an older commit.
 
 Rule (K-4): when checking failures, compare a failed run's head SHA with the current head of main and skip any run on an older commit.
