@@ -353,6 +353,50 @@ class EcosystemReportTest(unittest.TestCase):
         self.assertNotIn("EXAMPLE-owner-repo", markdown)
         self.assertEqual(self.read_json()["customers"], [])
 
+    def test_schedules_section_puts_the_worst_workflow_first(self):
+        self.write_contract(["KingVacua/Alpha"])
+        daily = """# Purpose: Run a daily check.
+# State: live
+name: %s
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+"""
+        def runs(count):
+            return [
+                {
+                    "event": "schedule",
+                    "created_at": (NOW - dt.timedelta(days=index)).replace(hour=0, minute=0, second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "conclusion": "success",
+                }
+                for index in range(count)
+            ]
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": repo_data(
+                    workflows={
+                        "good.yml": daily % "good",
+                        "bad.yml": daily % "bad",
+                    },
+                    scheduled={"good.yml": runs(30), "bad.yml": runs(6)},
+                )
+            }
+        )
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        markdown = self.read_md()
+        self.assertIn("## Schedules", markdown)
+        self.assertIn("| KingVacua/Alpha | bad | 30 | 6 | 20% |", markdown)
+        self.assertIn("| KingVacua/Alpha | good | 30 | 30 | 100% |", markdown)
+        self.assertLess(markdown.index("| KingVacua/Alpha | bad |"), markdown.index("| KingVacua/Alpha | good |"))
+        self.assertEqual(self.read_json()["schedules"]["workflows"][0]["verdict"], "dropped")
+
     def test_exit_one_only_when_a_report_file_cannot_be_written(self):
         self.write_contract(["KingVacua/Alpha"])
         client = FakeClient({"KingVacua/Alpha": repo_data()})
