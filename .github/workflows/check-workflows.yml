@@ -4,8 +4,9 @@
 # hardening_rules.py and P20 from collect_rules.py. Then it compares StepOne's
 # copy of the checker with the canonical copy (P21), renders every repo's
 # self-check template against its committed workflow and compares every copy
-# with the canonical template (P22), checks the repo contract and lists what
-# each repo still needs written.
+# with the canonical template (P22), compares the action pins in the root
+# ci-audit.yml template with the canonical workflows (P23), checks the repo
+# contract and lists what each repo still needs written.
 # Report only: it clones the repos read-only and never pushes to them.
 name: workflow checker
 
@@ -155,6 +156,25 @@ jobs:
             echo "P22 exit code: $p22_code"
             rm -f "$p22_report"
             # END P22 STEP
+            # P23 compares the action pins in the root ci-audit.yml template
+            # with the pins for the same actions in the repo's own canonical
+            # workflows. A repo without the template is skipped. It fails this
+            # run when a pin drifts, and it prints a finding when the check
+            # itself cannot run: a run that stops with an error is not a clean run.
+            # BEGIN P23 STEP
+            p23_report="$(mktemp)"
+            p23_code=0
+            python3 scripts/check_ci_audit_drift.py "$target" --repo-name "$repo" \
+              > "$p23_report" 2>&1 || p23_code=$?
+            # Only a line with the rule name counts as a finding.
+            grep "P23 " "$p23_report" >> findings.txt || true
+            if [ "$p23_code" -ne 0 ] && ! grep -q "P23 " "$p23_report"; then
+              printf '%s\n' "$repo/ci-audit.yml:1: P23 the check did not run (exit $p23_code). A run that fails is not a clean run. Read the log and fix scripts/check_ci_audit_drift.py." >> findings.txt
+            fi
+            cat "$p23_report"
+            echo "P23 exit code: $p23_code"
+            rm -f "$p23_report"
+            # END P23 STEP
           done < repos.txt
 
           python3 - <<'PY'

@@ -69,7 +69,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `install.sh` | install / audit / status / uninstall |
 | `.pre-push-audit.conf.example` | Configuration template |
 | `CHECKLIST.md` | Human checklist mirroring the automated gates |
-| `ci-audit.yml` | Copy-and-go GitHub Actions workflow for other repositories |
+| `ci-audit.yml` | Root copy-and-go GitHub Actions workflow for other repositories; its action pins must match the canonical workflows (P23) |
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19 |
 | `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
@@ -77,6 +77,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
 | `scripts/check_self_check_drift.py` | Self-check template guard — rule P22: every repo's self-check template must match the canonical copy and render its committed workflow |
+| `scripts/check_ci_audit_drift.py` | Root template guard — rule P23: every action pin in `ci-audit.yml` must match the canonical workflows |
 | `scripts/contract.py` | Repo contract: what each repo needs, when to write it, who writes it |
 | `contract/contract.json` | The one list of needs per repo, and the templates for each file |
 | `contract/templates/` | The exact text of each file a tool may write |
@@ -85,7 +86,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10, P21 and P22 |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22 and P23 |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md`, `reports/achievements.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
@@ -109,7 +110,10 @@ both compare one file with the canonical copy in this repo, and the nightly run 
 P22 is in `scripts/check_self_check_drift.py`; it compares every repo's self-check template
 copy with the canonical `scripts/self_check.py` in this repo, and it renders the template
 against that repo's committed `.github/workflows/self-check.yml`.
-A run of these drift checks that stops with an error prints a P10, P21 or P22 finding, and the
+P23 is in `scripts/check_ci_audit_drift.py`; it compares every action pin in a repo's root
+`ci-audit.yml` with the pins for the same action in its `.github/workflows/*.yml` files, so the
+root template cannot go stale when Dependabot updates a canonical workflow.
+A run of these drift checks that stops with an error prints a P10, P21, P22 or P23 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
 `P1-P20` finding, and the step prints one when the run fails without a finding. The Monday
@@ -142,6 +146,7 @@ updates the issue.
 | P20 | Every test class and test function in a repo is one the runner collects: a class starts with `Test` or subclasses `unittest.TestCase`, and a test function sits in a `test_*.py` or `*_test.py` file. |
 | P21 | StepOne's `scripts/check_workflows.py` matches the canonical copy, and it is present. A check that cannot run fails the nightly run (`check_checker_drift.py`). |
 | P22 | Every repo with a self-check template has a copy that matches the canonical `scripts/self_check.py`, and it renders the same `.github/workflows/self-check.yml` as its committed file. A check that cannot run fails the nightly run (`check_self_check_drift.py`). |
+| P23 | Every action pin in the root `ci-audit.yml` template is a full 40-character SHA and matches the pin for that action in the canonical `.github/workflows` files. A check that cannot run fails the nightly run (`check_ci_audit_drift.py`). |
 
 ## Repo contract and message channel
 
