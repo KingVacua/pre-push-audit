@@ -380,6 +380,8 @@ def build_report(contract, client, now, customers_dir="customers"):
     records, errors = customer_status.load_customers(customers_dir)
     customers = []
     for record in records:
+        if customer_status.is_example_folder(record["folder"]):
+            continue
         customers.append(
             {
                 "folder": record["folder"],
@@ -400,6 +402,7 @@ def build_report(contract, client, now, customers_dir="customers"):
         "customer_errors": [
             {"folder": error["folder"], "field": error["field"], "message": error["message"]}
             for error in errors
+            if not customer_status.is_example_folder(error["folder"])
         ],
     }
 

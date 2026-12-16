@@ -29,6 +29,7 @@ import sys
 
 CUSTOMERS_DIR = "customers"
 OVERDUE_DAYS = 32
+EXAMPLE_PREFIX = "EXAMPLE-"
 REQUIRED_FIELDS = (
     "Repository",
     "Start date",
@@ -195,6 +196,11 @@ def load_customers(customers_dir=CUSTOMERS_DIR):
         else:
             records.append(record)
     return records, errors
+
+
+def is_example_folder(folder):
+    """True for the made-up example customer folder."""
+    return str(folder or "").strip().upper().startswith(EXAMPLE_PREFIX)
 
 
 def is_overdue(record, today):

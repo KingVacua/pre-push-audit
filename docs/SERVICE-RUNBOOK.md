@@ -5,6 +5,12 @@ Price: $19.77 per month for each repository.
 Customer folder: `customers/<owner>-<repo>/`. Copy `customers/README.md` to
 `customers/<owner>-<repo>/README.md` and fill it in.
 
+## Run from the GitHub app
+
+- Run from the app: open Actions and choose `customer scan` for one repository or `customer monthly` for every customer; click Run workflow, fill the inputs when asked, and tap Run workflow.
+- Choices: `report-only` keeps the report as a run artifact and makes no commit; `report-and-commit` writes the report and customer README to `main`.
+- Artifact: on `report-only`, open the finished run and download the `customer-report` artifact to send the report to the customer.
+
 ## 1. Day 0: a request arrives
 
 - Run: open `https://github.com/<owner>/<repo>`.
