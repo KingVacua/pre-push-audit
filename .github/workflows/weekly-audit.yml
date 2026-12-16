@@ -1,8 +1,8 @@
 # Runs the workflow checker (rules P1 to P20) on every KingVacua repo once a week, reads the repo
-# contract to see what each repo still needs written, writes
-# `reports/weekly-audit.md`, and keeps one issue named "Weekly workflow audit"
-# as the place to read both. With no finding and no open need it closes that
-# issue.
+# contract to see what each repo still needs written, calculates the achievement
+# scoreboard, writes `reports/weekly-audit.md` and `reports/achievements.md`, and
+# keeps one issue named "Weekly workflow audit" as the place to read them. With
+# no finding, no open need and no open achievement it closes that issue.
 #
 # The run needs no secret. The repos are public, so the clone works without a
 # token. The issue is opened with this repository's own token.
@@ -87,8 +87,8 @@ jobs:
             if [ "$findings" -gt 0 ]; then
               echo "| Rule | Findings |"
               echo "| --- | --- |"
-              awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^P[0-9]+(-P[0-9]+)?$/) print $i }' "$work/findings-only.txt" \
-                | sort | uniq -c | awk '{ printf "| %s | %s |\n", $2, $1 }'
+              awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^P[0-9]+(-P[0-9]+)?$/) print $i }' "$work/findings-only.txt" \\
+                | sort | uniq -c | awk '{ printf "| %s | %s |\\n", $2, $1 }'
               echo
               echo '```'
               cat "$work/findings-only.txt"
@@ -135,38 +135,52 @@ jobs:
               for note in data["messages"]:
                   lines.append("- **%s** %s" % (note["to"], note["text"]))
           lines.append("")
-          print("\n".join(lines))
+          print("\\n".join(lines))
           PY
           cat reports/contract-needs.md >> reports/weekly-audit.md
           cat reports/contract-needs.md >> "$GITHUB_STEP_SUMMARY"
           echo "needs=${needs}" >> "$GITHUB_OUTPUT"
           echo "Contract run exit code: ${code} (1 means a need is still open)."
 
+      - name: Calculate repository achievements
+        id: achievements
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/achievements.py report clones \\
+            --contract contract/contract.json \\
+            --out status/achievements.json \\
+            --markdown reports/achievements.md
+          cat reports/achievements.md >> reports/weekly-audit.md
+          cat reports/achievements.md >> "$GITHUB_STEP_SUMMARY"
+          locked=$(python3 -c "import json; data = json.load(open('status/achievements.json')); print(sum(1 for row in data['repos'] if (row.get('next') or {}).get('kind') == 'achievement'))")
+          echo "locked=${locked}" >> "$GITHUB_OUTPUT"
+
       - name: Open, update or close the issue
         env:
           GH_TOKEN: ${{ github.token }}
           FINDINGS: ${{ steps.check.outputs.findings }}
           NEEDS: ${{ steps.contract.outputs.needs }}
+          LOCKED: ${{ steps.achievements.outputs.locked }}
         run: |
           set -Eeuo pipefail
           title='Weekly workflow audit'
           # A failed `gh issue list` must stop this step, so the code is not thrown
           # away. No open issue is an empty list, not an error.
           issues="$(mktemp)"
-          gh issue list --state open --limit 50 --json number,title \
+          gh issue list --state open --limit 50 --json number,title \\
             --jq '.[] | select(.title == "Weekly workflow audit") | .number' > "$issues"
           number=$(head -1 "$issues")
           rm -f "$issues"
-          if [ "$FINDINGS" -eq 0 ] && [ "$NEEDS" -eq 0 ]; then
-            echo "No finding and no open need this week."
+          if [ "$FINDINGS" -eq 0 ] && [ "$NEEDS" -eq 0 ] && [ "$LOCKED" -eq 0 ]; then
+            echo "No finding, no open need and no open achievement this week."
             if [ -n "$number" ]; then
-              gh issue close "$number" --comment "No finding and no open need on this run. Every workflow file passes rules P1 to P20, every test class is collected, and every repo has what the contract asks for."
+              gh issue close "$number" --comment "No finding, no open need and no open achievement on this run. Every workflow file passes rules P1 to P20, every test class is collected, every repo has what the contract asks for, and every repo has earned every achievement that applies to it."
             fi
             exit 0
           fi
           if [ -n "$number" ]; then
             gh issue edit "$number" --body-file reports/weekly-audit.md
-            gh issue comment "$number" --body "Refreshed by run ${GITHUB_RUN_ID}: ${FINDINGS} finding(s), ${NEEDS} open need(s)."
+            gh issue comment "$number" --body "Refreshed by run ${GITHUB_RUN_ID}: ${FINDINGS} finding(s), ${NEEDS} open need(s), ${LOCKED} repo(s) with an open achievement."
           else
             gh issue create --title "$title" --body-file reports/weekly-audit.md
           fi
@@ -178,7 +192,9 @@ jobs:
           path: |
             reports/weekly-audit*.md
             reports/contract-needs.md
+            reports/achievements.md
             status/contract-state.json
+            status/achievements.json
           retention-days: 90
           if-no-files-found: error
 
