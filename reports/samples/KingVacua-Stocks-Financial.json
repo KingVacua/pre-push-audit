@@ -1,0 +1,46 @@
+{
+  "repository": "KingVacua/Stocks-Financial",
+  "repository_url": "https://github.com/KingVacua/Stocks-Financial",
+  "date": "2026-12-16",
+  "summary": {
+    "files_read": 2,
+    "findings": 2,
+    "worst_level": "medium",
+    "files_unreadable": 0
+  },
+  "checks": [
+    "Every action is pinned to a full commit ID.",
+    "The permission block at the top of each workflow starts empty.",
+    "No workflow grants write permission at the top level.",
+    "Every workflow has a Purpose line and a State line.",
+    "No schedule uses a range with a step.",
+    "No workflow is parked or in an unknown state."
+  ],
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "findings": [
+        {
+          "line": 7,
+          "severity": "medium",
+          "title": "Top permission block is not empty",
+          "detail": "The top permission block is not empty (contents: read), so it gives permissions to every job.",
+          "fix": "Start with `permissions: {}` and give each job only the permissions it needs."
+        }
+      ]
+    },
+    {
+      "path": ".github/workflows/pre-push-audit.yml",
+      "findings": [
+        {
+          "line": 12,
+          "severity": "medium",
+          "title": "Top permission block is not empty",
+          "detail": "The top permission block is not empty (contents: read), so it gives permissions to every job.",
+          "fix": "Start with `permissions: {}` and give each job only the permissions it needs."
+        }
+      ]
+    }
+  ],
+  "unreadable_files": []
+}
