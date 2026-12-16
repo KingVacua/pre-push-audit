@@ -1,80 +1,6 @@
-#!/usr/bin/env python3
-"""Apply the drift-check changes to this branch."""
+import glob
+import subprocess
+import sys
 
-from pathlib import Path
-
-
-def replace(path, old, new):
-    file = Path(path)
-    text = file.read_text(encoding="utf-8")
-    if old not in text:
-        raise SystemExit("missing text in %s" % path)
-    file.write_text(text.replace(old, new, 1), encoding="utf-8")
-
-
-replace(
-    "scripts/check_checker_drift.py",
-    '''    try:
-        with open(path, "rb") as handle:
-            mine = handle.read()
-    except OSError:
-        return []
-''',
-    '''    try:
-        with open(path, "rb") as handle:
-            mine = handle.read()
-    except OSError as error:
-        message = (
-            "P21 %s cannot be read (%s). Drift cannot be checked, so this copy may differ "
-            "from the canonical file." % (CHECKER, error.strerror or error)
-        )
-        return ["%s:1: %s" % (label, message)]
-''',
-)
-
-replace(
-    "scripts/check_hook_drift.py",
-    '''    path = os.path.join(root, HOOK)
-    if not os.path.isfile(path):
-        return []
-    try:
-        with open(path, "rb") as handle:
-            mine = handle.read()
-    except OSError:
-        return []
-    if mine == theirs:
-        return []
-    label = "%s/%s" % (repo_name, HOOK) if repo_name else HOOK	ÉÉËˆ	ÉÉÈ]HÜËœ]š›Ú[Š›ÛİÓÒÊBˆX™[H‰\ËÉ\Èˆ	H
-™\×Û˜[YKÓÒÊHYˆ™\×Û˜[YH[ÙHÓÒÂˆYˆ›İÜËœ]š\Ùš[J]
-N‚ˆ™]\›ˆ×BˆN‚ˆÚ]Ü[Š]œ˜ˆŠH\È[™N‚ˆZ[™HH[™Kœ™XY
-
-Bˆ^Ù\ÔÑ\œ›Üˆ\È\œ›Ü‚ˆY\ÜØYÙHH
-ˆ”L	\ÈØ[››İ™H™XY
-	\ÊKˆšYØ[››İ™HÚXÚÙYÛÈ\ÈÛÜHX^HY™™\ˆ‚ˆ™œ›ÛHHØ[›ÛšXØ[š[Kˆˆ	H
-ÓÒË\œ›Ü‹œİ™\œ›ÜˆÜˆ\œ›ÜŠBˆ
-Bˆ™]\›ˆÈ‰\ÎŒNˆ	\Èˆ	H
-X™[Y\ÜØYÙJWBˆYˆZ[™HOHZ\œÎ‚ˆ™]\›ˆ×B‰ÉÉËŠB‚”]
-\İËİ\İÙšYİ[œ™XYX›KœHŠKÜš]Wİ^
-ˆ‰ÉÉÈÈKİ\Ü‹Øš[‹Ù[ˆ]ÛŒÂˆˆˆ”L[™ŒNˆ[ˆ[œ™XYX›H™\ÈÛÜH\ÈHš[™[™Ë›İHÛX[ˆ[‹ˆˆˆ‚‚š[\ÜÜÂš[\ÜŞ\Âš[\Ü[\š[Bš[\Ü[š]\İ™œ›ÛH[š]\İ[\Ü[ØÚÂ‚’T‘HHÜËœ]™\›˜[YJÜËœ]˜XœÜ]
-×Ùš[W×ÊJBœŞ\Ëœ]š[œÙ\
-ÜËœ]š›Ú[ŠT‘K‹‹ˆ‹œØÜš\ÈŠJB‚š[\ÜÚXÚ×ØÚXÚÙ\—ÙšYÈ›ÜXNˆM‚š[\ÜÚXÚ×ÚÛÚ×ÙšYÈ›ÜXNˆM‚‚‚˜Û\ÜÈ[œ™XYX›PÛÜU\İ
-[š]\İ•\İØ\ÙJN‚ˆYˆÙ]\
-Ù[ŠN‚ˆÙ[‹\H[\š[K•[\Ü˜\Q\™XİÜJ
-BˆÙ[‹˜YÛX[\
-Ù[‹\˜ÛX[\
-BˆÙ[‹˜Ø[›ÛšXØ[HÜËœ]š›Ú[ŠÙ[‹\›˜[YK˜Ø[›ÛšXØ[ŠBˆÚ]Ü[ŠÙ[‹˜Ø[›ÛšXØ[È‹[˜ÛÙ[™ÏH]‹NŠH\È[™N‚ˆ[™KÜš]J›ÜšYÚ[˜[ˆŠB‚ˆYˆÚXÚ×İ[œ™XYX›JÙ[‹[Ù[K™[
-N‚ˆ›ÛİHÜËœ]š›Ú[ŠÙ[‹\›˜[YKœ™\ÈŠBˆ\™Ù]HÜËœ]š›Ú[Š›Ûİ™[
-BˆÜË›XZÙY\œÊÜËœ]™\›˜[YJ\™Ù]
-K^\İÛÚÏUYJBˆÚ]Ü[Š\™Ù]È‹[˜ÛÙ[™ÏH]‹NŠH\È[™N‚ˆ[™KÜš]J›ÜšYÚ[˜[ˆŠBˆ™X[ÛÜ[ˆHÜ[‚‚ˆYˆÜ[™\Š][ÙOHœˆ‹
-˜\™ÜË
-ŠšİØ\™ÜÊN‚ˆYˆ]OH\™Ù]‚ˆ˜Z\ÙH\›Z\ÜÚ[Û‘\œ›ÜŠLË”\›Z\ÜÚ[Ûˆ[šYYŠBˆ™]\›ˆ™X[ÛÜ[Š][ÙK
-˜\™ÜË
-ŠšİØ\™ÜÊB‚ˆÚ][ØÚËœ]Ú
-˜Z[[œË›Ü[ˆ‹ÚYWÙY™™Xİ[Ü[™\ŠN‚ˆ™]\›ˆ[Ù[K˜ÚXÚÊ›ÛİÙ[‹˜Ø[›ÛšXØ[›ËÜˆŠB‚ˆYˆ\İÜŒWİ[œ™XYX›WØÛÜWÚ\×ØWÙš[™[™ÊÙ[ŠN‚ˆ›İ[™HÙ[‹˜ÚXÚ×İ[œ™XYX›JˆÚXÚ×ØÚXÚÙ\—ÙšYÜËœ]š›Ú[ŠœØÜš\È‹˜ÚXÚ×İÛÜšÙ›İÜËœHŠBˆ
-BˆÙ[‹˜\ÜÙ\\]X[
-[Š›İ[™
-KJBˆÙ[‹˜\ÜÙ\[Š›ËÜ‹ÜØÜš\ËØÚXÚ×İÛÜšÙ›İÜËœNŒNˆŒH‹›İ[™ÌJBˆÙ[‹˜\ÜÙ\[Š˜Ø[››İ™H™XY‹›İ[™ÌJB‚ˆYˆ\İÜLİ[œ™XYX›WØÛÜWÚ\×ØWÙš[™[™ÊÙ[ŠN‚ˆ›İ[™HÙ[‹˜ÚXÚ×İ[œ™XYX›JˆÚXÚ×ÚÛÚ×ÙšYÜËœ]š›Ú[ŠšÛÚÜÈ‹œ™K\\ÚX]Y]œÚŠBˆ
-BˆÙ[‹˜\ÜÙ\\]X[
-[Š›İ[™
-KJBˆÙ[‹˜\ÜÙ\[Š›ËÜ‹ÚÛÚÜËÜ™K\\ÚX]Y]œÚŒNˆL‹›İ[™ÌJBˆÙ[‹˜\ÜÙ\[Š˜Ø[››İ™H™XY‹›İ[™ÌJB‚‚šYˆ×Û˜[YW×ÈOH—×ÛXZ[—×È‚ˆ[š]\İ›XZ[Š
-B‰ÉÉËˆ[˜ÛÙ[™ÏH]‹N‹ŠB
+for path in sorted(glob.glob("_branch_patch_*.py")):
+    subprocess.run([sys.executable, path], check=True)

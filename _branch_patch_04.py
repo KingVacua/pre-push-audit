@@ -1,0 +1,4 @@
+from pathlib import Path
+
+with Path("tests/test_drift_unreadable.py").open("a", encoding="utf-8") as handle:
+    handle.write('        self.canonical = os.path.join(self.tmp.name, "canonical")\n        with open(self.canonical, "w", encoding="utf-8") as handle:\n            handle.write("original\\n")\n\n    def check_unreadable(self, module, rel):\n        root = os.path.join(self.tmp.name, "repo")\n        target = os.path.join(root, rel)\n        os.makedirs(os.path.dirname(target), exist_ok=True)\n        with open(target, "w", encoding="utf-8") as handle:\n            handle.write("original\\n")\n        real_open = open\n\n        def opener(path, mode="r", *args, **kwargs):\n            if path == target:\n                raise PermissionError(13, "Permission denied")\n            return real_open(path, mode, *args, **kwargs)\n\n        with mock.patch("builtins.open", side_effect=opener):\n            return module.check(root, self.canonical, "o/r")\n\n')
