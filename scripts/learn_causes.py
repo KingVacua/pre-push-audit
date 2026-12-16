@@ -61,7 +61,7 @@ ERROR_WORDS = re.compile(
     r"(?i)(\berror\b|\berrors\b|\bfailed\b|\bfailure\b|\bfailing\b|\bfail\b|"
     r"\bfatal\b|\bexception\b|\btraceback\b|\b[a-z_][a-z0-9_]*(?:error|exception)\b|"
     r"\[fail:|\btest_not_pass\b|\billegal option\b|no such file|cannot open|"
-    r"cannot|refused|not found|no module|denied|rejected|unrecognized|"
+    r"cannot|refused|not found|no module|denied|rejected|unrecognized|unregistered|"
     r"::error|exit code|missing|invalid|blocked)"
 )
 GENERIC_ERROR_LINE_RE = re.compile(r"(?i)^process completed with exit code\s+\d+\.?$")
@@ -98,6 +98,12 @@ SKIP_LINE_PATTERNS = (
         re.I,
     ),
     re.compile(r"(?i)deprecationwarning|^\(node:\d+\)|^\(Use `node"),
+    # Git fetch/checkout progress and passing unittest lines.
+    re.compile(r"^\* \[new (?:branch|tag|ref)\]"),
+    re.compile(r"^From https?://"),
+    re.compile(r"^(?:Switched to a new branch|branch '.*' set up to track|hint:)"),
+    re.compile(r"\.\.\.\s+(?:ok|skipped)\s*$"),
+    re.compile(r"^(?:Ran \d+ tests? in|OK$)"),
     # Echoed shell commands and script source.
     re.compile(
         r"^(?:echo|printf|if|elif|then|else|fi|for|while|do|done|case|esac|"
