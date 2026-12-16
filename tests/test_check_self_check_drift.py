@@ -36,6 +36,11 @@ on:
     - cron: '7 4 1 * *'
 """
 
+HEAL = """\
+#!/usr/bin/env python3
+print('heal')
+"""
+
 WORKFLOW_FILE = os.path.join(ROOT, ".github", "workflows", "check-workflows.yml")
 BEGIN = "# BEGIN P22 STEP"
 END = "# END P22 STEP"
@@ -97,6 +102,8 @@ class DriftTest(unittest.TestCase):
         os.makedirs(os.path.join(self.repo, ".github", "self-check"))
         os.makedirs(os.path.join(self.repo, ".github", "workflows"))
         self.canonical = os.path.join(self.tmp, "canonical.py")
+        self.heal_canonical = os.path.join(self.tmp, "heal_missed_schedules.py")
+        self.write(".github/self-check/heal_missed_schedules.py", HEAL)
         self.set_canonical()
 
     def write(self, rel, text):
@@ -106,9 +113,12 @@ class DriftTest(unittest.TestCase):
             handle.write(text)
         return path
 
-    def set_canonical(self, text=TEMPLATE):
+    def set_canonical(self, text=TEMPLATE, heal=HEAL):
         with open(self.canonical, "w", encoding="utf-8") as handle:
             handle.write(text)
+        if heal is not None:
+            with open(self.heal_canonical, "w", encoding="utf-8") as handle:
+                handle.write(heal)
 
     def template(self, rel=".github/self-check/self_check.py", text=TEMPLATE):
         return self.write(rel, text)
@@ -124,8 +134,45 @@ class DriftTest(unittest.TestCase):
     def test_accepts_both_template_paths(self):
         self.template()
         self.template("scripts/self_check.py")
+        self.write("scripts/heal_missed_schedules.py", HEAL)
         self.workflow()
         self.assertEqual(drift.check(self.repo, self.canonical, "o/r"), [])
+
+    def test_flags_a_missing_heal_copy(self):
+        self.template()
+        self.workflow()
+        os.remove(os.path.join(self.repo, ".github", "self-check", "heal_missed_schedules.py"))
+        found = drift.check(self.repo, self.canonical, "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("o/r/.github/self-check/heal_missed_schedules.py:1: P22 ", found[0])
+        self.assertIn("is missing", found[0])
+
+    def test_flags_a_stale_heal_copy(self):
+        self.template()
+        self.write(".github/self-check/heal_missed_schedules.py", HEAL + "# stale\n")
+        self.workflow()
+        found = drift.check(self.repo, self.canonical, "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("o/r/.github/self-check/heal_missed_schedules.py:", found[0])
+        self.assertIn("differs from the canonical heal script", found[0])
+
+    def test_flags_a_stale_scripts_heal_copy(self):
+        self.template()
+        self.write("scripts/heal_missed_schedules.py", HEAL + "# stale\n")
+        self.workflow()
+        found = drift.check(self.repo, self.canonical, "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("o/r/scripts/heal_missed_schedules.py:", found[0])
+        self.assertIn("differs from the canonical heal script", found[0])
+
+    def test_flags_a_missing_canonical_heal_script(self):
+        self.template()
+        self.workflow()
+        os.remove(self.heal_canonical)
+        found = drift.check(self.repo, self.canonical, "o/r")
+        self.assertEqual(len(found), 1)
+        self.assertIn("does not exist", found[0])
+        self.assertIn("canonical heal", found[0])
 
     def test_accepts_a_repo_without_a_template(self):
         self.assertEqual(drift.check(self.repo, self.canonical, "o/r"), [])
@@ -312,12 +359,14 @@ class NightlyRunTest(unittest.TestCase):
         with open(os.path.join(ROOT, "scripts", "check_self_check_drift.py"), encoding="utf-8") as handle:
             self.write(os.path.join(self.work, "scripts", "check_self_check_drift.py"), handle.read())
         self.write(os.path.join(self.work, "scripts", "self_check.py"), TEMPLATE)
+        self.write(os.path.join(self.work, "scripts", "heal_missed_schedules.py"), HEAL)
         self.step_summary = os.path.join(self.tmp, "step-summary.md")
         self.write(self.step_summary, "")
         self.fixture = os.path.join(self.tmp, "clone-source")
         os.makedirs(os.path.join(self.fixture, ".github", "self-check"))
         os.makedirs(os.path.join(self.fixture, ".github", "workflows"))
         self.write(os.path.join(self.fixture, ".github", "self-check", "self_check.py"), TEMPLATE)
+        self.write(os.path.join(self.fixture, ".github", "self-check", "heal_missed_schedules.py"), HEAL)
         self.workflow(WORKFLOW)
 
     def write(self, path, text):
@@ -388,11 +437,14 @@ class NightlyStepTest(unittest.TestCase):
         self.work = os.path.join(self.tmp, "run")
         os.makedirs(os.path.join(self.work, "scripts"))
         self.write(os.path.join(self.work, "scripts", "self_check.py"), TEMPLATE)
+        self.write(os.path.join(self.work, "scripts", "heal_missed_schedules.py"), HEAL)
         self.target = os.path.join(self.tmp, "clone")
         os.makedirs(os.path.join(self.target, ".github", "self-check"))
         os.makedirs(os.path.join(self.target, ".github", "workflows"))
         with open(os.path.join(self.target, ".github", "self-check", "self_check.py"), "w", encoding="utf-8") as handle:
             handle.write(TEMPLATE)
+        with open(os.path.join(self.target, ".github", "self-check", "heal_missed_schedules.py"), "w", encoding="utf-8") as handle:
+            handle.write(HEAL)
         with open(os.path.join(self.target, ".github", "workflows", "self-check.yml"), "w", encoding="utf-8") as handle:
             handle.write(WORKFLOW)
         self.write(os.path.join(self.work, "findings.txt"), "")
@@ -456,6 +508,16 @@ class NightlyStepTest(unittest.TestCase):
         result = self.run_step()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("differs from the canonical copy", self.findings())
+
+    def test_a_stale_heal_copy_writes_the_finding(self):
+        self.use_real_checker()
+        self.write(
+            os.path.join(self.target, ".github", "self-check", "heal_missed_schedules.py"),
+            HEAL + "\n# stale copy\n",
+        )
+        result = self.run_step()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("differs from the canonical heal script", self.findings())
 
     def test_a_wrong_canonical_path_is_not_a_clean_run(self):
         self.use_real_checker()

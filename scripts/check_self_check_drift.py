@@ -10,7 +10,11 @@ as this repository does, must have `.github/workflows/self-check.yml` equal to
 what `workflow_text(cron, keepalive_cron)` renders from the two cron lines in
 that workflow. Each copy must also match the canonical `scripts/self_check.py`
 in KingVacua/pre-push-audit, byte for byte, so a stale copy cannot pass. A
-repository without a template is skipped, so the rule reports drift only.
+repository with the self-check must also hold
+`.github/self-check/heal_missed_schedules.py`, byte for byte equal to the
+canonical `scripts/heal_missed_schedules.py` beside the canonical self-check
+script. A repository without a template is skipped, so the rule reports drift
+only.
 
 When the template is missing its render function, cannot be loaded, the workflow
 is missing or the workflow does not hold two cron lines, the rule prints a P22
@@ -40,6 +44,8 @@ TEMPLATES = (
     os.path.join("scripts", "self_check.py"),
 )
 CANONICAL = os.path.join("scripts", "self_check.py")
+HEAL = os.path.join(".github", "self-check", "heal_missed_schedules.py")
+HEAL_SCRIPTS = os.path.join("scripts", "heal_missed_schedules.py")
 SOURCE = "KingVacua/pre-push-audit"
 CRON = re.compile(r"^\s+- cron: '([^']+)'$", re.MULTILINE)
 
@@ -74,6 +80,17 @@ def unusable(reason, path):
     message = (
         "P22 %s. The template copies cannot be compared with the canonical file. "
         "Point --canonical at %s in %s." % (reason, CANONICAL.replace(os.sep, "/"), SOURCE)
+    )
+    return "%s:1: %s" % (label, message)
+
+
+def unusable_heal(reason, path):
+    """Return one finding that says the canonical heal file cannot be used."""
+    label = path or "canonical heal copy"
+    message = (
+        "P22 %s. The heal script copies cannot be compared with the canonical heal file. "
+        "Point --canonical at %s in %s; its sibling %s is the canonical heal script."
+        % (reason, CANONICAL.replace(os.sep, "/"), SOURCE, HEAL_SCRIPTS.replace(os.sep, "/"))
     )
     return "%s:1: %s" % (label, message)
 
@@ -123,6 +140,74 @@ def check(root, canonical, repo_name=""):
     templates = [rel for rel in TEMPLATES if os.path.isfile(os.path.join(root, rel))]
     if not templates:
         return canon_findings
+
+    heal_canon = None
+    if canon is not None:
+        canonical_heal = os.path.join(
+            os.path.dirname(os.path.abspath(canonical)), os.path.basename(HEAL_SCRIPTS)
+        )
+        try:
+            with open(canonical_heal, "rb") as handle:
+                heal_canon = handle.read()
+        except FileNotFoundError:
+            canon_findings.append(unusable_heal("%s does not exist" % canonical_heal, canonical_heal))
+        except OSError as error:
+            canon_findings.append(
+                unusable_heal(
+                    "%s cannot be read (%s)" % (canonical_heal, error.strerror or error),
+                    canonical_heal,
+                )
+            )
+
+    heal_copies = [HEAL]
+    if os.path.isfile(os.path.join(root, HEAL_SCRIPTS)):
+        heal_copies.append(HEAL_SCRIPTS)
+    if heal_canon is not None:
+        for rel in heal_copies:
+            heal_label = label_of(rel, "")
+            path = os.path.join(root, rel)
+            if not os.path.isfile(path):
+                canon_findings.append(
+                    finding(
+                        rel,
+                        1,
+                        "%s is missing. Copy %s from %s into it."
+                        % (heal_label, HEAL_SCRIPTS.replace(os.sep, "/"), SOURCE),
+                        repo_name,
+                    )
+                )
+                continue
+            try:
+                with open(path, "rb") as handle:
+                    mine_heal = handle.read()
+            except OSError as error:
+                canon_findings.append(
+                    finding(
+                        rel,
+                        1,
+                        "%s cannot be read (%s). The heal script copy cannot be compared "
+                        "with the canonical file." % (heal_label, error.strerror or error),
+                        repo_name,
+                    )
+                )
+                continue
+            if mine_heal != heal_canon:
+                canon_findings.append(
+                    finding(
+                        rel,
+                        first_different_line(mine_heal, heal_canon),
+                        "%s differs from the canonical heal script (%d bytes here, %d bytes there). "
+                        "Copy %s from %s over it."
+                        % (
+                            heal_label,
+                            len(mine_heal),
+                            len(heal_canon),
+                            HEAL_SCRIPTS.replace(os.sep, "/"),
+                            SOURCE,
+                        ),
+                        repo_name,
+                    )
+                )
 
     workflow_path = os.path.join(root, WORKFLOW)
     if not os.path.isfile(workflow_path):
