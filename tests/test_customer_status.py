@@ -130,6 +130,18 @@ class CustomerStatusTest(unittest.TestCase):
         self.assertNotIn("NO REPORT FOR 2026-12", out)
         self.assertNotIn("OVERDUE", out)
 
+    def test_report_file_newer_than_readme_is_not_overdue(self):
+        self.write_customer("acme-new-file", readme("acme/new-file", last="2026-11-01"))
+        reports = os.path.join(self.tmp.name, "acme-new-file", "reports")
+        os.makedirs(reports)
+        with open(os.path.join(reports, "2026-12.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Monthly report\n")
+        code, out, err = self.run_main("--strict", today=dt.date(2026, 12, 16))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertIn("last report 2026-12-01", out)
+        self.assertNotIn("OVERDUE", out)
+
     def test_customer_with_only_last_month_report_file_is_noted(self):
         self.write_customer("acme-old-file", readme("acme/old-file", last="2026-12-01"))
         reports = os.path.join(self.tmp.name, "acme-old-file", "reports")
