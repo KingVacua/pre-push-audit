@@ -220,7 +220,7 @@ def make_signature(step, error_line):
 
 def _extract_section(block, label):
     pattern = re.compile(
-        r"(?ms)^%s \(K-\d+\):\s*(.+?)(?=\n\s*\n|\Z)" % re.escape(label)
+        r"(?ms)^%s(?: \(K-\d+\))?:\s*(.+?)(?=\n\s*\n|\Z)" % re.escape(label)
     )
     match = pattern.search(block)
     return match.group(1).strip() if match else ""
@@ -250,7 +250,7 @@ def load_entries(path):
         title_match = re.match(r"^##\s+.*?\s+-\s+(.+?)\s+\(K-\d+\)", heading)
         title = title_match.group(1).strip() if title_match else heading.lstrip("# ").strip()
         cause = _extract_section(block, "Cause")
-        rule = _extract_section(block, "Rule")
+        rule = _extract_section(block, "Prevention") or _extract_section(block, "Rule")
         keywords = extract_keywords("%s %s %s" % (title, cause, rule))
         entries.append(
             {
@@ -614,6 +614,44 @@ def _table_cell(value):
     return str(value or "-").replace("|", "\\|").replace("\n", " ")
 
 
+def draft_entry(group, entry_id, date):
+    """Return a complete draft K entry that passes knowledge_check.py."""
+    signature = " ".join(str(group.get("signature") or "new cause").split())
+    repos = ", ".join(group.get("repos") or []) or "unknown"
+    link = group.get("example_url") or "none"
+    job = group.get("job") or "unknown"
+    step = group.get("step") or "unknown"
+    errors = "; ".join(
+        str(line).replace("`", "'").replace("\n", " ")
+        for line in (group.get("error_lines") or ["(no log line)"])
+    )
+    return "\n".join(
+        [
+            "## %s - %s (%s) - %s" % (date, signature, entry_id, repos),
+            "",
+            "Seen: %s" % date,
+            "",
+            "Symptom: %s" % signature,
+            "",
+            "Cause (%s): not written yet; the learner grouped %d failing run(s) under this signature."
+            % (entry_id, int(group.get("count") or 0)),
+            "",
+            "Evidence: %s; failing job `%s`; failing step `%s`; last error lines: %s"
+            % (link, job, step, errors),
+            "",
+            "Fixed by: not fixed yet.",
+            "",
+            "Did not work: not recorded yet.",
+            "",
+            "Prevention (%s): not written yet." % entry_id,
+            "",
+            "Guard: manual - not reviewed yet; write a P rule and replace this line when one exists.",
+            "",
+            "Status: open.",
+        ]
+    )
+
+
 def _missing_line(missing):
     if not missing:
         return ""
@@ -655,7 +693,11 @@ def render_report(result, date):
     lines.extend(["", "## New causes", ""])
     if not new_groups:
         lines.append("No new causes.")
-    for group in new_groups:
+    next_id = str(result.get("next_entry_id") or "K-1")
+    number_match = re.search(r"(\d+)$", next_id)
+    first_number = int(number_match.group(1)) if number_match else 1
+    for offset, group in enumerate(new_groups):
+        entry_id = "K-%d" % (first_number + offset)
         lines.extend(
             [
                 "### new: %s" % group["signature"],
@@ -669,7 +711,17 @@ def render_report(result, date):
         )
         for line in group.get("error_lines") or ["(no log line)"]:
             lines.append("  - `%s`" % str(line).replace("`", "'"))
-        lines.extend(["", "Prevention rule:", ""])
+        lines.extend(
+            [
+                "",
+                "Draft entry (passes `scripts/knowledge_check.py`; replace the placeholder fields):",
+                "",
+                "```markdown",
+                draft_entry(group, entry_id, date),
+                "```",
+                "",
+            ]
+        )
     lines.extend(["## Known causes", ""])
     if not known_groups:
         lines.append("No known causes.")
@@ -688,9 +740,12 @@ def render_report(result, date):
             "",
             "## Next step",
             "",
-            "Open `%s` and write the prevention rule as a new entry line:" % CAUSES_DISPLAY,
+            "Paste a draft entry into `%s`, replace the placeholder fields, and run "
+            "`python3 scripts/knowledge_check.py`." % CAUSES_DISPLAY,
             "",
-            "`Rule (%s): <one-line prevention rule>`" % result.get("next_entry_id", "K-1"),
+            "Write `Guard: Pn` when a checker rule guards it. Otherwise keep "
+            "`Guard: manual - <one-line reason>` and run "
+            "`python3 scripts/knowledge_check.py --write-report`.",
             "",
             "The learner never edits `%s` by itself." % CAUSES_DISPLAY,
         ]
