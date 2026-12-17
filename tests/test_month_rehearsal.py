@@ -62,6 +62,14 @@ class MonthRehearsalTest(unittest.TestCase):
         self.assertEqual(out.count("record_payment:"), 2, out)
         self.assertEqual(out.count("payment ledger pass"), 2, out)
         self.assertIn("arrears_history:", out)
+        for scenario in (
+            "cancel_after_paying:",
+            "cancel_while_owing:",
+            "cancel_before_dues:",
+            "bad_cancel_file:",
+            "cancel_undo:",
+        ):
+            self.assertEqual(out.count(scenario), 1, scenario)
         self.assertIn("record_payment: recorded $19.77 for acme-widgets for 2026-12", out)
         self.assertIn("record_payment: recorded $19.77 for acme-widgets for 2027-01", out)
         self.assertIn("2026-12", out)
@@ -147,6 +155,17 @@ class MonthRehearsalTest(unittest.TestCase):
             code, out, err = self.run_main(["--month", "2026-12"])
         self.assertEqual(code, 1)
         self.assertIn("failed at step money_summary", out + err)
+
+    def test_broken_cancel_scenario_is_named(self):
+        with mock.patch.object(
+            month_rehearsal.cancel_rehearsal,
+            "run_scenario",
+            side_effect=RuntimeError("forced cancel failure"),
+        ):
+            code, out, err = self.run_main(["--month", "2026-12"])
+        self.assertEqual(code, 1)
+        self.assertIn("failed at step cancel_after_paying", out + err)
+        self.assertIn("forced cancel failure", out + err)
 
     def test_broken_record_payment_step_is_named(self):
         with mock.patch.object(
