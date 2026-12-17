@@ -22,6 +22,14 @@ any other payment credential.
 The ledger is a record only: it sends no mail, opens no issue and takes no
 money.
 
+Arrears are earlier months that count as unpaid for a customer. A month counts
+when it is before the reference month, the customer folder was active that
+month (its README `Start date` is that month or earlier), a non-empty monthly
+report `reports/<YYYY-MM>.md` exists, and no valid ledger record exists for that
+customer and month. The reference month itself is never counted as late while
+its cycle is in progress. The total owed is the count of those months times the
+one `MONTHLY_PRICE` constant.
+
 Plain Python 3, no third-party packages.
 """
 
@@ -42,6 +50,10 @@ MONTH_RE = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 AMOUNT_RE = re.compile(r"^\d+\.\d{2}$")
 FIELDS = ("schema_version", "customer", "month", "amount", "date", "note")
+START_DATE_LINE = re.compile(
+    r"(?im)^\s*(?:[-*]\s*)?Start date\s*:\s*(\S+)"
+)
+REPORT_MONTH_FILE = re.compile(r"^(\d{4}-(?:0[1-9]|1[0-2]))\.md$")
 
 
 def _one_line(value):
@@ -305,6 +317,105 @@ def scan_ledgers(customers_dir, customers=None, require_folder=True):
             if not misplaced and not reasons:
                 records.setdefault(name, {})[filename_month] = data
     return records, findings
+
+
+def customer_start_month(customers_dir, folder):
+    """Return the customer's active start month from its README, or None."""
+    path = os.path.join(customers_dir, folder, "README.md")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    match = START_DATE_LINE.search(text)
+    if not match:
+        return None
+    try:
+        started = parse_date(match.group(1))
+    except ValueError:
+        return None
+    return started[:7]
+
+
+def report_months(customers_dir, folder):
+    """Return sorted months that have a non-empty monthly report file."""
+    reports_dir = os.path.join(customers_dir, folder, "reports")
+    try:
+        names = sorted(os.listdir(reports_dir))
+    except OSError:
+        return []
+    months = []
+    for name in names:
+        match = REPORT_MONTH_FILE.match(name)
+        if not match:
+            continue
+        path = os.path.join(reports_dir, name)
+        try:
+            if not os.path.isfile(path) or os.path.getsize(path) <= 0:
+                continue
+        except OSError:
+            continue
+        months.append(match.group(1))
+    return sorted(set(months))
+
+
+def customer_arrears(customers_dir, folder, reference_month, records=None):
+    """Return earlier unpaid months and total owed for one customer.
+
+    A month counts when it is earlier than `reference_month`, falls in or after
+    the customer's active start month, has a non-empty monthly report, and has
+    no ledger record for that customer and month. The reference month itself is
+    never counted as late.
+    """
+    reference_month = parse_month(reference_month)
+    if records is None:
+        records, _findings = scan_ledgers(customers_dir)
+    paid = records.get(folder) or {}
+    start_month = customer_start_month(customers_dir, folder)
+    months = [
+        month
+        for month in report_months(customers_dir, folder)
+        if month < reference_month
+        and (start_month is None or month >= start_month)
+        and month not in paid
+    ]
+    total = owner_dues.monthly_amount() * len(months)
+    return {
+        "folder": folder,
+        "month": reference_month,
+        "months": months,
+        "count": len(months),
+        "total": total,
+        "total_text": format_amount(total),
+        "start_month": start_month,
+    }
+
+
+def arrears_state(customers_dir, reference_month, customers=None, scanned=None):
+    """Return earlier unpaid months and total owed for every real customer."""
+    reference_month = parse_month(reference_month)
+    if customers is None:
+        customers = owner_dues.list_customers(customers_dir)
+    if scanned is None:
+        records, findings = scan_ledgers(customers_dir, customers)
+    else:
+        records, findings = scanned
+    rows = [
+        customer_arrears(customers_dir, folder, reference_month, records=records)
+        for folder in customers
+    ]
+    debtors = [row for row in rows if row["months"]]
+    total = sum((row["total"] for row in rows), owner_dues.monthly_amount() * 0)
+    return {
+        "month": reference_month,
+        "customers": rows,
+        "debtors": debtors,
+        "total": total,
+        "total_text": format_amount(total),
+        "total_months": sum(row["count"] for row in rows),
+        "records": records,
+        "findings": findings,
+    }
 
 
 def month_state(customers_dir, month, customers, scanned=None):

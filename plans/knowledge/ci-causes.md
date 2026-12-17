@@ -450,13 +450,13 @@ Cause (K-24): after K-23, `scripts/customers_watch.py` wrote the Payment line an
 
 Evidence: at commit `ea65320`, `.github/workflows/customers-watch.yml` wrote reports and mail bodies only, `docs/SERVICE-RUNBOOK.md` told the owner to send mail and collect payment by hand, and no workflow opened a monthly issue assigned to KingVacua.
 
-Fixed by: added `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml`. The workflow runs by hand and on day 1 at 07:45 UTC, after customers-watch. It lists every real customer folder except `EXAMPLE-`, opens one issue for the month assigned to KingVacua, and lists each folder, the amount due from `MONTHLY_PRICE`, the total due, and the mail body path to send with the payment link. If the issue already exists, it opens no second one. It sends no mail and takes no money. Updated `docs/SERVICE-RUNBOOK.md`, `docs/OPERATIONS.md`, `README.md`, and the generated runbook.
+Fixed by: added `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml`. The workflow runs by hand and on day 1 at 07:45 UTC, after customers-watch. It lists every real customer folder except `EXAMPLE-`, opens one issue for the month assigned to KingVacua, and lists each folder, the amount due from `MONTHLY_PRICE`, the total due, and the mail body path to send with the payment link. It also adds one short line per customer that owes from earlier months, naming those months and the total owed, plus the overall total owed by everyone, while the price, amount due line and mail body stay unchanged. Earlier months count when they are before the reference month, the customer folder was active that month, a monthly report exists and no payment is recorded; the reference month is never counted as late. `money_summary` and `owner_dues` both use the shared arrears helper in `scripts/payment_ledger.py`. If the issue already exists, it opens no second one. It sends no mail and takes no money. Updated `docs/SERVICE-RUNBOOK.md`, `docs/OPERATIONS.md`, `README.md`, and the generated runbook.
 
 Did not work: relying on the owner to remember the monthly collection left no tracked reminder and no total due.
 
 Guard: P32
 
-Prevention (K-24): keep `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` on day 1 after customers-watch, keep one issue per month assigned to KingVacua, and keep the amount due from `MONTHLY_PRICE`. Run `python3 -m unittest discover -s tests -q` after changing the reminder. Never open a second issue for the same month, send mail, or take money.
+Prevention (K-24): keep `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` on day 1 after customers-watch, keep one issue per month assigned to KingVacua, keep the amount due from `MONTHLY_PRICE`, and keep the earlier-month arrears line per customer plus the overall total owed. Run `python3 -m unittest discover -s tests -q` after changing the reminder. Never open a second issue for the same month, count the reference month as late, send mail, or take money.
 
 ## 2026-12-17 - workflow shell expanded untrusted event text inline (K-25) - pre-push-audit
 
