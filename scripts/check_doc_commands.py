@@ -115,14 +115,13 @@ def repo_short_names(repos):
 
 def line_mentions_other_repo(text, repos, self_repo):
     """True when a line names a repository other than this one."""
-    if not repos:
-        return False
-    for repo in repos:
-        if repo == self_repo:
-            continue
-        short = repo.split("/", 1)[-1]
-        if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(short), text):
-            return True
+    if repos:
+        for repo in repos:
+            if repo == self_repo:
+                continue
+            short = repo.split("/", 1)[-1]
+            if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(short), text):
+                return True
     for match in REPO_RE.finditer(text):
         if match.group(1) != self_repo:
             return True
@@ -267,7 +266,6 @@ def check_doc(root, rel, repos, self_repo):
         context = "\n".join(
             item[1] for item in lines[max(0, position - 2):position + 1]
         )
-        current_other_repo = line_mentions_other_repo(line, repos, self_repo)
         context_other_repo = line_mentions_other_repo(context, repos, self_repo)
         context_clones = "clones" in context.lower()
 
@@ -297,7 +295,7 @@ def check_doc(root, rel, repos, self_repo):
         if placeholder_block:
             continue
 
-        if not current_other_repo and "in the run" not in line.lower() and "artifact" not in line.lower():
+        if not context_other_repo and "in the run" not in line.lower() and "artifact" not in line.lower():
             for match in PATH_RE.finditer(line):
                 path_token = match.group(1).rstrip(".,;:)")
                 if PLACEHOLDER_RE.search(path_token):
