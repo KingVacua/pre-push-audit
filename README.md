@@ -184,6 +184,12 @@ push once after a refusal.
 P30 is in `scripts/operations_check.py`; `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md`
 name `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py`, and the
 workflow calls the report script. The check fails when any is missing.
+P31 is in `tests/test_customers_watch.py`; `scripts/customers_watch.py` keeps the
+monthly price in one `MONTHLY_PRICE` constant, each new monthly report has a
+`Payment:` line with the amount due and a payment-link note, and each report has a
+ready-to-send `<YYYY-MM>-mail.txt` body next to it under the customer `reports/`
+folder. The tests fail when the line, mail body, `EXAMPLE-` skip, or reports-folder
+confinement is missing.
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24 or P25 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
@@ -226,6 +232,7 @@ updates the issue.
 | P28 | No test in `tests/` reads the live `customers/` folder or real customer data from the repo. Build a temporary folder with a copy of `customers/EXAMPLE-owner-repo` or a small fixture, and keep `EXAMPLE-` out of customer counts, status output and strict overdue checks. A finding names K-20 and the rule (`check_test_customers.py`). |
 | P29 | Every scheduled workflow that pushes to `main` uses concurrency group `status-writers-main` on each pushing job and retries the push once after a refusal (`tests/test_workflow_writers.py`). |
 | P30 | `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py`, and the workflow calls the report script; `operations_check.py` fails when any is missing. |
+| P31 | Every new monthly customer report has a `Payment:` line with the monthly price and a payment-link note, and a ready-to-send `<YYYY-MM>-mail.txt` body sits next to it under the customer `reports/` folder; `EXAMPLE-` folders are skipped and no file is written outside `reports/` (`tests/test_customers_watch.py`). |
 
 ## Repo contract and message channel
 
