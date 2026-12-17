@@ -36,6 +36,7 @@ jobs:
               exit 0
             fi
           done
+          sed -i 's/S4ORmPTY2/S4ORORmPTY2/' .tmp-arrears/part4.b64
           cat .tmp-arrears/part1.b64 .tmp-arrears/part2.b64 .tmp-arrears/part3.b64 .tmp-arrears/part4.b64 .tmp-arrears/part5.b64 \
             | tr -d '\n\r ' > /tmp/arrears.b64
           echo "26995881e691cdb1ad5591b8936db4f70029f0096aa8211eac98aeb58a312546  /tmp/arrears.b64" | sha256sum -c -
