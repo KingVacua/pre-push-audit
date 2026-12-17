@@ -2,9 +2,9 @@
 # State: live
 # Runs by hand and on day 1 of each month at 07:13 UTC. Scans each customer
 # repository except the made-up EXAMPLE- folder, writes only
-# customers/<owner>-<repo>/reports/<YYYY-MM>.md and .json with the comparison
-# against the previous monthly report, and commits the result to main. It never
-# sends mail and never takes payment.
+# customers/<owner>-<repo>/reports/<YYYY-MM>.md, .json, and -mail.txt with the
+# comparison against the previous monthly report, and commits the result to
+# main. It never sends mail and never takes payment.
 name: customers watch
 
 on:
