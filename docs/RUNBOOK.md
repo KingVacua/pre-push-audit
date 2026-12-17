@@ -52,9 +52,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-3 - gate ran with no test runner
 - What you see: gate ran with no test runner.
-- Check first: 1) Open run 49256537391. 2) ask Buffy
+- Check first: 1) Open run 49256537391. 2) Run `python3 scripts/check_gate_tools.py <repo-root> --repo-name KingVacua/<repo>`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: ask Buffy
+- Fix in repo: `scripts/check_gate_tools.py`
 - Can it wait: ask Buffy
 
 ### K-4 - red runs on old commits look like live breaks

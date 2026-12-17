@@ -150,6 +150,7 @@ A bad value looks like a missing file, no header, a date that is not `YYYY-MM-DD
    - `python3 scripts/check_all.py <checkout> --repo-name KingVacua/<repo> --skip-p26`
    - `python3 scripts/check_self_check_drift.py <checkout> --repo-name KingVacua/<repo> --canonical scripts/self_check.py --contract contract/contract.json`
    - `python3 scripts/check_workflow_state.py <checkout> --repo-name KingVacua/<repo>`
+  - `python3 scripts/check_gate_tools.py <checkout> --repo-name KingVacua/<repo>`
    - `python3 scripts/check_action_pin_agreement.py <checkout> --repo-name KingVacua/<repo>`
    - `python3 scripts/operations_check.py`
    - `python3 scripts/knowledge_check.py`
@@ -178,13 +179,19 @@ The one thing that breaks every time: the two repo lists drift. `uptime/repos.tx
 - A `dropped` workflow needs a hand dispatch first, then a check of its cron line and permissions.
 - If it drops again after that, consider an outside timer.
 
+## Gate tool checks
+
+- Run `python3 scripts/check_gate_tools.py <repo-root> --repo-name KingVacua/<repo>` after a workflow or gate change, or use `--clones clones` against the contract checkouts. P41 fails a step that runs `pytest`, `ruff`, a Python script that imports `pytest` or `hooks/pre-push-audit.sh` with pytest-importing root tests when no earlier step in the same job installs that tool on an Ubuntu runner image that does not ship it. It also fails a Python script that catches an import error and falls back to another test runner such as `unittest` instead of failing loud with a line naming the missing tool.
+- P41 skips unclear cases: composite or unknown actions, literal `if: false` jobs and steps, non-Ubuntu or dynamic runners, runner-shipped tools such as `python3` and `unittest`, dynamic or unreadable installs, and missing or unparsable scripts. Each finding names the file, line, tool, exact reason and K-3.
+- The nightly `workflow checker` runs P41 on this repository in its own step and on every contract checkout through `scripts/check_all.py`. The full list is in `README.md`.
+
 ## Cause learner
 
 - The monthly `learn-causes` workflow reads failing runs on main from the last 30 days, groups them by failing step and first error line, and writes `reports/learned/{date}.md` and the run summary.
 - The learner never edits `plans/knowledge/ci-causes.md` by itself; it only marks each group `new` or `known` with an entry id and writes a draft entry with all required fields.
 - After it runs, a person reads the new groups, pastes the draft entry into `plans/knowledge/ci-causes.md`, and replaces the placeholder fields. Write `Guard: Pn` when a checker rule guards it, or keep `Guard: manual - <one-line reason>`.
 - Run `python3 scripts/knowledge_check.py` after every change to `plans/knowledge/ci-causes.md` or `README.md`. It checks every K entry has Seen, Symptom, Cause, Evidence, Fixed by, Did not work, Prevention and Status (open or closed), the P rule list has no gaps or duplicates, and every entry has a P rule or manual reason.
-- Update `reports/no-automated-guard.md` with `python3 scripts/knowledge_check.py --write-report`. The report lists manual causes newest first, so the first entry is the next rule to build.
+- Update `reports/no-automated-guard.md` with `python3 scripts/knowledge_check.py --write-report`. The report lists manual causes newest first, so the first entry is the next rule to build. K-3 is guarded by P41 (`scripts/check_gate_tools.py`); when the report is empty, every K entry has a checker rule.
 
 ## If it is quiet
 
