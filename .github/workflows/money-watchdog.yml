@@ -1,0 +1,52 @@
+# Purpose: Check that the monthly customer reports, mail bodies and owner dues issue exist and open one issue for any gap.
+# State: live
+# Runs by hand and on day 1 of each month at 12:15 UTC, after customers-watch
+# and owner-dues. Lists every real customer folder except EXAMPLE-, checks
+# customers/<folder>/reports/<YYYY-MM>.md and -mail.txt exist and are not empty,
+# and checks an owner-dues issue for the month exists, open or closed, found by
+# its owner-dues:<month> marker. Any gap is reported in one issue titled
+# "Money cycle gap for <YYYY-MM>" with marker money-watchdog:<month>. Repeat
+# runs open no second issue and add one comment only when the gap list changed.
+# It sends no mail and takes no money.
+name: money watchdog
+
+on:
+  schedule:
+    # Day 1 at 12:15 UTC (06:15 America/Chicago), after customers-watch at
+    # 07:13 UTC and owner-dues at 07:45 UTC, off the busy :00 minute and away
+    # from the other scheduled workflows in this repo.
+    - cron: '15 12 1 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+# One run at a time. A second run waits, so two runs cannot open two issues.
+concurrency:
+  group: money-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Check the monthly money cycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read  # read the customer report and mail body files
+      issues: write   # open or comment on the money cycle gap issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the monthly money cycle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error title=GH_TOKEN not set::GH_TOKEN is not set. The money watchdog workflow needs this repository's own token."
+            exit 1
+          fi
+          python3 scripts/check_money_cycle.py \
+            --customers-dir customers \
+            --repo "$GITHUB_REPOSITORY"
