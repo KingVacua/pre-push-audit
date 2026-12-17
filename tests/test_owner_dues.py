@@ -74,11 +74,25 @@ class OwnerDuesTest(unittest.TestCase):
         self.customers = os.path.join(self.tmp.name, "customers")
         os.makedirs(self.customers)
 
-    def add_customer(self, name):
+    def add_customer(self, name, month=None, mail=True):
         folder = os.path.join(self.customers, name)
         os.makedirs(folder)
         with open(os.path.join(folder, "README.md"), "w", encoding="utf-8") as handle:
             handle.write(readme(name.replace("-", "/", 1)))
+        if month:
+            reports = os.path.join(folder, "reports")
+            os.makedirs(reports, exist_ok=True)
+            with open(os.path.join(reports, month + ".md"), "w", encoding="utf-8") as handle:
+                handle.write("# Monthly report for %s - %s\n" % (name, month))
+            if mail:
+                with open(
+                    os.path.join(reports, month + "-mail.txt"),
+                    "w",
+                    encoding="utf-8",
+                ) as handle:
+                    handle.write(
+                        "Amount due for %s: %s.\n" % (month, customers_watch.MONTHLY_PRICE)
+                    )
         return folder
 
     def run_main(self, client, customers=None, date=DATE):
@@ -168,6 +182,38 @@ class OwnerDuesTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("No customer folders.", out)
         self.assertEqual(client.posts, [])
+
+    def test_missing_mail_body_is_named_in_issue_body(self):
+        self.add_customer("acme-widgets", month="2026-12", mail=False)
+        self.add_customer("other-repo", month="2026-12", mail=True)
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        body = client.posts[0][1]["body"]
+        self.assertIn(
+            "Mail body missing: customers/acme-widgets/reports/2026-12-mail.txt",
+            body,
+        )
+        self.assertNotIn(
+            "Mail body missing: customers/other-repo/reports/2026-12-mail.txt",
+            body,
+        )
+        self.assertIn("Write each missing mail body before you send mail.", body)
+
+    def test_present_mail_body_is_not_marked_missing(self):
+        self.add_customer("acme-widgets", month="2026-12", mail=True)
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        body = client.posts[0][1]["body"]
+        self.assertNotIn("Mail body missing", body)
+
+    def test_shipped_customer_reports_have_mail_bodies_with_due_line(self):
+        import operations_check
+
+        findings = operations_check.check_customer_mail(ROOT)
+        self.assertEqual(findings, [])
 
     def test_workflow_and_docs_name_owner_dues(self):
         workflow_path = os.path.join(ROOT, ".github", "workflows", "owner-dues.yml")

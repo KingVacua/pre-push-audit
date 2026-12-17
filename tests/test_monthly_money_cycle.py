@@ -193,6 +193,7 @@ class MonthlyMoneyCycleTest(unittest.TestCase):
         self.assertIn("Amount due: $19.77 a month per customer.", body)
         self.assertIn("Total due: $19.77 for 2026-12.", body)
         self.assertIn("reports/2026-12-mail.txt", body)
+        self.assertNotIn("Mail body missing", body)
         self.assertIn("payment link", body)
         self.assertIn("sends no mail and takes no money", body)
 
