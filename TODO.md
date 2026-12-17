@@ -6,7 +6,9 @@ Kept for Jermont Powell. Last update: 2026-12-17.
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 
-How to use: ask Perplexity for item 1, do it, then ask for item 2. Do one item at a time. Items are ordered most important first. Done items are at the bottom.
+How to use: ask Perplexity for item 1, do it, then ask for item 2. Do one item at a time. Items are ordered most important first. Done items are marked [x].
+
+Do these first: 48, 49, 50, 51. Then start at item 1.
 
 - [ ] 1. Set the contact address in `app/content.py`. Why: the contact page and security.txt show `contact@example.com` until this is real. Do: in `KingVacua/vacua-site`, edit `app/content.py` `contact.address` to your real email, remove the `TODO` comment, commit, and deploy.
 - [ ] 2. Set the site domain line in `app/content.py`. Why: the site, sitemap and mail links use `site.domain`. Do: set `site.domain` to `vacuainterval.com`, remove the `TODO` comment, commit, and deploy.
@@ -55,3 +57,7 @@ How to use: ask Perplexity for item 1, do it, then ask for item 2. Do one item a
 - [x] 45. Done: K-19 freshness lane fix merged in `VacuaInterval` PR #85 (`e44d1b5`). Why: main is green. Do: nothing.
 - [x] 46. Done: K-20 customer test guard P28 merged in `pre-push-audit` PR #84 (`1747749`). Why: tests no longer read live customer data. Do: nothing.
 - [x] 47. Done: first monthly report generated for `KingVacua/pre-push-audit`. Why: the report file exists; sending is item 21. Do: nothing.
+- [ ] 48. Fix the GitHub Actions billing or spending limit. Why: K-27 stopped jobs before they started and caused 260 failed checks. Do: GitHub Settings → Billing & plans → fix the payment method or Actions spending limit; rerun the failed checks.
+- [ ] 49. Turn off auto-deploy for Render service `VacuaInterval-1` or delete it. Why: it builds a repo with no web app and fails on every commit. Do: Render → `VacuaInterval-1` → Settings → turn off Auto-Deploy, or delete the service if it is not needed.
+- [ ] 50. Set `VACUA_INTAKE_TOKEN` and `VACUA_INTAKE_REPO` in Render. Why: a site service request cannot start onboarding until these are set. Do: Render → `vacua-site` → Environment → set `VACUA_INTAKE_TOKEN` to a GitHub token that can dispatch the intake workflow and `VACUA_INTAKE_REPO` = `KingVacua/pre-push-audit`; save.
+- [ ] 51. Record each payment in the ledger after it arrives. Why: the ledger clears the month and keeps the money summary right. Do: after a payment arrives, run `python3 scripts/record_payment.py --customer <folder> --month YYYY-MM --amount 19.77 --date YYYY-MM-DD --note "payment link reference"`; use `--replace` only to fix that month.
