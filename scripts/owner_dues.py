@@ -9,8 +9,11 @@ The script lists every real customer folder under `--customers-dir`, skips the
 made-up `EXAMPLE-` folder, and opens exactly one issue for the month, assigned
 to KingVacua. The issue lists each customer folder, the amount due from the
 one `MONTHLY_PRICE` constant in `customers_watch.py`, the total due, and the
-mail body path to send with the payment link. If an issue for the month already
-exists, the script leaves it in place and opens no second issue.
+mail body path to send with the payment link. When a customer's mail body file
+is missing, the issue lists that customer under a plain `Mail body missing:`
+line with the path, so the owner never follows a link to a file that does not
+exist. If an issue for the month already exists, the script leaves it in place
+and opens no second issue.
 
 The script sends no mail and takes no money. It writes no repository files.
 
@@ -95,10 +98,25 @@ def issue_title(month):
     )
 
 
-def render_body(customers, month):
+def missing_mail_bodies(customers, month, customers_dir):
+    """Return (mail path, customer folder) for each customer with no mail body."""
+    missing = []
+    for folder in customers:
+        mail_path = os.path.join(
+            customers_dir, folder, "reports", month + "-mail.txt"
+        )
+        if not os.path.isfile(mail_path):
+            missing.append(
+                ("customers/%s/reports/%s-mail.txt" % (folder, month), folder)
+            )
+    return missing
+
+
+def render_body(customers, month, customers_dir="customers"):
     """Build the issue body in plain words."""
     amount = monthly_amount()
     total = amount * len(customers)
+    missing = missing_mail_bodies(customers, month, customers_dir)
     lines = [
         "<!-- %s -->" % (MARKER % month),
         "# %s" % issue_title(month),
@@ -115,6 +133,13 @@ def render_body(customers, month):
             "- `customers/%s/` - %s. Mail body: `customers/%s/reports/%s-mail.txt`"
             % (folder, MONTHLY_PRICE, folder, month)
         )
+    if missing:
+        lines.extend(["", "## Mail body missing", ""])
+        for path, folder in missing:
+            lines.append(
+                "Mail body missing: %s (customer `customers/%s/`)."
+                % (path, folder)
+            )
     lines.extend(
         [
             "",
@@ -124,6 +149,15 @@ def render_body(customers, month):
             "`customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt` "
             "(for %s: `customers/<owner>-<repo>/reports/%s-mail.txt`) "
             "with the payment link." % (month, month),
+        ]
+    )
+    if missing:
+        lines.append(
+            "Write each missing mail body before you send mail. "
+            "The issue must never point at a file that does not exist."
+        )
+    lines.extend(
+        [
             "",
             "Collect the payment by hand. This workflow sends no mail and takes no money.",
             "",
@@ -234,7 +268,7 @@ def open_monthly_issue(customers_dir, repo, owner, date, client):
             "line": "No customer folders. No issue opened.",
         }
     title = issue_title(month)
-    body = render_body(customers, month)
+    body = render_body(customers, month, customers_dir)
     issues = list_issues(client, repo)
     existing = find_existing_issue(issues, month, title)
     if existing is not None:
