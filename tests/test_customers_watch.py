@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Tests for scripts/customers_watch.py and the EXAMPLE customer."""
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+import customers_watch  # noqa: E402
+
+SHA = "11bd71901bbe5b1630ceea73d27597364c9af683"
+
+MONTH_ONE_CI = """# State: live
+name: ci
+on:
+  push:
+  schedule:
+    - cron: '9-54/15 * * * *'
+permissions: {}
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo ok
+"""
+
+MONTH_TWO_CI = """# State: live
+name: ci
+on:
+  push:
+  schedule:
+    - cron: '9-54/15 * * * *'
+permissions: {}
+jobs:
+  test:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@%s  # v4.2.2
+      - run: echo ok
+""" % SHA
+
+NEW_MEDIUM_WORKFLOW = """# Purpose: Run one extra check.
+# State: live
+name: extra
+on:
+  push:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@%s  # v4.2.2
+      - run: echo ok
+""" % SHA
+
+
+class FakeClient:
+    """A fake scan client that returns canned workflow files or raises."""
+
+    def __init__(self, responses):
+        self.responses = responses
+        self.calls = []
+
+    def __call__(self, repository):
+        self.calls.append(repository)
+        value = self.responses.get(repository, ([], []))
+        if isinstance(value, BaseException):
+            raise value
+        return value
+
+
+def readme(repository, last="none"):
+    return (
+        "# Customer: %s\n\n"
+        "- Repository: https://github.com/%s\n"
+        "- Start date: 2026-11-01\n"
+        "- Price: $19.77 per month\n"
+        "- Day 1 findings: 3 findings (1 High, 1 Medium, 1 Low)\n"
+        "- Last monthly report: %s\n\n"
+        "## Fixed\n\n"
+        % (repository, repository, last)
+    )
+
+
+class CustomersWatchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.customers = os.path.join(self.tmp.name, "customers")
+        self.folder = os.path.join(self.customers, "acme-widgets")
+        os.makedirs(self.folder)
+        with open(os.path.join(self.folder, "README.md"), "w", encoding="utf-8") as handle:
+            handle.write(readme("acme/widgets"))
+        self.client = FakeClient(
+            {
+                "acme/widgets": (
+                    [
+                        {
+                            "path": ".github/workflows/ci.yml",
+                            "text": MONTH_ONE_CI,
+                        }
+                    ],
+                    [],
+                )
+            }
+        )
+
+    def run_main(self, date, client=None, customers=None):
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = customers_watch.main(
+                ["--customers-dir", customers or self.customers],
+                client=client or self.client,
+                date=date,
+            )
+        return code, out.getvalue(), err.getvalue()
+
+    def test_monthly_report_compares_with_the_previous_report(self):
+        code, out, err = self.run_main("2026-11-01")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertIn("Findings fixed: 0", out)
+        self.assertIn("Findings still open: 0", out)
+        self.assertIn("Findings new: 3", out)
+        november = os.path.join(self.folder, "reports", "2026-11.md")
+        self.assertTrue(os.path.isfile(november))
+        with open(november, encoding="utf-8") as handle:
+            first = handle.read()
+        self.assertIn("# Monthly report for acme/widgets - 2026-11", first)
+        self.assertIn("## One plain line for the customer", first)
+        self.assertIn("Findings fixed: 0", first)
+        self.assertIn("Findings still open: 0", first)
+        self.assertIn("Findings new: 3", first)
+        self.assertIn("Worst finding: High", first)
+        self.assertIn("- High: Action is not pinned to a full commit ID", first)
+
+        self.client.responses["acme/widgets"] = (
+            [
+                {"path": ".github/workflows/ci.yml", "text": MONTH_TWO_CI},
+                {"path": ".github/workflows/extra.yml", "text": NEW_MEDIUM_WORKFLOW},
+            ],
+            [],
+        )
+        code, out, err = self.run_main("2026-12-01")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertIn("Findings fixed: 1", out)
+        self.assertIn("Findings still open: 2", out)
+        self.assertIn("Findings new: 1", out)
+        december = os.path.join(self.folder, "reports", "2026-12.md")
+        data_path = os.path.join(self.folder, "reports", "2026-12.json")
+        self.assertTrue(os.path.isfile(december))
+        self.assertTrue(os.path.isfile(data_path))
+        with open(december, encoding="utf-8") as handle:
+            report = handle.read()
+        self.assertIn("# Monthly report for acme/widgets - 2026-12", report)
+        self.assertIn("Previous report: 2026-11", report)
+        self.assertIn("## Findings fixed", report)
+        self.assertIn("## Findings still open", report)
+        self.assertIn("## Findings new", report)
+        self.assertIn("Findings fixed: 1", report)
+        self.assertIn("Findings still open: 2", report)
+        self.assertIn("Findings new: 1", report)
+        self.assertIn(
+            "Worst finding: Medium — Schedule uses a range with a step in `.github/workflows/ci.yml`, line 6.",
+            report,
+        )
+        fixed_section = report.split("## Findings fixed", 1)[1].split("## Findings still open", 1)[0]
+        open_section = report.split("## Findings still open", 1)[1].split("## Findings new", 1)[0]
+        new_section = report.split("## Findings new", 1)[1].split("## Worst finding", 1)[0]
+        self.assertIn("Action is not pinned to a full commit ID", fixed_section)
+        self.assertIn("Schedule uses a range with a step", open_section)
+        self.assertIn("Missing Purpose line", open_section)
+        self.assertIn("Permission block is missing", new_section)
+        self.assertNotIn("Permission block is missing", open_section)
+        plain = report.split("## One plain line for the customer", 1)[1].splitlines()[2]
+        self.assertIn("acme/widgets for 2026-12", plain)
+        self.assertIn("Findings fixed: 1", plain)
+        self.assertIn("Findings still open: 2", plain)
+        self.assertIn("Findings new: 1", plain)
+        self.assertIn("Worst finding: Medium", plain)
+
+        with open(data_path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        self.assertEqual(data["month"], "2026-12")
+        self.assertEqual(data["previous_month"], "2026-11")
+        self.assertEqual(data["summary"]["fixed"], 1)
+        self.assertEqual(data["summary"]["still_open"], 2)
+        self.assertEqual(data["summary"]["new"], 1)
+        self.assertEqual([row["file"] for row in data["new"]], [".github/workflows/extra.yml"])
+        with open(os.path.join(self.folder, "README.md"), encoding="utf-8") as handle:
+            readme_text = handle.read()
+        self.assertIn("- Last monthly report: 2026-12-01", readme_text)
+
+    def test_previous_report_markdown_is_used_when_json_is_missing(self):
+        self.assertEqual(self.run_main("2026-11-01")[0], 0)
+        os.remove(os.path.join(self.folder, "reports", "2026-11.json"))
+        code, out, err = self.run_main("2026-12-01")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Findings still open: 3", out)
+        self.assertIn("Findings fixed: 0", out)
+        self.assertIn("Findings new: 0", out)
+
+    def test_example_customer_is_never_scanned_or_changed(self):
+        example = os.path.join(self.customers, "EXAMPLE-owner-repo")
+        shutil.copytree(os.path.join(ROOT, "customers", "EXAMPLE-owner-repo"), example)
+        before = sorted(os.listdir(example))
+        client = FakeClient({})
+        code, out, err = self.run_main("2026-12-01", client=client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertEqual(client.calls, ["acme/widgets"])
+        self.assertEqual(out.count("acme/widgets"), 1)
+        self.assertNotIn("example-owner/example-repo", out)
+        self.assertEqual(sorted(os.listdir(example)), before)
+        self.assertFalse(os.path.exists(os.path.join(example, "reports")))
+
+    def test_unreadable_customer_gets_no_report_and_the_run_fails(self):
+        client = FakeClient(
+            {"acme/widgets": customers_watch.customer_scan.ScanError("GitHub returned HTTP 404")}
+        )
+        code, out, err = self.run_main("2026-12-01", client=client)
+        self.assertEqual(code, 1)
+        self.assertIn("No report written for 2026-12", out)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "reports", "2026-12.md")))
+
+    def test_workflow_runs_by_hand_and_on_day_one_with_a_standard_cron(self):
+        path = os.path.join(ROOT, ".github", "workflows", "customers-watch.yml")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("workflow_dispatch:", text)
+        self.assertIn("cron: '13 7 1 * *'", text)
+        self.assertIn("python3 scripts/customers_watch.py --customers-dir customers", text)
+        self.assertIn("permissions: {}", text)
+        self.assertIn("contents: write", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

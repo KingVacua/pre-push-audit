@@ -1,0 +1,252 @@
+{
+  "schema_version": 1,
+  "repository": "KingVacua/pre-push-audit",
+  "repository_url": "https://github.com/KingVacua/pre-push-audit",
+  "month": "2026-12",
+  "date": "2026-12-16",
+  "previous_month": null,
+  "summary": {
+    "files_read": 13,
+    "findings": 6,
+    "high": 0,
+    "medium": 0,
+    "low": 6,
+    "fixed": 0,
+    "still_open": 0,
+    "new": 6,
+    "worst_level": "low"
+  },
+  "worst_finding": {
+    "file": ".github/workflows/check-workflows.yml",
+    "line": 28,
+    "severity": "low",
+    "title": "Top permission block is not empty (advice)",
+    "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+    "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
+  },
+  "customer_line": "KingVacua/pre-push-audit for 2026-12: 6 findings (0 High, 0 Medium, 6 Low). This is the first monthly report; there is no previous monthly report to compare with. Findings fixed: 0. Findings still open: 0. Findings new: 6. Worst finding: Low \u2014 Top permission block is not empty (advice) in `.github/workflows/check-workflows.yml`, line 28.",
+  "findings": [
+    {
+      "file": ".github/workflows/check-workflows.yml",
+      "line": 28,
+      "severity": "low",
+      "title": "Top permission block is not empty (advice)",
+      "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+      "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
+    },
+    {
+      "file": ".github/workflows/customer-monthly.yml",
+      "line": 8,
+      "severity": "low",
+      "title": "Workflow is marked live but only starts by hand (advice)",
+      "detail": "Advice only. The workflow is marked live but has no automatic trigger. A workflow that is only meant to start by hand can be a deliberate choice.",
+      "fix": "If the workflow should run by itself, add a push, pull request or schedule trigger. If it is only meant to start by hand, ignore this advice."
+    },
+    {
+      "file": ".github/workflows/customer-onboard.yml",
+      "line": 9,
+      "severity": "low",
+      "title": "Workflow is marked live but only starts by hand (advice)",
+      "detail": "Advice only. The workflow is marked live but has no automatic trigger. A workflow that is only meant to start by hand can be a deliberate choice.",
+      "fix": "If the workflow should run by itself, add a push, pull request or schedule trigger. If it is only meant to start by hand, ignore this advice."
+    },
+    {
+      "file": ".github/workflows/customer-scan.yml",
+      "line": 8,
+      "severity": "low",
+      "title": "Workflow is marked live but only starts by hand (advice)",
+      "detail": "Advice only. The workflow is marked live but has no automatic trigger. A workflow that is only meant to start by hand can be a deliberate choice.",
+      "fix": "If the workflow should run by itself, add a push, pull request or schedule trigger. If it is only meant to start by hand, ignore this advice."
+    },
+    {
+      "file": ".github/workflows/pre-push-audit.yml",
+      "line": 12,
+      "severity": "low",
+      "title": "Top permission block is not empty (advice)",
+      "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+      "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
+    },
+    {
+      "file": ".github/workflows/self-check-template.yml",
+      "line": 16,
+      "severity": "low",
+      "title": "Top permission block is not empty (advice)",
+      "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+      "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
+    }
+  ],
+  "fixed": [],
+  "still_open": [],
+  "new": [
+    {
+      "file": ".github/workflows/check-workflows.yml",
+      "line": 28,
+      "severity": "low",
+      "title": "Top permission block is not empty (advice)",
+      "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+      "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
+    },
+    {
+      "file": ".github/workflows/customer-monthly.yml",
+      "line": 8,
+      "severity": "low",
+      "title": "Workflow is marked live but only starts by hand (advice)",
+      "detail": "Advice only. The workflow is marked live but has no automatic trigger. A workflow that is only meant to start by hand can be a deliberate choice.",
+      "fix": "If the workflow should run by itself, add a push, pull request or schedule trigger. If it is only meant to start by hand, ignore this advice."
+    },
+    {
+      "file": ".github/workflows/customer-onboard.yml",
+      "line": 9,
+      "severity": "low",
+      "title": "Workflow is marked live but only starts by hand (advice)",
+      "detail": "Advice only. The workflow is marked live but has no automatic trigger. A workflow that is only meant to start by hand can be a deliberate choice.",
+      "fix": "If the workflow should run by itself, add a push, pull request or schedule trigger. If it is only meant to start by hand, ignore this advice."
+    },
+    {
+      "file": ".github/workflows/customer-scan.yml",
+      "line": 8,
+      "severity": "low",
+      "title": "Workflow is marked live but only starts by hand (advice)",
+      "detail": "Advice only. The workflow is marked live but has no automatic trigger. A workflow that is only meant to start by hand can be a deliberate choice.",
+      "fix": "If the workflow should run by itself, add a push, pull request or schedule trigger. If it is only meant to start by hand, ignore this advice."
+    },
+    {
+      "file": ".github/workflows/pre-push-audit.yml",
+      "line": 12,
+      "severity": "low",
+      "title": "Top permission block is not empty (advice)",
+      "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+      "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
+    },
+    {
+      "file": ".github/workflows/self-check-template.yml",
+      "line": 16,
+      "severity": "low",
+      "title": "Top permission block is not empty (advice)",
+      "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+      "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
+    }
+  ],
+  "scan": {
+    "repository": "KingVacua/pre-push-audit",
+    "repository_url": "https://github.com/KingVacua/pre-push-audit",
+    "date": "2026-12-16",
+    "summary": {
+      "files_read": 13,
+      "findings": 6,
+      "worst_level": "low",
+      "files_unreadable": 0
+    },
+    "checks": [
+      "Every action is pinned to a full commit ID.",
+      "Every workflow declares permissions at the top or on every job.",
+      "No workflow grants write permission at the top level.",
+      "Every workflow has a Purpose line and a State line (advice).",
+      "No schedule uses a range with a step.",
+      "No workflow is parked or in an unknown state."
+    ],
+    "files": [
+      {
+        "path": ".github/workflows/check-workflows.yml",
+        "findings": [
+          {
+            "line": 28,
+            "severity": "low",
+            "title": "Top permission block is not empty (advice)",
+            "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+            "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
+          }
+        ]
+      },
+      {
+        "path": ".github/workflows/customer-monthly.yml",
+        "findings": [
+          {
+            "line": 8,
+            "severity": "low",
+            "title": "Workflow is marked live but only starts by hand (advice)",
+            "detail": "Advice only. The workflow is marked live but has no automatic trigger. A workflow that is only meant to start by hand can be a deliberate choice.",
+            "fix": "If the workflow should run by itself, add a push, pull request or schedule trigger. If it is only meant to start by hand, ignore this advice."
+          }
+        ]
+      },
+      {
+        "path": ".github/workflows/customer-onboard.yml",
+        "findings": [
+          {
+            "line": 9,
+            "severity": "low",
+            "title": "Workflow is marked live but only starts by hand (advice)",
+            "detail": "Advice only. The workflow is marked live but has no automatic trigger. A workflow that is only meant to start by hand can be a deliberate choice.",
+            "fix": "If the workflow should run by itself, add a push, pull request or schedule trigger. If it is only meant to start by hand, ignore this advice."
+          }
+        ]
+      },
+      {
+        "path": ".github/workflows/customer-scan.yml",
+        "findings": [
+          {
+            "line": 8,
+            "severity": "low",
+            "title": "Workflow is marked live but only starts by hand (advice)",
+            "detail": "Advice only. The workflow is marked live but has no automatic trigger. A workflow that is only meant to start by hand can be a deliberate choice.",
+            "fix": "If the workflow should run by itself, add a push, pull request or schedule trigger. If it is only meant to start by hand, ignore this advice."
+          }
+        ]
+      },
+      {
+        "path": ".github/workflows/customer-trial.yml",
+        "findings": []
+      },
+      {
+        "path": ".github/workflows/ecosystem-report.yml",
+        "findings": []
+      },
+      {
+        "path": ".github/workflows/heartbeat.yml",
+        "findings": []
+      },
+      {
+        "path": ".github/workflows/learn-causes.yml",
+        "findings": []
+      },
+      {
+        "path": ".github/workflows/pre-push-audit.yml",
+        "findings": [
+          {
+            "line": 12,
+            "severity": "low",
+            "title": "Top permission block is not empty (advice)",
+            "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+            "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
+          }
+        ]
+      },
+      {
+        "path": ".github/workflows/schedule-reliability.yml",
+        "findings": []
+      },
+      {
+        "path": ".github/workflows/self-check-template.yml",
+        "findings": [
+          {
+            "line": 16,
+            "severity": "low",
+            "title": "Top permission block is not empty (advice)",
+            "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
+            "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
+          }
+        ]
+      },
+      {
+        "path": ".github/workflows/self-check.yml",
+        "findings": []
+      },
+      {
+        "path": ".github/workflows/weekly-audit.yml",
+        "findings": []
+      }
+    ],
+    "unreadable_files": []
+  }
+}

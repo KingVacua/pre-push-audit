@@ -12,10 +12,13 @@ the fixed items, and the date of the last monthly report.
 
 The command prints one line per customer: start date, number of fixes, and
 last report date. The made-up `EXAMPLE-` folder is skipped in status output
-and counts. A customer with no report, or with a last report more than
-32 days old, is marked `OVERDUE`. Without `--strict` the command exits 0 even
-when a customer is overdue. With `--strict` it exits 1 when any customer is
-overdue. A folder with a missing or invalid field exits 2 and names the folder.
+and counts. A customer with no report, or with a last report more than 32 days
+old, is marked `OVERDUE`. A customer with no report file in `reports/` for the
+current month, or with a last report from an earlier month when the folder has
+no `reports/` folder, is marked `NO REPORT FOR YYYY-MM`. Without `--strict` the
+command exits 0 even when a customer needs a report. With `--strict` it exits 1
+when any customer is overdue or has no report for the current month. A folder
+with a missing or invalid field exits 2 and names the folder.
 
 Plain Python 3, no third-party packages.
 """
@@ -54,6 +57,7 @@ NO_REPORT = {"", "-", "none", "never", "no report", "n/a", "na"}
 KEY_LINE = re.compile(r"^\s*(?:[-*]\s*)?([A-Za-z][A-Za-z0-9 _-]*?)\s*:\s*(.*?)\s*$")
 HEADING = re.compile(r"^\s*##\s+(.+?)\s*$")
 BULLET = re.compile(r"^\s*[-*]\s+(.+?)\s*$")
+MONTHLY_REPORT = re.compile(r"(?<![0-9])(\d{4}-\d{2})(?:-\d{2})?\.md$")
 
 
 def _normalize_key(text):
@@ -159,6 +163,8 @@ def _read_customer(folder, path):
 
     if errors:
         return None, errors
+    folder_path = os.path.dirname(path)
+    report_months = monthly_report_months(folder_path)
     return (
         {
             "folder": folder,
@@ -168,9 +174,28 @@ def _read_customer(folder, path):
             "day_1_findings": fields["Day 1 findings"],
             "fixes": fixes,
             "last_report": fields["Last monthly report"],
+            "reports_dir_exists": report_months is not None,
+            "report_months": report_months or [],
         },
         [],
     )
+
+
+def monthly_report_months(folder_path):
+    """Return the report months in one customer folder, or None when absent."""
+    reports_dir = os.path.join(folder_path, "reports")
+    if not os.path.isdir(reports_dir):
+        return None
+    months = set()
+    try:
+        names = os.listdir(reports_dir)
+    except OSError:
+        return []
+    for name in names:
+        match = MONTHLY_REPORT.search(name)
+        if match:
+            months.add(match.group(1))
+    return sorted(months)
 
 
 def load_customers(customers_dir=CUSTOMERS_DIR):
@@ -212,8 +237,22 @@ def is_overdue(record, today):
     return (today - last).days > OVERDUE_DAYS
 
 
+def has_report_for_month(record, today):
+    """True when the customer has a report for the current month."""
+    month = today.strftime("%Y-%m")
+    if record.get("reports_dir_exists"):
+        return month in set(record.get("report_months") or [])
+    last = record.get("last_report")
+    return last is not None and last.strftime("%Y-%m") == month
+
+
+def missing_current_month(record, today):
+    """True when the customer has no report for the current month."""
+    return not has_report_for_month(record, today)
+
+
 def format_line(record, today):
-    """One line for one customer, with an OVERDUE flag when needed."""
+    """One line for one customer, with OVERDUE and current-month flags."""
     last = record["last_report"]
     last_text = last.isoformat() if last else "none"
     line = "%s: start %s, fixes %d, last report %s" % (
@@ -227,6 +266,8 @@ def format_line(record, today):
             line += " (OVERDUE: no report)"
         else:
             line += " (OVERDUE: %d days)" % (today - last).days
+    if missing_current_month(record, today):
+        line += " (NO REPORT FOR %s)" % today.strftime("%Y-%m")
     return line
 
 
@@ -276,8 +317,12 @@ def main(argv=None, today=None):
     if not records:
         print("No customer folders.")
         return 0
-    overdue = [record for record in records if is_overdue(record, today)]
-    if args.strict and overdue:
+    needing_report = [
+        record
+        for record in records
+        if is_overdue(record, today) or missing_current_month(record, today)
+    ]
+    if args.strict and needing_report:
         return 1
     return 0
 

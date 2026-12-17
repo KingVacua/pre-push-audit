@@ -1,0 +1,527 @@
+#!/usr/bin/env python3
+"""Write a monthly report for every active customer folder.
+
+Usage:
+    python3 scripts/customers_watch.py --customers-dir customers
+    python3 scripts/customers_watch.py --customers-dir customers --date 2026-12-01
+
+The script reads every real customer folder through `customer_status.py`,
+skips the made-up `EXAMPLE-` folder, scans the customer repository with
+`customer_scan.py`, and writes `customers/<owner>-<repo>/reports/<YYYY-MM>.md`
+and a matching `.json` file with the scan data.
+
+Each report compares the findings with the previous monthly report: findings
+fixed, findings still open, findings new, the worst finding, and one plain line
+for the customer. It also updates `Last monthly report` in the customer README.
+The script never sends mail and never takes payment.
+
+Plain Python 3, no third-party packages.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime as dt
+import json
+import os
+import re
+import sys
+
+import customer_dispatch
+import customer_scan
+import customer_status
+import customer_trial
+
+REPORT_MONTH = re.compile(r"^(\d{4}-\d{2})\.(?:json|md)$")
+BULLET = re.compile(
+    r"^- (High|Medium|Low): (.*?) — `([^`]+)`, line (\d+)\.\s*(.*)$"
+)
+SEVERITY_LABEL = {"high": "High", "medium": "Medium", "low": "Low"}
+SEVERITY_ORDER = {"low": 1, "medium": 2, "high": 3}
+
+
+def _one_line(value):
+    return " ".join(str(value or "").split())
+
+
+def _reason(error):
+    text = _one_line(error)
+    return text or type(error).__name__
+
+
+def scan_repository(repository, client, date=None):
+    """Read and analyze one repository with the customer scan checks."""
+    files, unreadable = client(repository)
+    files = [
+        item
+        for item in (files or [])
+        if not customer_trial._ignored_path(item.get("path"))
+    ]
+    unreadable = [
+        item
+        for item in (unreadable or [])
+        if not customer_trial._ignored_path(item.get("path"))
+    ]
+    return customer_scan.analyze_repository(
+        repository, files, unreadable, date=date
+    )
+
+
+def flatten_findings(result):
+    """Return every finding as one row with its workflow file path."""
+    rows = []
+    for item in result.get("files") or []:
+        path = str(item.get("path") or "")
+        for finding in item.get("findings") or []:
+            rows.append(
+                {
+                    "file": path,
+                    "line": int(finding.get("line") or 0),
+                    "severity": str(finding.get("severity") or "").lower(),
+                    "title": str(finding.get("title") or "finding"),
+                    "detail": str(finding.get("detail") or ""),
+                    "fix": str(finding.get("fix") or ""),
+                }
+            )
+    return sort_findings(rows)
+
+
+def sort_findings(rows):
+    """Worst findings first, with file and line as a stable tie breaker."""
+    return sorted(
+        rows,
+        key=lambda row: (
+            -SEVERITY_ORDER.get(str(row.get("severity") or "").lower(), 0),
+            str(row.get("file") or ""),
+            int(row.get("line") or 0),
+            str(row.get("title") or ""),
+            str(row.get("detail") or ""),
+        ),
+    )
+
+
+def finding_key(row):
+    """The stable part of a finding used to compare two monthly reports."""
+    return (
+        str(row.get("file") or ""),
+        str(row.get("severity") or "").lower(),
+        str(row.get("title") or ""),
+    )
+
+
+def compare_findings(previous, current):
+    """Split current findings into fixed, still open and new."""
+    previous = list(previous or [])
+    current = list(current or [])
+    previous_count = collections.Counter(finding_key(row) for row in previous)
+    current_count = collections.Counter(finding_key(row) for row in current)
+    fixed_count = previous_count - current_count
+    open_count = previous_count & current_count
+    new_count = current_count - previous_count
+
+    def pick(rows, counts):
+        remaining = collections.Counter(counts)
+        chosen = []
+        for row in sort_findings(rows):
+            key = finding_key(row)
+            if remaining[key] > 0:
+                chosen.append(row)
+                remaining[key] -= 1
+        return chosen
+
+    fixed = pick(previous, fixed_count)
+    still_open = pick(current, open_count)
+    new = pick(current, new_count)
+    return {"fixed": fixed, "still_open": still_open, "new": new}
+
+
+def _normalize_row(row):
+    if not isinstance(row, dict):
+        return None
+    value = {
+        "file": str(row.get("file") or row.get("path") or ""),
+        "line": int(row.get("line") or 0),
+        "severity": str(row.get("severity") or "").lower(),
+        "title": str(row.get("title") or "finding"),
+        "detail": str(row.get("detail") or ""),
+        "fix": str(row.get("fix") or ""),
+    }
+    if not value["file"] or not value["title"]:
+        return None
+    return value
+
+
+def parse_markdown_findings(text):
+    """Read current findings from an older monthly report without JSON data."""
+    rows = []
+    in_current = False
+    saw_section = False
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if line.startswith("## "):
+            heading = line[3:].strip().lower()
+            in_current = (
+                "still open" in heading
+                or "findings new" in heading
+                or heading == "new"
+            )
+            if in_current:
+                saw_section = True
+            continue
+        if saw_section and not in_current:
+            continue
+        match = BULLET.match(line)
+        if not match:
+            continue
+        label, title, path, number, rest = match.groups()
+        detail = rest
+        if "**What to do:**" in detail:
+            detail = detail.split("**What to do:**", 1)[0].strip()
+        rows.append(
+            {
+                "file": path.strip(),
+                "line": int(number),
+                "severity": label.lower(),
+                "title": title.strip(),
+                "detail": detail.strip(),
+                "fix": "",
+            }
+        )
+    return sort_findings(rows)
+
+
+def load_previous_findings(folder, month):
+    """Return (previous month, findings) for the latest older monthly report."""
+    reports_dir = os.path.join(folder, "reports")
+    if not os.path.isdir(reports_dir):
+        return None, []
+    months = []
+    for name in os.listdir(reports_dir):
+        match = REPORT_MONTH.match(name)
+        if match and match.group(1) < month:
+            months.append(match.group(1))
+    if not months:
+        return None, []
+    previous_month = max(months)
+    json_path = os.path.join(reports_dir, previous_month + ".json")
+    if os.path.isfile(json_path):
+        try:
+            with open(json_path, encoding="utf-8") as handle:
+                data = json.load(handle)
+            raw = data.get("findings") if isinstance(data, dict) else None
+            if isinstance(raw, list):
+                rows = [row for row in (_normalize_row(item) for item in raw) if row]
+                return previous_month, sort_findings(rows)
+        except (OSError, ValueError, TypeError):
+            pass
+    markdown_path = os.path.join(reports_dir, previous_month + ".md")
+    try:
+        with open(markdown_path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return previous_month, []
+    return previous_month, parse_markdown_findings(text)
+
+
+def _finding_bullet(row):
+    severity = SEVERITY_LABEL.get(
+        str(row.get("severity") or "").lower(),
+        str(row.get("severity") or "").capitalize(),
+    )
+    line = "- %s: %s — `%s`, line %d." % (
+        severity,
+        _one_line(row.get("title") or "finding"),
+        _one_line(row.get("file") or ""),
+        int(row.get("line") or 0),
+    )
+    detail = _one_line(row.get("detail"))
+    if detail:
+        line += " %s" % detail
+    fix = _one_line(row.get("fix"))
+    if fix:
+        line += " **What to do:** %s" % fix
+    return line
+
+
+def worst_text(row):
+    if not row:
+        return "none"
+    severity = SEVERITY_LABEL.get(
+        str(row.get("severity") or "").lower(),
+        str(row.get("severity") or "").capitalize(),
+    )
+    return "%s — %s in `%s`, line %d" % (
+        severity,
+        _one_line(row.get("title") or "finding"),
+        _one_line(row.get("file") or ""),
+        int(row.get("line") or 0),
+    )
+
+
+def customer_line(repository, month, counts, comparison, worst, has_previous):
+    """One plain line for the customer."""
+    parts = [
+        "%s for %s: %d %s (%d High, %d Medium, %d Low)."
+        % (
+            repository,
+            month,
+            counts["findings"],
+            "finding" if counts["findings"] == 1 else "findings",
+            counts["high"],
+            counts["medium"],
+            counts["low"],
+        )
+    ]
+    if not has_previous:
+        parts.append("This is the first monthly report; there is no previous monthly report to compare with.")
+    parts.extend(
+        [
+            "Findings fixed: %d." % len(comparison["fixed"]),
+            "Findings still open: %d." % len(comparison["still_open"]),
+            "Findings new: %d." % len(comparison["new"]),
+            "Worst finding: %s." % worst_text(worst),
+        ]
+    )
+    return " ".join(parts)
+
+
+def build_report(result, month, previous_month, comparison):
+    """Build the report data shared by the Markdown and JSON files."""
+    current = flatten_findings(result)
+    counts = customer_dispatch.finding_counts(result)
+    worst = current[0] if current else None
+    has_previous = previous_month is not None
+    line = customer_line(
+        result["repository"], month, counts, comparison, worst, has_previous
+    )
+    return {
+        "schema_version": 1,
+        "repository": result["repository"],
+        "repository_url": result.get("repository_url") or "",
+        "month": month,
+        "date": result.get("date") or "",
+        "previous_month": previous_month,
+        "summary": {
+            "files_read": result.get("summary", {}).get("files_read", 0),
+            "findings": counts["findings"],
+            "high": counts["high"],
+            "medium": counts["medium"],
+            "low": counts["low"],
+            "fixed": len(comparison["fixed"]),
+            "still_open": len(comparison["still_open"]),
+            "new": len(comparison["new"]),
+            "worst_level": result.get("summary", {}).get("worst_level", "none"),
+        },
+        "worst_finding": worst,
+        "customer_line": line,
+        "findings": current,
+        "fixed": comparison["fixed"],
+        "still_open": comparison["still_open"],
+        "new": comparison["new"],
+        "scan": result,
+    }
+
+
+def render_markdown(report):
+    """Render one monthly report as plain Markdown."""
+    lines = [
+        "# Monthly report for %s - %s" % (report["repository"], report["month"]),
+        "",
+        "Repository: %s" % report["repository_url"],
+        "Month: %s" % report["month"],
+        "Date: %s" % report["date"],
+        "Previous report: %s"
+        % (report["previous_month"] or "none (first monthly report)"),
+        "",
+        "## One plain line for the customer",
+        "",
+        report["customer_line"],
+        "",
+        "## This month",
+        "",
+        "- Workflow files read: %d" % report["summary"]["files_read"],
+        "- Findings: %d (High %d, Medium %d, Low %d)"
+        % (
+            report["summary"]["findings"],
+            report["summary"]["high"],
+            report["summary"]["medium"],
+            report["summary"]["low"],
+        ),
+        "- Findings fixed: %d" % report["summary"]["fixed"],
+        "- Findings still open: %d" % report["summary"]["still_open"],
+        "- Findings new: %d" % report["summary"]["new"],
+        "- Worst finding: %s" % worst_text(report.get("worst_finding")),
+    ]
+    unreadable = report.get("scan", {}).get("unreadable_files") or []
+    if unreadable:
+        lines.append(
+            "- Workflow files that could not be read: %d. Counts cover only the files that were read."
+            % len(unreadable)
+        )
+        for item in unreadable:
+            lines.append(
+                "- Could not read `%s`: %s."
+                % (item.get("path") or "unknown", item.get("reason") or "could not be read")
+            )
+    lines.extend(["", "## Findings fixed", ""])
+    if report["fixed"]:
+        for row in report["fixed"]:
+            lines.append(_finding_bullet(row))
+    else:
+        lines.append("- None.")
+    lines.extend(["", "## Findings still open", ""])
+    if report["still_open"]:
+        for row in report["still_open"]:
+            lines.append(_finding_bullet(row))
+    else:
+        lines.append("- None.")
+    lines.extend(["", "## Findings new", ""])
+    if report["new"]:
+        for row in report["new"]:
+            lines.append(_finding_bullet(row))
+    else:
+        lines.append("- None.")
+    lines.extend(["", "## Worst finding", ""])
+    if report.get("worst_finding"):
+        lines.append(_finding_bullet(report["worst_finding"]))
+    else:
+        lines.append("- None. No findings were found.")
+    lines.extend(["", "## What was checked", ""])
+    for check in report.get("scan", {}).get("checks") or []:
+        lines.append("- %s" % check)
+    lines.extend(["", "## Files read", ""])
+    files = report.get("scan", {}).get("files") or []
+    if files:
+        for item in files:
+            lines.append("- `%s`" % item.get("path", ""))
+    else:
+        lines.append("- None.")
+    lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def watch_customer(record, customers_dir, client, date):
+    """Scan one customer and write its monthly report and README date."""
+    repository = customer_dispatch.repo_from_record(record)
+    folder = os.path.join(customers_dir, record["folder"])
+    month = date[:7]
+    result = scan_repository(repository, client, date=date)
+    previous_month, previous_findings = load_previous_findings(folder, month)
+    current_findings = flatten_findings(result)
+    comparison = compare_findings(previous_findings, current_findings)
+    report = build_report(result, month, previous_month, comparison)
+
+    reports_dir = os.path.join(folder, "reports")
+    os.makedirs(reports_dir, exist_ok=True)
+    markdown_path = os.path.join(reports_dir, month + ".md")
+    json_path = os.path.join(reports_dir, month + ".json")
+    with open(markdown_path, "w", encoding="utf-8") as handle:
+        handle.write(render_markdown(report))
+    with open(json_path, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2)
+        handle.write("\n")
+
+    readme_path = os.path.join(folder, "README.md")
+    with open(readme_path, encoding="utf-8") as handle:
+        readme = handle.read()
+    new_readme = customer_dispatch.update_readme(readme, date)
+    if new_readme != readme:
+        with open(readme_path, "w", encoding="utf-8") as handle:
+            handle.write(new_readme)
+
+    return {
+        "folder": record["folder"],
+        "repository": repository,
+        "month": month,
+        "report": report,
+        "markdown_path": markdown_path,
+        "json_path": json_path,
+        "line": "Repository: %s. Month: %s. Findings: %d (High %d, Medium %d, Low %d). "
+        "Findings fixed: %d. Findings still open: %d. Findings new: %d. "
+        "Worst level: %s. Report: %s"
+        % (
+            repository,
+            month,
+            report["summary"]["findings"],
+            report["summary"]["high"],
+            report["summary"]["medium"],
+            report["summary"]["low"],
+            report["summary"]["fixed"],
+            report["summary"]["still_open"],
+            report["summary"]["new"],
+            customer_dispatch.worst_level(result),
+            markdown_path,
+        ),
+    }
+
+
+def watch_customers(customers_dir, client, date=None):
+    """Write one monthly report for every real customer folder."""
+    when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
+    dt.date.fromisoformat(when)
+    records, errors = customer_status.load_customers(customers_dir)
+    lines = []
+    outcomes = []
+    failed = False
+    for record in records:
+        if customer_status.is_example_folder(record["folder"]):
+            continue
+        try:
+            outcome = watch_customer(record, customers_dir, client, when)
+        except Exception as error:  # noqa: BLE001 - one bad repository must not stop the rest
+            lines.append(
+                "%s: could not write the monthly report for %s: %s. No report written for %s."
+                % (record["folder"], record.get("repository") or "unknown", _reason(error), when[:7])
+            )
+            failed = True
+            continue
+        outcomes.append(outcome)
+        lines.append(outcome["line"])
+    return {
+        "lines": lines,
+        "outcomes": outcomes,
+        "errors": errors,
+        "failed": failed,
+    }
+
+
+def main(argv=None, client=None, date=None):
+    parser = argparse.ArgumentParser(
+        description="Write a monthly report for every active customer folder."
+    )
+    parser.add_argument(
+        "--customers-dir",
+        default="customers",
+        help="customer folder root (default: customers)",
+    )
+    parser.add_argument(
+        "--date",
+        default=None,
+        help="report date as YYYY-MM-DD (default: today in UTC)",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        when = date or args.date or dt.datetime.now(dt.timezone.utc).date().isoformat()
+        dt.date.fromisoformat(when)
+    except ValueError as error:
+        print("customers watch: date must be YYYY-MM-DD: %s" % error, file=sys.stderr)
+        return 2
+
+    if client is None:
+        client = customer_trial.make_client()
+
+    outcome = watch_customers(args.customers_dir, client, date=when)
+    for line in outcome["lines"]:
+        print(line)
+    for error in outcome["errors"]:
+        print(
+            "customer status: %s: %s" % (error["folder"], error["message"]),
+            file=sys.stderr,
+        )
+    return 1 if outcome["failed"] or outcome["errors"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

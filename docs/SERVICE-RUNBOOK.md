@@ -12,6 +12,7 @@ Customer folder: `customers/<owner>-<repo>/`. Copy `customers/README.md` to
 ## Run from the GitHub app
 
 - Run from the app: open Actions and choose `customer scan` for one repository or `customer monthly` for every customer; click Run workflow, fill the inputs when asked, and tap Run workflow.
+- Monthly reports: open Actions and choose `customers watch` (it runs by hand and on day 1) to write `customers/<owner>-<repo>/reports/<YYYY-MM>.md` for every customer folder except `EXAMPLE-`; read the one plain line for the customer before sending.
 - Choices: `report-only` keeps the report as a run artifact and makes no commit; `report-and-commit` writes the report and customer README to `main`.
 - Artifact: on `report-only`, open the finished run and download the `customer-report` artifact to send the report to the customer.
 
