@@ -28,6 +28,8 @@ class OperationsCheckTest(unittest.TestCase):
         self.write("scripts/check_all.py", "# check\n")
         self.write("status/health.json", "{}\n")
         self.write("docs/OPERATIONS.md", PAGE)
+        self.customers = os.path.join(self.root, "customers")
+        os.makedirs(self.customers)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -142,6 +144,53 @@ class OperationsCheckTest(unittest.TestCase):
             "required customers-watch path `scripts/customers_watch.py` is missing from the service runbook",
             result.stdout,
         )
+
+    def add_customer_report(self, month, mail_text=None):
+        reports = os.path.join(self.customers, "acme-widgets", "reports")
+        os.makedirs(reports, exist_ok=True)
+        with open(os.path.join(reports, month + ".md"), "w", encoding="utf-8") as handle:
+            handle.write("# Monthly report for 2026-12\n")
+        if mail_text is not None:
+            with open(
+                os.path.join(reports, month + "-mail.txt"), "w", encoding="utf-8"
+            ) as handle:
+                handle.write(mail_text)
+
+    def test_missing_customer_mail_body_fails(self):
+        self.add_customer_report("2026-12")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "acme-widgets/reports/2026-12-mail.txt:1: missing mail body",
+            result.stdout,
+        )
+        self.assertIn("K-26", result.stdout)
+
+    def test_customer_mail_body_with_wrong_due_line_fails(self):
+        self.add_customer_report(
+            "2026-12", "Amount due for 2026-12: $0.00 a month.\n"
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not hold the due line", result.stdout)
+        self.assertIn("Amount due for 2026-12: $19.77 a month.", result.stdout)
+        self.assertIn("K-26", result.stdout)
+
+    def test_customer_mail_body_with_due_line_passes(self):
+        self.add_customer_report(
+            "2026-12", "Amount due for 2026-12: $19.77 a month.\n"
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Operations page matches the repository.", result.stdout)
+
+    def test_example_customer_mail_body_is_skipped(self):
+        reports = os.path.join(self.customers, "EXAMPLE-owner-repo", "reports")
+        os.makedirs(reports)
+        with open(os.path.join(reports, "2026-12.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Monthly report\n")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_shipped_file_passes(self):
         result = subprocess.run(

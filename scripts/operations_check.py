@@ -4,8 +4,8 @@
 Fails when:
 - OPERATIONS.md names a workflow, a status file or a script that does not exist;
 - a scheduled workflow in this repository is missing from OPERATIONS.md;
-- the customers-watch workflow, report script, or their docs references are missing,
-  or the workflow does not call the report script.
+- a customer monthly report has no matching `-mail.txt` body, or the body
+  does not hold the amount due line with the price from `MONTHLY_PRICE` (K-26).
 
 Usage:
     python3 scripts/operations_check.py [--root .] [--operations PATH]
@@ -27,6 +27,16 @@ except ImportError:  # pragma: no cover - the script is normally run from script
 
 DEFAULT_OPERATIONS = os.path.join("docs", "OPERATIONS.md")
 SERVICE_RUNBOOK = os.path.join("docs", "SERVICE-RUNBOOK.md")
+REPORT_MONTH = re.compile(r"^(\d{4}-\d{2})\.md$")
+CUSTOMER_MAIL_MISSING = (
+    "missing mail body for the %s report. Write "
+    "`customers/%s/reports/%s-mail.txt` so the owner dues issue does not "
+    "point at a missing file (K-26)."
+)
+CUSTOMER_MAIL_AMOUNT = (
+    "mail body does not hold the due line `%s` for %s. Write the amount from "
+    "`MONTHLY_PRICE` in `scripts/customers_watch.py` (K-26)."
+)
 CUSTOMERS_WATCH_WORKFLOW = ".github/workflows/customers-watch.yml"
 CUSTOMERS_WATCH_SCRIPT = "scripts/customers_watch.py"
 WORKFLOW_DIR = ".github/workflows"
@@ -188,6 +198,60 @@ def check(root, operations_text=None, operations_label=DEFAULT_OPERATIONS):
                             % (runbook_label, rel)
                         )
 
+    findings.extend(check_customer_mail(root))
+    return findings
+
+
+def check_customer_mail(root):
+    """Check that each customer report has a mail body with the amount due."""
+    try:
+        import customers_watch
+        from customer_status import is_example_folder
+    except ImportError:
+        return []
+    customers_dir = os.path.join(root, "customers")
+    if not os.path.isdir(customers_dir):
+        return []
+    findings = []
+    for folder in sorted(os.listdir(customers_dir)):
+        if folder.startswith(".") or is_example_folder(folder):
+            continue
+        folder_path = os.path.join(customers_dir, folder)
+        if not os.path.isdir(folder_path):
+            continue
+        reports_dir = os.path.join(folder_path, "reports")
+        if not os.path.isdir(reports_dir):
+            continue
+        for name in sorted(os.listdir(reports_dir)):
+            match = REPORT_MONTH.match(name)
+            if not match:
+                continue
+            month = match.group(1)
+            rel = "customers/%s/reports/%s-mail.txt" % (folder, month)
+            mail_path = os.path.join(reports_dir, month + "-mail.txt")
+            if not os.path.isfile(mail_path):
+                findings.append(
+                    "%s:1: " % rel
+                    + CUSTOMER_MAIL_MISSING % (month, folder, month)
+                )
+                continue
+            try:
+                with open(mail_path, encoding="utf-8") as handle:
+                    mail = handle.read()
+            except OSError as error:
+                findings.append(
+                    "%s:1: cannot read mail body: %s (K-26)." % (rel, error)
+                )
+                continue
+            due_line = "Amount due for %s: %s." % (
+                month,
+                customers_watch.MONTHLY_PRICE,
+            )
+            if due_line not in mail:
+                findings.append(
+                    "%s:1: " % rel
+                    + CUSTOMER_MAIL_AMOUNT % (due_line, month)
+                )
     return findings
 
 
