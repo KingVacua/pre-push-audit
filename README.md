@@ -80,6 +80,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_test_customers.py` | Test customer guard — rule P28: no test in `tests/` reads the live `customers/` folder or real customer data; use a temp folder or fixture and keep `EXAMPLE-` out of counts, status and strict checks |
 | `reports/no-automated-guard.md` | Causes with no automated check yet, newest first; written by `scripts/knowledge_check.py --write-report` |
 | `reports/cause-discovery-2026-12-17.md` | Cause discovery pass for the 14 days ending 2026-12-17: every failed main run, failing job/step, key log line and cause |
+| `reports/guard-breaks-2026-12-17.md` | Guard break audit: every P rule and wired checker with the break test that makes it fail and the damage it simulates; `tests/test_guard_breaks.py` fails when a rule or wired checker has no passing break row or its test is missing |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
 | `scripts/check_self_check_drift.py` | Self-check template guard — rule P22: every repo's self-check template must match the canonical copy and render its committed workflow |

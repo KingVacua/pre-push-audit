@@ -164,6 +164,48 @@ class VacuaIntervalRegistryTest(unittest.TestCase):
             found,
         )
 
+    def test_invalid_registry_card_tier_fails_k32(self):
+        self.cards["plain.yml"]["tier"] = "admin"
+        self.fixture()
+        found = self.check()
+        self.assertTrue(
+            any(
+                "plain.yml" in item
+                and "has tier `admin`" in item
+                and "K-32" in item
+                for item in found
+            ),
+            found,
+        )
+
+    def test_registry_card_missing_kind_and_bad_lists_fails_k32(self):
+        del self.cards["plain.yml"]["kind"]
+        self.cards["plain.yml"]["reads"] = "repo"
+        self.cards["plain.yml"]["writes"] = ["branch", ""]
+        self.fixture()
+        found = self.check()
+        self.assertTrue(
+            any("plain.yml" in item and "needs a non-empty `kind`" in item for item in found),
+            found,
+        )
+        self.assertTrue(
+            any("plain.yml" in item and "has a `reads` value that is not a list of names" in item for item in found),
+            found,
+        )
+        self.assertTrue(
+            any("plain.yml" in item and "has a `writes` value that is not a list of names" in item for item in found),
+            found,
+        )
+
+    def test_registry_card_missing_reads_list_fails_k32(self):
+        del self.cards["plain.yml"]["reads"]
+        self.fixture()
+        found = self.check()
+        self.assertTrue(
+            any("plain.yml" in item and "missing the `reads` list" in item for item in found),
+            found,
+        )
+
     def test_stale_registry_card_fails_k32(self):
         self.cards["gone.yml"] = make_cards()["plain.yml"]
         self.fixture()
