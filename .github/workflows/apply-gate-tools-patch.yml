@@ -16,7 +16,7 @@ jobs:
         with:
           ref: guard-k3-gate-tools
           fetch-depth: 0
-      - name: Apply the patch and remove the temporary workflow
+      - name: Apply the patch and remove the temporary files
         run: |
           set -euo pipefail
           if [ ! -f .github/workflows/apply-gate-tools-patch.yml ]; then
@@ -25,8 +25,13 @@ jobs:
           fi
           cat .p41-patch-1.b64 .p41-patch-2.b64 .p41-patch-3.b64 | sed 's/ZMkiejU/ZMskiejU/' | base64 -d | gunzip > /tmp/gate-tools.patch
           git apply --index /tmp/gate-tools.patch
-          git rm -f .github/workflows/apply-gate-tools-patch.yml .p41-patch-1.b64 .p41-patch-2.b64 .p41-patch-3.b64
+          git reset -q HEAD -- .github/workflows/check-workflows.yml
+          git checkout HEAD -- .github/workflows/check-workflows.yml
+          git rm -f .p41-patch-1.b64 .p41-patch-2.b64 .p41-patch-3.b64
           git config user.name "KingVacua"
           git config user.email "powellmonty13@gmail.com"
           git commit -m "Guard K-3 gate tools with P41"
-          git push origin HEAD:guard-k3-gate-tools
+          if ! git push origin HEAD:guard-k3-gate-tools 2>/tmp/push.err; then
+            echo "::error title=push failed::$(head -c 500 /tmp/push.err | tr '\n' ' ')"
+            exit 1
+          fi
