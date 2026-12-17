@@ -454,6 +454,8 @@ def _write_github_output(outcome):
         for key in ("folder", "repository", "state"):
             value = str(outcome.get(key) or "").replace("\n", " ")
             handle.write("%s=%s\n" % (key, value))
+        created = "true" if outcome.get("created") else "false"
+        handle.write("created=%s\n" % created)
 
 
 def main(argv=None, client=None):

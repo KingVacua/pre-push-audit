@@ -42,7 +42,7 @@ jobs:
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "customer-intake.yml")
 MANUAL_WORKFLOW = os.path.join(ROOT, ".github", "workflows", "customer-onboard.yml")
 MANUAL_WORKFLOW_SHA256 = (
-    "4f7bd6738745a11b8655f38f6fda687a1d5f9d6335927a2cae2f9ac79d2243d9"
+    "628a1afcd745d568a32d321517f3361619ce12f15dddf106ce3479ab63ff5ffc"
 )
 
 
@@ -159,7 +159,9 @@ class CustomerIntakeWorkflowTest(unittest.TestCase):
             self.assertNotIn(forbidden, events)
         self.assertEqual(self.doc.data.get("permissions"), "{}")
         job = self.doc.data["jobs"]["intake"]
-        self.assertEqual(job.get("permissions"), {"contents": "write"})
+        self.assertEqual(
+            job.get("permissions"), {"contents": "write", "issues": "write"}
+        )
         for marker in (
             "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
             "persist-credentials: false",
@@ -167,6 +169,7 @@ class CustomerIntakeWorkflowTest(unittest.TestCase):
             "--request",
             "--refuse-existing",
             "scripts/first_report.py",
+            "scripts/new_customer_issue.py",
             "GITHUB_STEP_SUMMARY",
             "git push --quiet origin HEAD:main",
         ):
