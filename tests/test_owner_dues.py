@@ -91,7 +91,16 @@ class OwnerDuesTest(unittest.TestCase):
                     encoding="utf-8",
                 ) as handle:
                     handle.write(
-                        "Amount due for %s: %s.\n" % (month, customers_watch.MONTHLY_PRICE)
+                        "Hello,\n\n"
+                        "Your monthly report for %s for %s is ready.\n\n"
+                        "Amount due for %s: %s.\n\n"
+                        "The owner will follow up with a payment link.\n"
+                        % (
+                            name.replace("-", "/", 1),
+                            month,
+                            month,
+                            customers_watch.MONTHLY_PRICE,
+                        )
                     )
         return folder
 

@@ -280,7 +280,9 @@ def customer_gaps(customers_dir, month, folder):
     return checks["report"] + checks["json"] + checks["mail"]
 
 
-def dues_gaps(month, customers, dues_issue_present, dues_issue=None):
+def dues_gaps(
+    month, customers, dues_issue_present, dues_issue=None, check_summary=True
+):
     """Return one plain line per gap in the owner dues issue for the month."""
     if isinstance(dues_issue_present, dict) and dues_issue is None:
         dues_issue = dues_issue_present
@@ -309,6 +311,48 @@ def dues_gaps(month, customers, dues_issue_present, dues_issue=None):
                 gaps.append(
                     "Owner dues issue body is missing customer folder "
                     "customers/%s/." % folder
+                )
+        if check_summary:
+            expected_count = len(customers)
+            count_match = re.search(r"(?m)^Customers:\s*(\d+)\.\s*$", body)
+            if not count_match:
+                gaps.append(
+                    "Owner dues issue body is missing customer count line."
+                )
+            elif int(count_match.group(1)) != expected_count:
+                gaps.append(
+                    "Owner dues issue has wrong customer count: expected %d, "
+                    "got %s." % (expected_count, count_match.group(1))
+                )
+            expected_total = owner_dues.format_amount(
+                owner_dues.monthly_amount() * expected_count
+            )
+            total_match = re.search(
+                r"(?m)^Total due:\s*(\$[0-9]+(?:\.[0-9]+)?)\s+for\s+"
+                r"(\d{4}-\d{2})\.\s*$",
+                body,
+            )
+            if not total_match:
+                gaps.append(
+                    "Owner dues issue body is missing total due line for %s."
+                    % month
+                )
+            else:
+                if total_match.group(1) != expected_total:
+                    gaps.append(
+                        "Owner dues issue has wrong total due: expected %s, "
+                        "got %s." % (expected_total, total_match.group(1))
+                    )
+                if total_match.group(2) != month:
+                    gaps.append(
+                        "Owner dues issue total due names wrong month: expected "
+                        "%s, got %s." % (month, total_match.group(2))
+                    )
+            amount_line = "Amount due: %s per customer." % MONTHLY_PRICE
+            if amount_line not in body:
+                gaps.append(
+                    "Owner dues issue body is missing amount due line: %s."
+                    % amount_line
                 )
     return gaps
 
@@ -432,6 +476,20 @@ def check_month(
     title = issue_title(month)
     marker = issue_marker(month)
     existing = find_marker_issue(issues, marker)
+    if existing is not None:
+        existing_title = str(existing.get("title") or "")
+        if existing_title != title:
+            raise ApiError(
+                'existing money watchdog issue #%s has wrong month in title: '
+                'expected "%s", got "%s".'
+                % (existing.get("number"), title, existing_title)
+            )
+        existing_body = str(existing.get("body") or "")
+        if ("# %s" % title) not in existing_body:
+            raise ApiError(
+                "existing money watchdog issue #%s body names the wrong month: "
+                'expected "%s".' % (existing.get("number"), title)
+            )
 
     if existing is not None and str(existing.get("state") or "open").lower() == "closed":
         number = existing.get("number")
@@ -628,7 +686,9 @@ def main(argv=None, client=None, month=None):
         print("money cycle: %s" % _reason(error), file=sys.stderr)
         return 1
     print(outcome["line"])
-    return 0
+    for gap in outcome.get("gaps") or []:
+        print("money cycle: %s" % gap)
+    return 1 if outcome.get("gaps") else 0
 
 
 if __name__ == "__main__":

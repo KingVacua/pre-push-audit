@@ -102,6 +102,14 @@ def due_issue(month, customers=None, state="open", number=50):
         "<!-- owner-dues:%s -->" % month,
         "# %s" % title,
         "",
+        "Amount due: %s per customer." % check_money_cycle.MONTHLY_PRICE,
+        "Customers: %d." % len(customers),
+        "Total due: %s for %s."
+        % (
+            owner_dues.format_amount(owner_dues.monthly_amount() * len(customers)),
+            month,
+        ),
+        "",
         "## Customers",
         "",
     ]
@@ -208,7 +216,7 @@ class MoneySummaryTest(unittest.TestCase):
         self.add_customer("acme-widgets", mail_text=None)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
@@ -236,7 +244,7 @@ class MoneySummaryTest(unittest.TestCase):
         self.add_customer("acme-widgets", report_text=None)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         first_body = client.opened[0]["body"]
         self.assertIn(
@@ -325,7 +333,7 @@ class MoneySummaryTest(unittest.TestCase):
         ) as handle:
             handle.write("")
         code, out, err = self.run_main(client2, extra=["--dry-run"])
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(client2.patches, [])
         self.assertIn("Dry run: would update issue #100", out)
 

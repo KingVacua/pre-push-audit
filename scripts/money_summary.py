@@ -65,11 +65,18 @@ def collect_facts(customers_dir, month, customers, issues):
     dues_state = "missing"
     if dues_issue is not None:
         dues_state = str(dues_issue.get("state") or "open").lower()
+    summary_gaps = check_money_cycle.dues_gaps(
+        month, customers, dues_present, dues_issue=dues_issue
+    )
     rows = []
     for folder in customers:
         checks = check_money_cycle.customer_checks(customers_dir, month, folder)
         dues_gaps = check_money_cycle.dues_gaps(
-            month, [folder], dues_present, dues_issue=dues_issue
+            month,
+            [folder],
+            dues_present,
+            dues_issue=dues_issue,
+            check_summary=False,
         )
         rows.append(
             {
@@ -79,7 +86,12 @@ def collect_facts(customers_dir, month, customers, issues):
                 "dues": dues_gaps,
             }
         )
-    return {"month": month, "customers": rows, "dues_state": dues_state}
+    return {
+        "month": month,
+        "customers": rows,
+        "dues_state": dues_state,
+        "summary_gaps": summary_gaps,
+    }
 
 
 def render_body(month, facts):
@@ -94,9 +106,14 @@ def render_body(month, facts):
         "Price: %s." % MONTHLY_PRICE,
         "Total due for %s: %s." % (month, owner_dues.format_amount(total)),
         "",
-        "## Customers",
-        "",
     ]
+    if facts.get("summary_gaps"):
+        lines.append(
+            "Dues issue summary fail: %s." % " ".join(facts["summary_gaps"])
+        )
+    else:
+        lines.append("Dues issue summary pass.")
+    lines.extend(["", "## Customers", ""])
     for row in facts["customers"]:
         lines.append(
             "- `%s`: %s; %s; %s. Dues issue state: %s."
@@ -128,6 +145,7 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
             "customers": [],
             "facts": None,
             "body": "",
+            "gaps": [],
             "action": "none",
             "line": "No customer folders. No issue opened.",
         }
@@ -135,6 +153,11 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
     issues = check_money_cycle.list_issues(client, repo)
     facts = collect_facts(customers_dir, month, customers, issues)
     body = render_body(month, facts)
+    gaps = list(facts.get("summary_gaps") or [])
+    for row in facts["customers"]:
+        gaps.extend(row["report"])
+        gaps.extend(row["mail"])
+        gaps.extend(row["dues"])
     title = issue_title(month)
     existing = check_money_cycle.find_marker_issue(issues, issue_marker(month))
 
@@ -145,6 +168,7 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
                 "customers": customers,
                 "facts": facts,
                 "body": body,
+                "gaps": gaps,
                 "action": "dry-run-open",
                 "line": 'Dry run: would open issue "%s" for %s.' % (title, month),
             }
@@ -161,6 +185,7 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
             "customers": customers,
             "facts": facts,
             "body": body,
+            "gaps": gaps,
             "action": "opened",
             "issue": created,
             "line": "Opened issue %s for %s%s"
@@ -176,6 +201,7 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
             "customers": customers,
             "facts": facts,
             "body": body,
+            "gaps": gaps,
             "action": "none",
             "issue": existing,
             "line": "Issue %s for %s already has the same summary; nothing done."
@@ -187,6 +213,7 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
             "customers": customers,
             "facts": facts,
             "body": body,
+            "gaps": gaps,
             "action": "dry-run-update",
             "issue": existing,
             "line": "Dry run: would update issue %s for %s because the facts changed."
@@ -200,6 +227,7 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
         "customers": customers,
         "facts": facts,
         "body": body,
+        "gaps": gaps,
         "action": "updated",
         "issue": existing,
         "line": "Updated issue %s for %s because the facts changed."
@@ -267,7 +295,9 @@ def main(argv=None, client=None, month=None):
         print("money summary: %s" % check_money_cycle._reason(error), file=sys.stderr)
         return 1
     print(outcome["line"])
-    return 0
+    for gap in outcome.get("gaps") or []:
+        print("money summary: %s" % gap)
+    return 1 if outcome.get("gaps") else 0
 
 
 if __name__ == "__main__":

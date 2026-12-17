@@ -41,6 +41,8 @@ DEFAULT_OWNER = "KingVacua"
 DEFAULT_REPO = "KingVacua/pre-push-audit"
 PRICE_AMOUNT = re.compile(r"\$([0-9]+(?:\.[0-9]+)?)")
 MARKER = "owner-dues:%s"
+PAYMENT_LINK_LINE = "The owner will follow up with a payment link."
+MAIL_AMOUNT_LINE = "Amount due for %s: %s."
 
 
 class ApiError(Exception):
@@ -108,6 +110,94 @@ def issue_title(month):
         format_amount(monthly_amount()),
         month,
     )
+
+
+def repository_name(value):
+    """Return owner/name from a repository URL or plain name."""
+    text = str(value or "").strip().rstrip("/")
+    for prefix in ("https://github.com/", "http://github.com/"):
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+            break
+    if text.endswith(".git"):
+        text = text[:-4]
+    return text
+
+
+def body_names_folder(body, folder):
+    """True when the issue body names one customer folder."""
+    text = str(body or "")
+    if "customers/%s/" % folder in text:
+        return True
+    pattern = r"(?<![A-Za-z0-9._-])%s(?![A-Za-z0-9._-])" % re.escape(folder)
+    return re.search(pattern, text) is not None
+
+
+def customer_problems(customers_dir, month):
+    """Return plain problem lines for bad customer README or mail data."""
+    problems = []
+    try:
+        records, errors = customer_status.load_customers(customers_dir)
+    except OSError as error:
+        return ["cannot read customer folder: %s" % _reason(error)]
+    for error in errors:
+        if customer_status.is_example_folder(error.get("folder")):
+            continue
+        problems.append(
+            "customer %s: %s" % (error.get("folder"), error.get("message"))
+        )
+    expected = monthly_amount()
+    for record in records:
+        folder = record.get("folder")
+        if customer_status.is_example_folder(folder):
+            continue
+        price = str(record.get("price") or "")
+        match = PRICE_AMOUNT.search(price)
+        amount = None
+        if match:
+            try:
+                amount = Decimal(match.group(1))
+            except InvalidOperation:
+                amount = None
+        if amount is None or amount != expected:
+            problems.append(
+                "customer %s has wrong price: %s, expected %s."
+                % (folder, price or "missing", MONTHLY_PRICE)
+            )
+        mail_path = os.path.join(
+            customers_dir, folder, "reports", month + "-mail.txt"
+        )
+        if not os.path.isfile(mail_path):
+            continue
+        try:
+            with open(mail_path, encoding="utf-8") as handle:
+                mail_text = handle.read()
+        except OSError as error:
+            problems.append(
+                "customer %s mail body cannot be read: %s."
+                % (folder, _reason(error))
+            )
+            continue
+        if PAYMENT_LINK_LINE not in mail_text:
+            problems.append(
+                "customer %s mail body is missing the payment-link line: "
+                "customers/%s/reports/%s-mail.txt."
+                % (folder, folder, month)
+            )
+        if (MAIL_AMOUNT_LINE % (month, MONTHLY_PRICE)) not in mail_text:
+            problems.append(
+                "customer %s mail body has wrong or missing amount line for %s: "
+                "customers/%s/reports/%s-mail.txt."
+                % (folder, month, folder, month)
+            )
+        repository = repository_name(record.get("repository"))
+        if repository and repository not in mail_text:
+            problems.append(
+                "customer %s mail body is missing the customer repo name %s: "
+                "customers/%s/reports/%s-mail.txt."
+                % (folder, repository, folder, month)
+            )
+    return problems
 
 
 def missing_mail_bodies(customers, month, customers_dir):
@@ -179,10 +269,12 @@ def render_body(customers, month, customers_dir="customers"):
 
 
 def find_existing_issue(issues, month, title):
-    """Return the first issue for this month, or None."""
+    """Return the first open issue for this month, or None."""
     marker = MARKER % month
     for issue in issues:
         if not isinstance(issue, dict):
+            continue
+        if str(issue.get("state") or "open").lower() == "closed":
             continue
         if str(issue.get("title") or "") == title:
             return issue
@@ -279,11 +371,30 @@ def open_monthly_issue(customers_dir, repo, owner, date, client):
             "issue": None,
             "line": "No customer folders. No issue opened.",
         }
+    problems = customer_problems(customers_dir, month)
+    if problems:
+        raise ValueError("; ".join(problems))
     title = issue_title(month)
     body = render_body(customers, month, customers_dir)
     issues = list_issues(client, repo)
     existing = find_existing_issue(issues, month, title)
     if existing is not None:
+        existing_body = str(existing.get("body") or "")
+        missing_customers = [
+            folder
+            for folder in customers
+            if not body_names_folder(existing_body, folder)
+        ]
+        if missing_customers:
+            raise ValueError(
+                "existing owner dues issue #%s is missing customer %s."
+                % (
+                    existing.get("number"),
+                    ", ".join(
+                        "customers/%s/" % folder for folder in missing_customers
+                    ),
+                )
+            )
         number = existing.get("number")
         label = "#%s" % number if number else "an issue"
         return {
