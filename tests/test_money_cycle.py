@@ -54,6 +54,7 @@ class FakeClient:
             "title": payload["title"],
             "body": payload["body"],
             "state": "open",
+            "assignees": payload.get("assignees", []),
             "html_url": "https://github.com/%s/issues/%d"
             % (REPO, 100 + len(self.opened)),
         }
@@ -147,6 +148,14 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertNotIn("Report missing or empty", body)
         self.assertNotIn("Owner dues issue missing", body)
         self.assertIn("sends no mail and takes no money", body)
+
+    def test_gap_issue_is_assigned_to_kingvacua(self):
+        self.add_customer("acme-widgets", mail_text=None)
+        client = FakeClient([due_issue(MONTH)])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.opened), 1)
+        self.assertEqual(client.opened[0]["assignees"], ["KingVacua"])
 
     def test_missing_report_is_named(self):
         self.add_customer("acme-widgets", report_text=None)
@@ -273,6 +282,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("cron: '15 12 1 * *'", workflow)
         self.assertIn("python3 scripts/check_money_cycle.py", workflow)
+        self.assertIn("--owner KingVacua", workflow)
         self.assertIn("group: money-watchdog", workflow)
         self.assertIn("permissions: {}", workflow)
         self.assertIn("contents: read", workflow)
