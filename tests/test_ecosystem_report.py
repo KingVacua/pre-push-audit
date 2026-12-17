@@ -329,18 +329,23 @@ class EcosystemReportTest(unittest.TestCase):
                 "## Fixed\n\n"
                 "- 2026-12-01: Pinned one action.\n"
             )
+        shutil.copytree(
+            os.path.join(ROOT, "customers", "EXAMPLE-owner-repo"),
+            os.path.join(customers, "EXAMPLE-owner-repo"),
+        )
         client = FakeClient({"KingVacua/Alpha": repo_data()})
         code, _out, err = self.run_main(client, customers_dir=customers)
         self.assertEqual(code, 0, err)
         markdown = self.read_md()
         self.assertIn("## Customers", markdown)
+        self.assertNotIn("EXAMPLE-owner-repo", markdown)
         self.assertIn(
             "- acme-old: start 2026-12-16, fixes 1, last report 2026-11-01 (OVERDUE: 45 days)",
             markdown,
         )
         self.assertIn("NO REPORT FOR 2026-12", markdown)
         payload = self.read_json()
-        self.assertEqual(payload["customers"][0]["folder"], "acme-old")
+        self.assertEqual([row["folder"] for row in payload["customers"]], ["acme-old"])
         self.assertTrue(payload["customers"][0]["overdue"])
         self.assertTrue(payload["customers"][0]["missing_current_month"])
         self.assertEqual(payload["customers"][0]["report_month"], "2026-12")
@@ -381,10 +386,13 @@ class EcosystemReportTest(unittest.TestCase):
 
     def test_example_customer_is_not_listed(self):
         self.write_contract(["KingVacua/Alpha"])
-        client = FakeClient({"KingVacua/Alpha": repo_data()})
-        code, _out, err = self.run_main(
-            client, customers_dir=os.path.join(ROOT, "customers")
+        customers = os.path.join(self.tmp, "customers")
+        shutil.copytree(
+            os.path.join(ROOT, "customers", "EXAMPLE-owner-repo"),
+            os.path.join(customers, "EXAMPLE-owner-repo"),
         )
+        client = FakeClient({"KingVacua/Alpha": repo_data()})
+        code, _out, err = self.run_main(client, customers_dir=customers)
         self.assertEqual(code, 0, err)
         markdown = self.read_md()
         self.assertNotIn("EXAMPLE-owner-repo", markdown)

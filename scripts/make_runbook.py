@@ -29,7 +29,10 @@ DEFAULT_OUT = os.path.join("docs", "RUNBOOK.md")
 HEADING = re.compile(
     r"^(?P<date>\d{4}-\d{2}-\d{2})\s+-\s+(?P<title>.+?)\s+\(K-(?P<num>\d+)\)\s+-\s+(?P<repos>.+?)\s*$"
 )
-SECTION = re.compile(r"^(Cause|Evidence|Fix|Rule|Decision|Final shape|Check first)(?: \(K-\d+\))?:\s*(.*)$")
+SECTION = re.compile(
+    r"^(Seen|Symptom|Cause|Evidence|Fixed by|Did not work|Prevention|Guard|"
+    r"Fix|Rule|Decision|Final shape|Check first)(?: \(K-\d+\))?:\s*(.*)$"
+)
 PATH_TOKEN = re.compile(
     r"(?<![\w/.-])("
     r"(?:\.github|scripts|tests|hooks|plans|contract|uptime|docs|status|reports)/[A-Za-z0-9_./-]+"
@@ -179,8 +182,8 @@ def check_steps(entry):
     explicit = clean(section(entry, "check_first"))
     if explicit:
         return [explicit]
-    rule = clean(section(entry, "rule"))
-    fix = clean(section(entry, "fix"))
+    rule = clean(section(entry, "prevention") or section(entry, "rule"))
+    fix = clean(section(entry, "fixed_by") or section(entry, "fix"))
     cause = clean(section(entry, "cause"))
     steps = []
 
@@ -218,12 +221,12 @@ def check_steps(entry):
 
 def web_fix(entry):
     """Return (text, kind) for a GitHub web-page fix, or ask Buffy."""
-    for name in ("fix", "decision", "rule", "cause", "evidence"):
+    for name in ("fixed_by", "fix", "decision", "prevention", "rule", "cause", "evidence"):
         text = clean(section(entry, name))
         for sentence in re.split(r"(?<=[.!?])\s+", text):
             if re.search(r"\b(Settings|web page|page|field)\b", sentence, re.IGNORECASE):
                 return sentence.strip(), "page"
-    for name in ("rule", "fix"):
+    for name in ("prevention", "rule", "fixed_by", "fix"):
         text = clean(section(entry, name))
         dispatch = re.search(r"(\bdispatch\b[^.;]*?\bby hand(?: first)?\b)", text, re.IGNORECASE)
         if dispatch:
@@ -237,7 +240,12 @@ def web_fix(entry):
 
 def needs_owner_setting(entry):
     """True when the fix tells the owner to create a secret or setting."""
-    text = " ".join((clean(section(entry, "fix")), clean(section(entry, "decision"))))
+    text = " ".join(
+        (
+            clean(section(entry, "fixed_by") or section(entry, "fix")),
+            clean(section(entry, "decision")),
+        )
+    )
     return bool(
         re.search(
             r"\b(add|create|make|set)\b[^.]*\b(secret|variable|ruleset|branch protection|"
@@ -251,7 +259,7 @@ def needs_owner_setting(entry):
 def repo_fix(entry):
     """The scripts or files to change, taken from the entry."""
     paths = []
-    for name in ("fix", "decision", "rule", "cause"):
+    for name in ("fixed_by", "fix", "decision", "prevention", "rule", "cause"):
         for path in paths_in(section(entry, name)):
             if path not in paths:
                 paths.append(path)

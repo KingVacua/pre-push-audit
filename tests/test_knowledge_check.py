@@ -1,0 +1,250 @@
+"""Tests for the CI knowledge base checker and its report."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+sys.path.insert(0, SCRIPTS)
+
+import check_all  # noqa: E402
+import knowledge_check as kc  # noqa: E402
+
+RULES = "# Rules\n\n| Rule | Check |\n| --- | --- |\n" + "".join(
+    "| P%d | Rule %d |\n" % (number, number) for number in range(1, 27)
+)
+
+GOOD = """# CI causes
+
+## 2026-12-16 - a sample cause (K-1) - pre-push-audit
+
+Seen: 2026-12-16
+
+Symptom: the sample check failed.
+
+Cause (K-1): a bad command ran.
+
+Evidence: run 123456789, job 123, step `Check`.
+
+Fixed by: change `scripts/example.py`.
+
+Did not work: retrying the same command.
+
+Prevention (K-1): test the command in its real argument order.
+
+Guard: P1
+
+Status: closed.
+"""
+
+FIELD_LINES = (
+    ("seen", "Seen:"),
+    ("symptom", "Symptom:"),
+    ("cause", "Cause"),
+    ("evidence", "Evidence:"),
+    ("fixed by", "Fixed by:"),
+    ("did not work", "Did not work:"),
+    ("prevention", "Prevention"),
+    ("status", "Status:"),
+)
+
+
+def without_line(text, prefix):
+    lines = [line for line in text.splitlines() if not line.startswith(prefix)]
+    return "\n".join(lines) + "\n"
+
+
+def manual_entry(number=1, date="2026-12-14", title="old manual cause"):
+    return """## %s - %s (K-%d) - SomeRepo
+
+Seen: %s
+
+Symptom: it failed.
+
+Cause (K-%d): a cause.
+
+Evidence: run 1.
+
+Fixed by: a fix.
+
+Did not work: a try.
+
+Prevention (K-%d): a rule.
+
+Guard: manual - no checker rule covers this yet.
+
+Status: closed.
+""" % (date, title, number, date, number, number)
+
+
+class KnowledgeCheckTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.causes = os.path.join(self.tmp, "plans", "knowledge", "ci-causes.md")
+        self.rules = os.path.join(self.tmp, "README.md")
+        self.report = os.path.join(self.tmp, "reports", "no-automated-guard.md")
+        self.write(self.causes, GOOD)
+        self.write(self.rules, RULES)
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def run_main(self, *extra):
+        return subprocess.run(
+            [
+                sys.executable,
+                os.path.join(SCRIPTS, "knowledge_check.py"),
+                "--root",
+                self.tmp,
+                *extra,
+            ],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_good_entry_and_contiguous_rules_pass(self):
+        self.assertEqual(kc.check_findings(GOOD, RULES), [])
+
+    def test_each_missing_field_names_the_entry_and_the_field(self):
+        for field_name, prefix in FIELD_LINES:
+            with self.subTest(field=field_name):
+                broken = without_line(GOOD, prefix)
+                findings = kc.check_findings(broken, RULES)
+                text = "\n".join(message for _label, _line, message in findings)
+                self.assertIn("K-1", text)
+                self.assertIn("missing field '%s'" % field_name, text)
+
+    def test_an_empty_field_is_a_missing_field(self):
+        broken = GOOD.replace("Symptom: the sample check failed.", "Symptom: ")
+        findings = kc.check_findings(broken, RULES)
+        self.assertTrue(any("missing field 'symptom'" in message for _l, _n, message in findings))
+
+    def test_status_must_be_open_or_closed(self):
+        broken = GOOD.replace("Status: closed.", "Status: pending.")
+        findings = kc.check_findings(broken, RULES)
+        text = "\n".join(message for _label, _line, message in findings)
+        self.assertIn("'status' must be 'open' or 'closed'", text)
+        self.assertIn("pending", text)
+
+    def test_open_status_passes(self):
+        self.assertEqual(kc.check_findings(GOOD.replace("Status: closed.", "Status: open."), RULES), [])
+
+    def test_missing_guard_fails(self):
+        broken = without_line(GOOD, "Guard:")
+        findings = kc.check_findings(broken, RULES)
+        self.assertTrue(any("missing guard" in message for _l, _n, message in findings))
+
+    def test_manual_guard_needs_a_one_line_reason(self):
+        broken = GOOD.replace(
+            "Guard: P1",
+            "Guard: manual -",
+        )
+        findings = kc.check_findings(broken, RULES)
+        text = "\n".join(message for _label, _line, message in findings)
+        self.assertIn("manual guard needs a one-line reason", text)
+
+    def test_manual_guard_with_reason_passes(self):
+        good = GOOD.replace(
+            "Guard: P1",
+            "Guard: manual - no checker rule covers this yet.",
+        )
+        self.assertEqual(kc.check_findings(good, RULES), [])
+
+    def test_manual_guard_reason_must_be_one_line(self):
+        broken = GOOD.replace(
+            "Guard: P1",
+            "Guard: manual - first line\nsecond line",
+        )
+        findings = kc.check_findings(broken, RULES)
+        self.assertTrue(any("must be one line" in message for _l, _n, message in findings))
+
+    def test_unknown_guard_rule_fails(self):
+        broken = GOOD.replace("Guard: P1", "Guard: P99")
+        findings = kc.check_findings(broken, RULES)
+        self.assertTrue(any("P99" in message for _l, _n, message in findings))
+
+    def test_rule_list_gap_fails(self):
+        broken_rules = without_line(RULES, "| P3 |")
+        findings = kc.check_findings(GOOD, broken_rules)
+        self.assertTrue(any("gap" in message and "P3" in message for _l, _n, message in findings))
+
+    def test_rule_list_duplicate_fails(self):
+        broken_rules = RULES + "| P2 | Duplicate rule two. |\n"
+        findings = kc.check_findings(GOOD, broken_rules)
+        self.assertTrue(any("duplicate P2" in message for _l, _n, message in findings))
+
+    def test_report_lists_manual_causes_newest_first(self):
+        text = (
+            GOOD.replace("## 2026-12-16 - a sample cause (K-1) - pre-push-audit", "## 2026-12-16 - newest automatic (K-1) - pre-push-audit")
+            + "\n"
+            + manual_entry(2, "2026-12-16", "newest manual cause")
+            + "\n"
+            + manual_entry(3, "2026-12-14", "old manual cause")
+        )
+        entries = kc.parse_entries(text)
+        report = kc.build_report(entries)
+        self.assertIn("Next rule to build: **K-2 - newest manual cause**", report)
+        self.assertLess(report.index("K-2 - newest manual cause"), report.index("K-3 - old manual cause"))
+        self.assertNotIn("K-1 - newest automatic", report)
+
+    def test_cli_writes_report_and_fails_when_it_is_stale(self):
+        self.write(
+            self.causes,
+            GOOD.replace("Guard: P1", "Guard: manual - no checker rule covers this yet."),
+        )
+        write = self.run_main("--write-report")
+        self.assertEqual(write.returncode, 0, write.stdout + write.stderr)
+        self.assertTrue(os.path.isfile(self.report))
+        with open(self.report, encoding="utf-8") as handle:
+            original = handle.read()
+        self.assertIn("K-1 - a sample cause", original)
+        clean = self.run_main()
+        self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
+        self.write(self.report, original + "stale\n")
+        stale = self.run_main()
+        self.assertEqual(stale.returncode, 1)
+        self.assertIn("out of date", stale.stdout)
+        self.assertIn("--write-report", stale.stdout)
+
+    def test_shipped_knowledge_base_passes(self):
+        with open(os.path.join(ROOT, "plans", "knowledge", "ci-causes.md"), encoding="utf-8") as handle:
+            causes = handle.read()
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            rules = handle.read()
+        self.assertEqual(kc.check_findings(causes, rules), [])
+
+    def test_shipped_report_matches_the_causes(self):
+        with open(os.path.join(ROOT, "plans", "knowledge", "ci-causes.md"), encoding="utf-8") as handle:
+            causes = handle.read()
+        with open(os.path.join(ROOT, "reports", "no-automated-guard.md"), encoding="utf-8") as handle:
+            report = handle.read()
+        self.assertEqual(report, kc.build_report(kc.parse_entries(causes)))
+
+    def test_checker_workflow_runs_the_knowledge_check(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "check-workflows.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        self.assertIn("python3 scripts/knowledge_check.py", workflow)
+
+    def test_operations_page_names_the_knowledge_check(self):
+        with open(os.path.join(ROOT, "docs", "OPERATIONS.md"), encoding="utf-8") as handle:
+            page = handle.read()
+        self.assertIn("python3 scripts/knowledge_check.py", page)
+
+    def test_check_all_includes_p27_when_rules_table_exists(self):
+        broken = without_line(GOOD, "Symptom:")
+        self.write(self.causes, broken)
+        findings = check_all.check_repo(self.tmp, "KingVacua/pre-push-audit")
+        self.assertTrue(any(finding[2] == "P27" for finding in findings))
+
+
+if __name__ == "__main__":
+    unittest.main()

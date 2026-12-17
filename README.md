@@ -76,6 +76,8 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19 |
 | `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
 | `scripts/check_all.py` | Runs every rule set, including P25 and P26; this is the entry point |
+| `scripts/knowledge_check.py` | CI knowledge base guard — rule P27: every K entry has all eight fields, a valid status, and a checker rule or manual reason; the P list has no gaps or duplicates |
+| `reports/no-automated-guard.md` | Causes with no automated check yet, newest first; written by `scripts/knowledge_check.py --write-report` |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
 | `scripts/check_self_check_drift.py` | Self-check template guard — rule P22: every repo's self-check template must match the canonical copy and render its committed workflow |
@@ -94,7 +96,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24 and P25; P26 runs on the nightly schedule only |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25 and P27; P26 runs on the nightly schedule only |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md`, `reports/achievements.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
@@ -164,6 +166,11 @@ Only `stale` fails the check, except that an `unknown` caused by a failed API ca
 token is available is also a finding. Without `GH_TOKEN` the API part is skipped with a plain
 line, no new secret is needed, and a repo with no schedules passes. P26 runs only on the
 nightly schedule in the checker loop; pushes and manual runs pass `--skip-p26`.
+P27 is in `scripts/knowledge_check.py`; it reads `plans/knowledge/ci-causes.md` and the
+P rule table in this README. Every K entry must have Seen, Symptom, Cause, Evidence,
+Fixed by, Did not work, Prevention and Status; Status is open or closed; the P list has
+no gaps or duplicates; and every entry names a checker rule Pn or `Guard: manual - <reason>`.
+It writes and checks `reports/no-automated-guard.md`, newest manual entry first.
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24 or P25 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
@@ -202,6 +209,7 @@ updates the issue.
 | P24 | Every action used in the canonical `.github/workflows` files is pinned to one full 40-character lowercase SHA in all of them, even when the root `ci-audit.yml` template does not use that action. A check that cannot run fails the nightly run (`check_action_pin_agreement.py`). |
 | P25 | Every canonical workflow declares a one-line `# Purpose:` and a `# State: live`, `gated` or `parked` in its own file. A `live` workflow has a trigger other than only `workflow_dispatch`; a `gated` workflow names its switch or secret in `# Gate:`; a `parked` workflow names what would bring it back in `# Bring back:`. An explicit exemption in `.github/workflow-state-exemptions.txt` (`workflow | reason`) passes. A check that cannot run fails the nightly run (`check_workflow_state.py`). |
 | P26 | Every workflow with a `schedule:` trigger has a newest completed run on `main` inside two cron periods (`fresh`); older than two periods is `stale` and names its age; an unavailable answer is `unknown` with one plain line naming the workflow and reason. Only `stale` fails, plus `unknown` when a token was available and the API call failed. No `GH_TOKEN` skips the API with a plain line and passes; a repo with no schedules passes. P26 uses one API call per workflow, no pagination, and stops with a clear line at the rate limit (`check_schedule_freshness.py`). |
+| P27 | Every K entry in `plans/knowledge/ci-causes.md` has Seen, Symptom, Cause, Evidence, Fixed by, Did not work, Prevention and Status; Status is `open` or `closed`; every entry names checker rule `Pn` or `Guard: manual - <one-line reason>`; the P rule list has no gaps or duplicates; and `reports/no-automated-guard.md` matches the manual entries, newest first (`knowledge_check.py`). |
 
 ## Repo contract and message channel
 
