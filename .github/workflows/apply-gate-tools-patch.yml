@@ -1,4 +1,4 @@
-# Purpose: Apply the P41 patch to the gate-tools branch.
+# Purpose: Wire P41 into the workflow checker and remove this temporary workflow.
 # State: live
 name: apply-gate-tools-patch
 on:
@@ -16,21 +16,30 @@ jobs:
         with:
           ref: guard-k3-gate-tools
           fetch-depth: 0
-      - name: Apply the patch and remove the temporary files
+      - name: Wire P41 into check-workflows and remove the temporary workflow
         run: |
           set -euo pipefail
-          if [ ! -f .github/workflows/apply-gate-tools-patch.yml ]; then
-            echo "Patch already applied."
-            exit 0
-          fi
-          cat .p41-patch-1.b64 .p41-patch-2.b64 .p41-patch-3.b64 | sed 's/ZMkiejU/ZMskiejU/' | base64 -d | gunzip > /tmp/gate-tools.patch
-          git apply --index /tmp/gate-tools.patch
-          git reset -q HEAD -- .github/workflows/check-workflows.yml
-          git checkout HEAD -- .github/workflows/check-workflows.yml
-          git rm -f .p41-patch-1.b64 .p41-patch-2.b64 .p41-patch-3.b64
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('.github/workflows/check-workflows.yml')
+          text = p.read_text()
+          edits = [
+              ('against rules P1-P39', 'against rules P1-P41'),
+              ('# from check_workflow_arguments.py and P39 from check_workflow_secrets.py on the\n', '# from check_workflow_arguments.py, P39 from check_workflow_secrets.py and P41\n# from check_gate_tools.py on the\n'),
+              ('      - name: Check the repo contract\n', '      - name: Check gate tools\n        run: python3 scripts/check_gate_tools.py . --repo-name KingVacua/pre-push-audit\n\n      - name: Check the repo contract\n'),
+              ('Rules P1 to P20, P37, P38 and P39 run in check_all.py', 'Rules P1 to P20, P37, P38, P39 and P41 run in check_all.py'),
+          ]
+          for old, new in edits:
+              if old not in text:
+                  raise SystemExit('missing expected text: ' + old[:60])
+              text = text.replace(old, new, 1)
+          p.write_text(text)
+          PY
+          git rm -f .github/workflows/apply-gate-tools-patch.yml
+          git add .github/workflows/check-workflows.yml
           git config user.name "KingVacua"
           git config user.email "powellmonty13@gmail.com"
-          git commit -m "Guard K-3 gate tools with P41"
+          git commit -m "Wire P41 into the workflow checker"
           if ! git push origin HEAD:guard-k3-gate-tools 2>/tmp/push.err; then
             echo "::error title=push failed::$(head -c 500 /tmp/push.err | tr '\n' ' ')"
             exit 1
