@@ -1,6 +1,6 @@
 # Purpose: Check every KingVacua repo's workflows nightly and list rule findings.
 # State: live
-# Tests the workflow files of every KingVacua repo against rules P1-P47, and
+# Tests the workflow files of every KingVacua repo against rules P1-P48, and
 # compares each repo's copy of the pre-push hook with the canonical copy (P10).
 # `scripts/check_all.py` runs P1-P9 from check_workflows.py, P11-P19 from
 # hardening_rules.py, P20 from collect_rules.py, P25 from
@@ -9,8 +9,9 @@
 # from check_workflow_arguments.py, P39 from check_workflow_secrets.py, P41
 # from check_gate_tools.py, P42 from check_doc_commands.py, P43 from
 # check_workflow_yaml.py, P44 from check_workflow_shell.py, P45 from
-# check_workflow_git.py, P46 from check_self_check_guard.py and P47 from
-# check_vacuainterval_registry.py on the nightly schedule. Then it compares StepOne's copy of the checker with
+# check_workflow_git.py, P46 from check_self_check_guard.py, P47 from
+# check_vacuainterval_registry.py and P48 from check_privileged_writers.py on
+# the nightly schedule. Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
 # (P22), compares the action pins in the root ci-audit.yml template with the
@@ -86,6 +87,9 @@ jobs:
       - name: Check VacuaInterval registry
         run: python3 scripts/check_vacuainterval_registry.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check privileged writers
+        run: python3 scripts/check_privileged_writers.py . --repo-name KingVacua/pre-push-audit
+
       - name: Check the repo contract
         run: python3 scripts/contract.py check
 
@@ -132,7 +136,7 @@ jobs:
               echo "$repo" >> clone-errors.txt
               continue
             fi
-            # Rules P1 to P20, P37, P38, P39, P41, P42, P43, P44, P45, P46 and P47 run in check_all.py. P25 runs in its
+            # Rules P1 to P20, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47 and P48 run in check_all.py. P25 runs in its
             # own step below for pre-push-audit first, so this call skips it
             # to avoid checking it twice and to keep the nightly run green
             # while the other repos fix their open findings. P26
