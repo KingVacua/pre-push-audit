@@ -171,7 +171,7 @@ jobs:
             # P22 compares every self-check template in the repo with the
             # canonical copy and renders it against its committed self-check.yml.
             # The repo contract names the repositories that must have a
-            # self-check template, so a missing template is a finding for them. A repo
+            # self-check, so a missing template is a finding for them. A repo
             # without that need and without a template is skipped. It fails this
             # run when a template drifts, and it prints a finding when the check
             # itself cannot run: a run that stops with an error is not a clean run.
@@ -182,7 +182,7 @@ jobs:
               --canonical "$PWD/scripts/self_check.py" \
               --contract "$PWD/contract/contract.json" \
               > "$p22_report" 2>&1 || p22_code=$?
-            # Only a line with the rule name counts as a finding. A failed
+            # Only a line with the rule name counts as a finding. A failed run
             # without one is a crash, and a crash must fail this run too.
             grep "P22 " "$p22_report" >> findings.txt || true
             if [ "$p22_code" -ne 0 ] && ! grep -q "P22 " "$p22_report"; then
@@ -284,7 +284,7 @@ jobs:
               lines.append("| Rule | Findings |")
               lines.append("| --- | --- |")
               for rule in sorted(rules):
-                  lines.append("| %s | %d" % (rule, rules[rule]))
+                  lines.append("| %s | %d |" % (rule, rules[rule]))
           lines.append("")
           if findings:
               lines.append("```")
