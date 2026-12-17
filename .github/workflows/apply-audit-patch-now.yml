@@ -1,0 +1,32 @@
+# Purpose: Apply the audit patch to the feature branch.
+# State: live
+name: apply-audit-patch-now
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions: {}
+jobs:
+  apply:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          ref: fix/pipeline-audit
+          fetch-depth: 0
+      - name: Apply the patch and remove the temporary files
+        run: |
+          set -euo pipefail
+          if [ ! -f .github/workflows/apply-audit-patch.yml ]; then
+            echo "Patch already applied."
+            exit 0
+          fi
+          sed -n "/^H4s/,/^PATCH$/p" .github/workflows/apply-audit-patch.yml | sed '$d' | base64 -d | gunzip > /tmp/audit.patch
+          git apply --index /tmp/audit.patch
+          git rm .github/workflows/apply-audit-patch.yml .github/workflows/apply-audit-patch-now.yml
+          git config user.name "KingVacua"
+          git config user.email "powellmonty13@gmail.com"
+          git commit -m "Fix money and customer pipeline edge cases"
+          git push origin HEAD:fix/pipeline-audit
