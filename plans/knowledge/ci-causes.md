@@ -370,13 +370,13 @@ Cause (K-20): `tests/test_customer_status.py` and `tests/test_ecosystem_report.p
 
 Evidence: workflow checker run 49821358993 on commit `0955444`, step `Test the checker` (`python3 -m unittest discover -s tests -v`), failed 2 of 461 tests. Local run on `0955444` gave `Lists differ: ['EXAMPLE-owner-repo', 'KingVacua-pre-push-audit'] != ['EXAMPLE-owner-repo']` in `test_example_customer_parses` and a non-empty customer list in `test_example_customer_is_not_listed`.
 
-Fixed by: both tests now build a temporary `customers/` folder with a copy of `EXAMPLE-owner-repo` and no live customer data. `test_customer_status.py` also checks that `customer_status.py` skips the example folder in status output and `--strict` count. `scripts/customer_status.py` now filters `EXAMPLE-` folders from status output and errors.
+Fixed by: both tests now build a temporary `customers/` folder with a copy of `EXAMPLE-owner-repo` and no live customer data. `test_customer_status.py` also checks that `customer_status.py` skips the example folder in status output and `--strict` count. `scripts/customer_status.py` now filters `EXAMPLE-` folders from status output and errors. `tests/test_ecosystem_report.py` now always passes a temporary `--customers-dir`, so its other tests no longer read the live folder through the default. `scripts/check_test_customers.py` (P28) now fails any test under `tests/` that reads the live `customers/` folder or a real customer folder; `tests/test_check_test_customers.py` proves a bad test fails and a temp-folder test passes.
 
 Did not work: changing the tests to look up the example by name still read live customer data and would fail again when another customer folder landed.
 
-Guard: manual - no checker rule guards test assertions over shipped customer folders.
+Guard: P28
 
-Prevention (K-20): tests must not read the live `customers/` folder. Build a temporary folder with the example copy or a small fixture, and keep the `EXAMPLE-` folder out of customer counts, status output and strict overdue checks. Run `python3 -m unittest discover -s tests -q` before and after adding a customer folder.
+Prevention (K-20): tests must not read the live `customers/` folder. Build a temporary folder with the example copy or a small fixture, and keep the `EXAMPLE-` folder out of customer counts, status output and strict overdue checks. P28 checks every test file under `tests/` for the live `customers/` path and fails with K-20; only `customers/EXAMPLE-owner-repo` and temp folders are allowed. Run `python3 -m unittest discover -s tests -q` before and after adding a customer folder.
 
 ## 2026-12-16 - CI cause entries were unchecked and had no guard list (K-21) - pre-push-audit
 
