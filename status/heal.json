@@ -6,18 +6,22 @@
     "KingVacua/pre-push-audit|ecosystem report|2026-12-16": "2026-12-16T18:18:15Z",
     "KingVacua/pre-push-audit|ecosystem report|2026-12-17": "2026-12-17T06:03:16Z",
     "KingVacua/pre-push-audit|learn-causes|2026-12-17": "2026-12-17T06:03:16Z",
+    "KingVacua/pre-push-audit|live breaks|2026-12-17": "2026-12-17T12:50:00Z",
+    "KingVacua/pre-push-audit|money summary|2026-12-17": "2026-12-17T12:50:06Z",
+    "KingVacua/pre-push-audit|money watchdog|2026-12-17": "2026-12-17T12:50:06Z",
     "KingVacua/pre-push-audit|owner dues|2026-12-17": "2026-12-17T06:03:16Z",
     "KingVacua/pre-push-audit|schedule-reliability|2026-12-17": "2026-12-17T06:03:16Z",
     "KingVacua/pre-push-audit|self-check|2026-12-15": "2026-12-15T15:41:00Z",
     "KingVacua/pre-push-audit|uptime|2026-12-14": "2026-12-14T21:56:00Z",
     "KingVacua/pre-push-audit|uptime|2026-12-15": "2026-12-15T15:41:00Z",
     "KingVacua/pre-push-audit|uptime|2026-12-16": "2026-12-16T18:18:10Z",
-    "KingVacua/pre-push-audit|uptime|2026-12-17": "2026-12-17T06:03:11Z",
+    "KingVacua/pre-push-audit|uptime|2026-12-17": "2026-12-17T12:50:00Z",
     "KingVacua/pre-push-audit|weekly-audit|2026-12-14": "2026-12-14T22:22:52Z",
     "KingVacua/pre-push-audit|weekly-audit|2026-12-15": "2026-12-15T15:41:00Z",
     "KingVacua/pre-push-audit|weekly-audit|2026-12-16": "2026-12-16T07:30:03Z",
     "KingVacua/pre-push-audit|weekly-audit|2026-12-17": "2026-12-17T00:16:49Z",
-    "heal|KingVacua/pre-push-audit|.github/workflows/heartbeat.yml": "2026-12-17T06:03:11Z"
+    "heal|KingVacua/pre-push-audit|.github/workflows/heartbeat.yml": "2026-12-17T12:50:00Z",
+    "heal|KingVacua/pre-push-audit|.github/workflows/live-breaks.yml": "2026-12-17T12:50:00Z"
   },
   "reruns": {
     "KingVacua/pre-push-audit|workflow checker|49821358993": "2026-12-16T18:18:15Z"
