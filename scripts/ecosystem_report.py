@@ -433,9 +433,11 @@ def build_report(contract, client, now, customers_dir="customers"):
     today = now.date() if now.tzinfo is None else now.astimezone(dt.timezone.utc).date()
     records, errors = customer_status.load_customers(customers_dir)
     customers = []
+    report_month = today.strftime("%Y-%m")
     for record in records:
         if customer_status.is_example_folder(record["folder"]):
             continue
+        missing_current_month = customer_status.missing_current_month(record, today)
         customers.append(
             {
                 "folder": record["folder"],
@@ -443,7 +445,9 @@ def build_report(contract, client, now, customers_dir="customers"):
                 "start_date": record["start_date"].isoformat(),
                 "fixes": record["fixes"],
                 "last_report": record["last_report"].isoformat() if record["last_report"] else None,
-                "overdue": customer_status.is_overdue(record, today),
+                "report_month": report_month,
+                "missing_current_month": missing_current_month,
+                "overdue": customer_status.is_overdue(record, today) or missing_current_month,
                 "line": customer_status.format_line(record, today),
             }
         )
