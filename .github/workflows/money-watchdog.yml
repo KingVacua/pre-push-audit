@@ -6,7 +6,9 @@
 # customers/<folder>/reports/<YYYY-MM>.md, .json and -mail.txt exist and are not
 # empty, checks the mail body holds the amount line for the month, the customer
 # repository name and the payment-link line, and checks an owner-dues issue for
-# the month exists, open or closed, found by its owner-dues:<month> marker. Any
+# the month exists, open or closed, found by its owner-dues:<month> marker, is
+# assigned to KingVacua, has the expected title built from MONTHLY_PRICE, and
+# lists every real customer folder in its body. Any
 # gap is reported in one issue titled
 # "Money cycle gap for <YYYY-MM>" with marker money-watchdog:<month>. Repeat
 # runs open no second issue. When the gap list changes, the run updates the
@@ -20,8 +22,8 @@ on:
   schedule:
     # Day 1 at 12:15 UTC (06:15 America/Chicago), after customers-watch at
     # 07:13 UTC and owner-dues at 07:45 UTC, off the busy :00 minute and away
-    # from the other scheduled workflows in this repo.
-    - cron: '15 12 1 * *'
+    # from the other scheduled workflows in this repo
+r.    - cron: '15 12 1 * *'
     # Day 1 at 18:15 UTC (12:15 America/Chicago), a second check later the same
     # day in case the first schedule is late.
     - cron: '15 18 1 * *'
