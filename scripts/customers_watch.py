@@ -209,23 +209,51 @@ def load_previous_findings(folder, month):
         return None, []
     previous_month = max(months)
     json_path = os.path.join(reports_dir, previous_month + ".json")
-    if os.path.isfile(json_path):
+    markdown_path = os.path.join(reports_dir, previous_month + ".md")
+    json_exists = os.path.isfile(json_path)
+    markdown_exists = os.path.isfile(markdown_path)
+    if not json_exists and not markdown_exists:
+        raise ValueError(
+            "previous report for %s is missing" % previous_month
+        )
+    findings = None
+    if json_exists:
         try:
             with open(json_path, encoding="utf-8") as handle:
                 data = json.load(handle)
-            raw = data.get("findings") if isinstance(data, dict) else None
-            if isinstance(raw, list):
-                rows = [row for row in (_normalize_row(item) for item in raw) if row]
-                return previous_month, sort_findings(rows)
-        except (OSError, ValueError, TypeError):
-            pass
-    markdown_path = os.path.join(reports_dir, previous_month + ".md")
-    try:
-        with open(markdown_path, encoding="utf-8") as handle:
-            text = handle.read()
-    except OSError:
-        return previous_month, []
-    return previous_month, parse_markdown_findings(text)
+        except (OSError, ValueError) as error:
+            raise ValueError(
+                "previous report JSON for %s is malformed: %s"
+                % (previous_month, _reason(error))
+            ) from error
+        raw = data.get("findings") if isinstance(data, dict) else None
+        if not isinstance(raw, list):
+            raise ValueError(
+                "previous report JSON for %s has no findings list"
+                % previous_month
+            )
+        rows = [row for row in (_normalize_row(item) for item in raw) if row]
+        findings = sort_findings(rows)
+    if markdown_exists:
+        try:
+            with open(markdown_path, encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError as error:
+            raise ValueError(
+                "previous report Markdown for %s cannot be read: %s"
+                % (previous_month, _reason(error))
+            ) from error
+        if not text.strip():
+            raise ValueError(
+                "previous report Markdown for %s is empty" % previous_month
+            )
+        if not text.lstrip().startswith("# Monthly report for "):
+            raise ValueError(
+                "previous report Markdown for %s is malformed" % previous_month
+            )
+        if findings is None:
+            findings = parse_markdown_findings(text)
+    return previous_month, findings if findings is not None else []
 
 
 def _finding_bullet(row):
