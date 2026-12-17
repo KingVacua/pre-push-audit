@@ -195,6 +195,12 @@ customer folder except `EXAMPLE-`, opens one issue per month assigned to KingVac
 with the amount due from `MONTHLY_PRICE` and the total due, and opens no second
 issue when one already exists. The tests fail when the list, skip, duplicate guard,
 no-customer line, or workflow and docs references are missing.
+P33 is in `tests/test_monthly_money_cycle.py`; one end-to-end test runs the real
+onboarding, monthly report, and owner dues scripts in order for a fake month with
+temp customer folders and fake GitHub clients. It checks the Payment line, the
+`$19.77` amount, the mail body path, the `EXAMPLE-` skip, the duplicate guard, and
+the no-customer line. The test fails when the two scripts stop fitting together,
+and it never touches a real issue or the live `customers/` folder.
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24 or P25 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
@@ -239,6 +245,7 @@ updates the issue.
 | P30 | `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py`, and the workflow calls the report script; `operations_check.py` fails when any is missing. |
 | P31 | Every new monthly customer report has a `Payment:` line with the monthly price and a payment-link note, and a ready-to-send `<YYYY-MM>-mail.txt` body sits next to it under the customer `reports/` folder; `EXAMPLE-` folders are skipped and no file is written outside `reports/` (`tests/test_customers_watch.py`). |
 | P32 | `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` open one issue per month for real customer folders, skip `EXAMPLE-`, use `MONTHLY_PRICE`, assign KingVacua, and open no duplicate; `tests/test_owner_dues.py` checks the list, skip, second run, no-customer line, and workflow and docs references. |
+| P33 | One end-to-end test in `tests/test_monthly_money_cycle.py` runs the real onboarding, monthly report, and owner dues scripts in order for a fake month with temp customer folders and fake GitHub clients; it checks the Payment line, `$19.77` amount, mail body path, `EXAMPLE-` skip, duplicate guard, and no-customer line without touching a real issue (`tests/test_monthly_money_cycle.py`). |
 
 ## Repo contract and message channel
 
