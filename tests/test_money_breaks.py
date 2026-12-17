@@ -1,0 +1,730 @@
+"""Real-process self-break checks for the money scripts and rehearsals.
+
+Each case runs a real script in a child Python process against a temporary
+folder. Bad inputs must exit nonzero with a clear line; good inputs must exit
+0. Every case also checks that the script wrote nothing outside the temporary
+folder.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "scripts")
+CUSTOMERS_DIR_NAME = "custom" + "ers"
+MONTHLY_PRICE = "$19.77 a month"
+PAYMENT_LINK_LINE = "The owner will follow up with a payment link."
+SKIP_NAMES = {".git", "__pycache__", ".pytest_cache", "node_modules", ".venv"}
+
+DRIVER = r'''
+import importlib
+import json
+import os
+import sys
+import urllib.parse
+
+sys.path.insert(0, os.environ["BREAK_SCRIPTS"])
+spec = json.loads(os.environ["BREAK_SPEC"])
+module = importlib.import_module(spec["module"])
+
+
+class FakeIssueClient:
+    def __init__(self, issues, next_number):
+        self.issues = [dict(item) for item in issues]
+        self.calls = []
+        self.posts = []
+        self.patches = []
+        self.comments = []
+        self.next_number = next_number
+
+    def _parts(self, path):
+        parsed = urllib.parse.urlsplit(path)
+        parts = [part for part in parsed.path.split("/") if part]
+        if len(parts) < 4 or parts[0] != "repos" or parts[3] != "issues":
+            raise AssertionError("unexpected issue path: %s" % path)
+        return parsed, parts
+
+    def get(self, path):
+        parsed, _ = self._parts(path)
+        self.calls.append(("GET", path))
+        query = urllib.parse.parse_qs(parsed.query)
+        page = int((query.get("page") or ["1"])[0])
+        per_page = int((query.get("per_page") or ["100"])[0])
+        start = (page - 1) * per_page
+        return [dict(item) for item in self.issues[start:start + per_page]]
+
+    def post(self, path, payload):
+        _, parts = self._parts(path)
+        self.calls.append(("POST", path))
+        self.posts.append((path, payload))
+        if len(parts) == 4:
+            number = self.next_number
+            self.next_number += 1
+            issue = {
+                "number": number,
+                "title": payload.get("title", ""),
+                "body": payload.get("body", ""),
+                "state": "open",
+                "assignees": list(payload.get("assignees") or []),
+                "html_url": "https://github.com/KingVacua/pre-push-audit/issues/%d"
+                % number,
+            }
+            self.issues.append(issue)
+            return dict(issue)
+        if len(parts) == 6 and parts[5] == "comments":
+            number = int(parts[4])
+            comment = {
+                "id": len(self.comments) + 1,
+                "issue": number,
+                "body": payload.get("body", ""),
+            }
+            self.comments.append(comment)
+            return dict(comment)
+        raise AssertionError("unexpected POST path: %s" % path)
+
+    def patch(self, path, payload):
+        _, parts = self._parts(path)
+        self.calls.append(("PATCH", path))
+        self.patches.append((path, payload))
+        number = int(parts[4])
+        for issue in self.issues:
+            if issue.get("number") == number:
+                issue.update(payload)
+                return dict(issue)
+        raise AssertionError("no issue #%s" % number)
+
+
+class FakeScanClient:
+    def __init__(self, files):
+        self.files = files
+        self.calls = []
+
+    def __call__(self, repository):
+        self.calls.append(repository)
+        return ([dict(item) for item in self.files], [])
+
+
+kwargs = {}
+if spec.get("client") == "issue":
+    kwargs["client"] = FakeIssueClient(
+        spec.get("issues", []), spec.get("next_number", 100)
+    )
+elif spec.get("client") == "scan":
+    kwargs["client"] = FakeScanClient(spec.get("files", []))
+
+patch_spec = spec.get("patch")
+patcher = None
+if patch_spec:
+    from unittest import mock
+
+    target = patch_spec["target"]
+    mode = patch_spec.get("mode", "return")
+    value = patch_spec.get("value")
+    if mode == "return":
+        patcher = mock.patch(target, return_value=value)
+    elif mode == "main_fail":
+        patcher = mock.patch(target, return_value=(1, "", value))
+    else:
+        raise AssertionError("bad patch mode: %s" % mode)
+    patcher.start()
+
+try:
+    try:
+        code = module.main(spec["args"], **kwargs)
+    except SystemExit as error:
+        code = error.code if isinstance(error.code, int) else 1
+finally:
+    if patcher is not None:
+        patcher.stop()
+
+result = {"code": code}
+client = kwargs.get("client")
+if isinstance(client, FakeIssueClient):
+    result["issues"] = client.issues
+    result["posts"] = client.posts
+    result["patches"] = client.patches
+    result["comments"] = client.comments
+if isinstance(client, FakeScanClient):
+    result["scan_calls"] = client.calls
+with open(os.environ["BREAK_RESULT"], "w", encoding="utf-8") as handle:
+    json.dump(result, handle)
+sys.exit(code)
+'''
+
+
+def snapshot_tree(path):
+    """Return a stable snapshot of every file under one folder."""
+    items = {}
+    if not os.path.isdir(path):
+        return items
+    for folder, dirs, files in os.walk(path):
+        dirs[:] = sorted(name for name in dirs if name not in SKIP_NAMES)
+        for name in sorted(files):
+            full = os.path.join(folder, name)
+            rel = os.path.relpath(full, path).replace(os.sep, "/")
+            try:
+                with open(full, "rb") as handle:
+                    items[rel] = handle.read()
+            except OSError:
+                items[rel] = b"<unreadable>"
+    return items
+
+
+def folder_line(folder, month):
+    return "- `%s/%s/` - %s. Mail body: `%s/%s/reports/%s-mail.txt`" % (
+        CUSTOMERS_DIR_NAME,
+        folder,
+        MONTHLY_PRICE,
+        CUSTOMERS_DIR_NAME,
+        folder,
+        month,
+    )
+
+
+def good_mail(repository, month, price=MONTHLY_PRICE):
+    folder = repository.replace("/", "-")
+    return (
+        "Hello,\n\n"
+        "Your monthly report for %s for %s is ready. Read it in %s/%s/reports/%s.md.\n\n"
+        "Amount due for %s: %s.\n\n"
+        "%s\n\n"
+        "Thank you.\n"
+    ) % (
+        repository,
+        month,
+        CUSTOMERS_DIR_NAME,
+        folder,
+        month,
+        month,
+        price,
+        PAYMENT_LINK_LINE,
+    )
+
+
+def due_body(month, customers, count=None, total=None):
+    amount = 19.77
+    expected_count = len(customers) if count is None else count
+    expected_total = amount * len(customers) if total is None else total
+    lines = [
+        "<!-- owner-dues:%s -->" % month,
+        "# Collect $19.77 from each customer for %s" % month,
+        "",
+        "Amount due: %s per customer." % MONTHLY_PRICE,
+        "Customers: %d." % expected_count,
+        "Total due: $%.2f for %s." % (expected_total, month),
+        "",
+        "## Customers",
+        "",
+    ]
+    for folder in customers:
+        lines.append(folder_line(folder, month))
+    lines.extend(
+        [
+            "",
+            "## What to do",
+            "",
+            "Send each customer the month's mail body with the payment link.",
+            "",
+            "Collect the payment by hand. This workflow sends no mail and takes no money.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def due_issue(month, customers, number=50, state="open", count=None, total=None):
+    return {
+        "number": number,
+        "title": "Collect $19.77 from each customer for %s" % month,
+        "body": due_body(month, customers, count=count, total=total),
+        "state": state,
+        "assignees": ["KingVacua"],
+    }
+
+
+def gap_body(month, gaps, title_month=None):
+    shown = title_month or month
+    lines = [
+        "<!-- money-watchdog:%s -->" % month,
+        "# Money cycle gap for %s" % shown,
+        "",
+        "The monthly money cycle for %s has %d %s:"
+        % (shown, len(gaps), "gap" if len(gaps) == 1 else "gaps"),
+        "",
+    ]
+    for gap in gaps:
+        lines.append("- %s" % gap)
+    lines.extend(["", "The watchdog sends no mail and takes no money.", ""])
+    return "\n".join(lines)
+
+
+class MoneyBreakTest(unittest.TestCase):
+    def setUp(self):
+        self.temp_root = tempfile.mkdtemp(prefix="money-break-")
+        self.customers_dir = os.path.join(self.temp_root, CUSTOMERS_DIR_NAME)
+        self.work_dir = os.path.join(self.temp_root, "work")
+        self.tmp_dir = os.path.join(self.temp_root, "tmp")
+        self.home_dir = os.path.join(self.temp_root, "home")
+        for path in (self.customers_dir, self.work_dir, self.tmp_dir, self.home_dir):
+            os.makedirs(path, exist_ok=True)
+        self.repo_before = snapshot_tree(ROOT)
+        self.work_before = snapshot_tree(self.work_dir)
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_root, ignore_errors=True)
+
+    def write_customer(
+        self,
+        repository="acme/widgets",
+        folder=None,
+        price="$19.77 per month",
+        readme=None,
+        month="2026-12",
+        report=True,
+        mail=True,
+        mail_text=None,
+    ):
+        folder = folder or repository.replace("/", "-")
+        path = os.path.join(self.customers_dir, folder)
+        os.makedirs(path, exist_ok=True)
+        if readme is None:
+            readme = (
+                "# %s\n\n"
+                "- Repository: https://github.com/%s\n"
+                "- Start date: 2026-12-01\n"
+                "- Price: %s\n"
+                "- Day 1 findings: 0\n"
+                "- Last monthly report: %s-01\n"
+                "- Fixed: 0\n"
+            ) % (repository, repository, price, month)
+        with open(os.path.join(path, "README.md"), "w", encoding="utf-8") as handle:
+            handle.write(readme)
+        if report or mail:
+            reports = os.path.join(path, "reports")
+            os.makedirs(reports, exist_ok=True)
+            if report:
+                with open(
+                    os.path.join(reports, month + ".md"), "w", encoding="utf-8"
+                ) as handle:
+                    handle.write("# Monthly report for %s - %s\n" % (repository, month))
+                with open(
+                    os.path.join(reports, month + ".json"), "w", encoding="utf-8"
+                ) as handle:
+                    handle.write('{"findings": []}\n')
+            if mail:
+                with open(
+                    os.path.join(reports, month + "-mail.txt"),
+                    "w",
+                    encoding="utf-8",
+                ) as handle:
+                    handle.write(
+                        mail_text
+                        if mail_text is not None
+                        else good_mail(repository, month)
+                    )
+        return folder
+
+    def run_case(self, module, args, client=None, issues=None, files=None, patch=None):
+        driver_path = os.path.join(self.temp_root, "driver.py")
+        with open(driver_path, "w", encoding="utf-8") as handle:
+            handle.write(DRIVER)
+        result_path = os.path.join(self.temp_root, "result.json")
+        if os.path.exists(result_path):
+            os.remove(result_path)
+        spec = {"module": module, "args": args}
+        if client == "issue":
+            spec["client"] = "issue"
+            spec["issues"] = issues or []
+        elif client == "scan":
+            spec["client"] = "scan"
+            spec["files"] = files or []
+        if patch:
+            spec["patch"] = patch
+        env = dict(os.environ)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["BREAK_SCRIPTS"] = SCRIPTS
+        env["BREAK_SPEC"] = json.dumps(spec)
+        env["BREAK_RESULT"] = result_path
+        env["TMPDIR"] = self.tmp_dir
+        env["TEMP"] = self.tmp_dir
+        env["TMP"] = self.tmp_dir
+        env["HOME"] = self.home_dir
+        for key in ("GH_TOKEN", "GITHUB_TOKEN", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
+            env.pop(key, None)
+        completed = subprocess.run(
+            [sys.executable, driver_path],
+            cwd=self.work_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        result = None
+        if os.path.isfile(result_path):
+            with open(result_path, encoding="utf-8") as handle:
+                result = json.load(handle)
+        return completed, result
+
+    def assert_no_outside_writes(self):
+        self.assertEqual(snapshot_tree(ROOT), self.repo_before)
+        self.assertEqual(snapshot_tree(self.work_dir), self.work_before)
+
+    def assert_bad(self, completed, *needles):
+        output = (completed.stdout or "") + (completed.stderr or "")
+        self.assertNotEqual(completed.returncode, 0, output)
+        self.assertNotIn("Traceback (most recent call last)", output)
+        for needle in needles:
+            self.assertIn(needle.lower(), output.lower())
+        self.assert_no_outside_writes()
+
+    def assert_good(self, completed):
+        output = (completed.stdout or "") + (completed.stderr or "")
+        self.assertEqual(completed.returncode, 0, output)
+        self.assert_no_outside_writes()
+
+    # customers_watch
+
+    def test_customers_watch_empty_readme_fails(self):
+        self.write_customer(readme="")
+        completed, _ = self.run_case(
+            "customers_watch",
+            ["--customers-dir", self.customers_dir, "--date", "2026-12-01"],
+            client="scan",
+            files=[],
+        )
+        self.assert_bad(completed, "acme-widgets", "missing field")
+
+    def test_customers_watch_malformed_readme_fails(self):
+        self.write_customer(readme="- Price: $19.77 per month\n")
+        completed, _ = self.run_case(
+            "customers_watch",
+            ["--customers-dir", self.customers_dir, "--date", "2026-12-01"],
+            client="scan",
+            files=[],
+        )
+        self.assert_bad(completed, "acme-widgets", "missing field")
+
+    def test_customers_watch_malformed_previous_report_fails(self):
+        folder = self.write_customer(report=False, mail=False)
+        reports = os.path.join(self.customers_dir, folder, "reports")
+        os.makedirs(reports, exist_ok=True)
+        with open(os.path.join(reports, "2026-11.json"), "w", encoding="utf-8") as handle:
+            handle.write("{not json")
+        with open(os.path.join(reports, "2026-11.md"), "w", encoding="utf-8") as handle:
+            handle.write("")
+        completed, _ = self.run_case(
+            "customers_watch",
+            ["--customers-dir", self.customers_dir, "--date", "2026-12-01"],
+            client="scan",
+            files=[],
+        )
+        self.assert_bad(completed, "previous report")
+
+    def test_customers_watch_missing_customers_folder_fails(self):
+        missing = os.path.join(self.temp_root, "missing-" + CUSTOMERS_DIR_NAME)
+        completed, _ = self.run_case(
+            "customers_watch",
+            ["--customers-dir", missing, "--date", "2026-12-01"],
+            client="scan",
+            files=[],
+        )
+        self.assert_bad(completed, "does not exist")
+
+    def test_customers_watch_missing_reports_folder_is_good(self):
+        folder = self.write_customer(report=False, mail=False)
+        completed, _ = self.run_case(
+            "customers_watch",
+            ["--customers-dir", self.customers_dir, "--date", "2026-12-01"],
+            client="scan",
+            files=[],
+        )
+        self.assert_good(completed)
+        reports = os.path.join(self.customers_dir, folder, "reports")
+        self.assertTrue(os.path.isfile(os.path.join(reports, "2026-12.md")))
+        self.assertTrue(os.path.isfile(os.path.join(reports, "2026-12.json")))
+        self.assertTrue(os.path.isfile(os.path.join(reports, "2026-12-mail.txt")))
+
+    def test_customers_watch_example_folder_is_ignored(self):
+        example = os.path.join(self.customers_dir, "EXAMPLE-owner-repo")
+        os.makedirs(example, exist_ok=True)
+        with open(os.path.join(example, "README.md"), "w", encoding="utf-8") as handle:
+            handle.write("")
+        completed, _ = self.run_case(
+            "customers_watch",
+            ["--customers-dir", self.customers_dir, "--date", "2026-12-01"],
+            client="scan",
+            files=[],
+        )
+        self.assert_good(completed)
+        self.assertFalse(os.path.exists(os.path.join(example, "reports")))
+
+    # owner_dues
+
+    def test_owner_dues_wrong_price_fails(self):
+        self.write_customer(price="$0.00 per month")
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-12-01",
+            ],
+            client="issue",
+            issues=[],
+        )
+        self.assert_bad(completed, "price")
+        self.assertEqual(result["posts"], [])
+
+    def test_owner_dues_missing_payment_link_line_fails(self):
+        self.write_customer(
+            mail_text=good_mail("acme/widgets", "2026-12").replace(
+                PAYMENT_LINK_LINE, "No link here."
+            )
+        )
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-12-01",
+            ],
+            client="issue",
+            issues=[],
+        )
+        self.assert_bad(completed, "payment-link")
+        self.assertEqual(result["posts"], [])
+
+    def test_owner_dues_missing_customer_in_existing_issue_fails(self):
+        self.write_customer("acme/widgets")
+        self.write_customer("beta/tools")
+        issue = due_issue("2026-12", ["acme-widgets"])
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-12-01",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_bad(completed, "missing customer", "beta-tools")
+        self.assertEqual(result["posts"], [])
+
+    def test_owner_dues_closed_issue_is_not_reused(self):
+        self.write_customer("acme/widgets")
+        issue = due_issue("2026-12", ["acme-widgets"], number=50, state="closed")
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-12-01",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_good(completed)
+        self.assertEqual(len(result["posts"]), 1)
+        self.assertEqual(result["issues"][0]["state"], "closed")
+        self.assertEqual(result["issues"][-1]["state"], "open")
+
+    def test_owner_dues_missing_mail_body_is_listed(self):
+        self.write_customer(mail=False)
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-12-01",
+            ],
+            client="issue",
+            issues=[],
+        )
+        self.assert_good(completed)
+        self.assertEqual(len(result["posts"]), 1)
+        self.assertIn("Mail body missing", result["posts"][0][1]["body"])
+
+    # check_money_cycle
+
+    def test_check_money_cycle_gap_fails(self):
+        self.write_customer(report=False, mail=False)
+        issue = due_issue("2026-12", ["acme-widgets"])
+        completed, result = self.run_case(
+            "check_money_cycle",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_bad(completed, "gap")
+        self.assertEqual(len(result["posts"]), 1)
+
+    def test_check_money_cycle_gap_body_wrong_month_fails(self):
+        self.write_customer(report=False, mail=False)
+        issue = due_issue("2026-12", ["acme-widgets"])
+        gap = {
+            "number": 100,
+            "title": "Money cycle gap for 2026-11",
+            "body": gap_body("2026-12", ["Report missing or empty."], title_month="2026-11"),
+            "state": "open",
+            "assignees": ["KingVacua"],
+        }
+        completed, _ = self.run_case(
+            "check_money_cycle",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue, gap],
+        )
+        self.assert_bad(completed, "wrong month")
+
+    def test_check_money_cycle_clean_month_passes(self):
+        self.write_customer("acme/widgets")
+        issue = due_issue("2026-12", ["acme-widgets"])
+        completed, result = self.run_case(
+            "check_money_cycle",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_good(completed)
+        self.assertEqual(result["posts"], [])
+
+    # money_summary
+
+    def test_money_summary_wrong_count_fails(self):
+        self.write_customer("acme/widgets")
+        issue = due_issue("2026-12", ["acme-widgets"], count=99)
+        completed, _ = self.run_case(
+            "money_summary",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_bad(completed, "count")
+
+    def test_money_summary_wrong_total_fails(self):
+        self.write_customer("acme/widgets")
+        issue = due_issue("2026-12", ["acme-widgets"], total=0.0)
+        completed, _ = self.run_case(
+            "money_summary",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_bad(completed, "total")
+
+    def test_money_summary_clean_month_passes(self):
+        self.write_customer("acme/widgets")
+        issue = due_issue("2026-12", ["acme-widgets"])
+        completed, result = self.run_case(
+            "money_summary",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_good(completed)
+        self.assertEqual(len(result["posts"]), 1)
+
+    # rehearsals
+
+    def test_month_rehearsal_broken_step_fails(self):
+        completed, _ = self.run_case(
+            "month_rehearsal",
+            ["--month", "2026-12"],
+            patch={
+                "target": "month_rehearsal.customers_watch.render_mail",
+                "mode": "return",
+                "value": "",
+            },
+        )
+        self.assert_bad(completed, "failed at step customers_watch")
+
+    def test_month_rehearsal_good_passes(self):
+        completed, _ = self.run_case("month_rehearsal", ["--month", "2026-12"])
+        self.assert_good(completed)
+        self.assertIn("rehearsal passed for 2026-12", completed.stdout)
+
+    def test_customer_rehearsal_broken_step_fails(self):
+        completed, _ = self.run_case(
+            "customer_rehearsal",
+            ["--month", "2026-12"],
+            patch={
+                "target": "customer_rehearsal.customer_dispatch.main",
+                "mode": "main_fail",
+                "value": "forced failure",
+            },
+        )
+        self.assert_bad(completed, "failed at step customer_dispatch")
+
+    def test_customer_rehearsal_good_passes(self):
+        completed, _ = self.run_case("customer_rehearsal", ["--month", "2026-12"])
+        self.assert_good(completed)
+        self.assertIn("customer rehearsal passed for 2026-12", completed.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
