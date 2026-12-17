@@ -49,4 +49,5 @@ jobs:
           fi
           python3 scripts/check_money_cycle.py \
             --customers-dir customers \
-            --repo "$GITHUB_REPOSITORY"
+            --repo "$GITHUB_REPOSITORY" \
+            --owner KingVacua
