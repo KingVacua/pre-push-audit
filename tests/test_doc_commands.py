@@ -1,5 +1,7 @@
 """Tests for rule P42: commands and paths in the main docs match the repository."""
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -182,6 +184,67 @@ class DocCommandsTest(unittest.TestCase):
     def test_missing_docs_are_skipped(self):
         os.remove(os.path.join(self.root, "README.md"))
         self.assertEqual(self.check(), [])
+
+    def write_contract(self):
+        self.write(
+            "contract/contract.json",
+            '{"schema_version": 1, "repos": {"KingVacua/pre-push-audit": {}, "KingVacua/Orca": {}}}',
+        )
+
+    def run_clones(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = dc.main(
+                [
+                    self.root,
+                    "--repo-name",
+                    "KingVacua/pre-push-audit",
+                    "--clones",
+                    os.path.join(self.root, "clones"),
+                ]
+            )
+        return code, out.getvalue()
+
+    def test_clones_clean_checkout_passes(self):
+        self.write_contract()
+        self.write("clones/Orca/README.md", "# Orca\n\nSee `docs/guide.md`.\n")
+        self.write("clones/Orca/docs/guide.md", "# Guide\n")
+        code, output = self.run_clones()
+        self.assertEqual(code, 0, output)
+        self.assertIn("KingVacua/pre-push-audit: 0 findings", output)
+        self.assertIn("KingVacua/Orca: 0 findings", output)
+
+    def test_clones_missing_script_fails(self):
+        self.write_contract()
+        self.write("clones/Orca/README.md", "Run `python3 scripts/missing.py`.\n")
+        code, output = self.run_clones()
+        self.assertEqual(code, 1, output)
+        self.assertIn("KingVacua/Orca: 1 findings", output)
+        self.assertIn(
+            "KingVacua/Orca/README.md:1: P42 script `scripts/missing.py` does not exist.",
+            output,
+        )
+
+    def test_clones_placeholder_example_passes(self):
+        self.write_contract()
+        self.write("clones/Orca/scripts/example.py", EXAMPLE_SCRIPT)
+        self.write(
+            "clones/Orca/README.md",
+            "```sh\n"
+            "python3 scripts/example.py --site <site> --month YYYY-MM --dry-run\n"
+            "```\n",
+        )
+        code, output = self.run_clones()
+        self.assertEqual(code, 0, output)
+        self.assertIn("KingVacua/Orca: 0 findings", output)
+
+    def test_no_clones_output_has_no_checkout_summary(self):
+        self.write("README.md", "See `docs/guide.md`.\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = dc.main([self.root, "--repo-name", "KingVacua/pre-push-audit"])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(out.getvalue(), "0 findings\n")
 
     def test_script_exit_codes(self):
         self.write("README.md", "See `docs/guide.md`.\n")

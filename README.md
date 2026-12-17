@@ -90,7 +90,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflow_arguments.py` | Workflow argument guard — rule P38: workflow commands that call repo scripts must pass arguments the script's `argparse` parser accepts; findings name the file, line and command (`--clones` checks contract checkouts) |
 | `scripts/check_workflow_secrets.py` | Workflow secret guard — rule P39: a step that only runs scripts using public data or an optional token must not have a required guard on a missing secret, and workflow docs must not mark an optional token required; findings name the file, line and reason (`--clones` checks contract checkouts) |
 | `scripts/check_gate_tools.py` | Gate tool guard — rule P41: a step that runs pytest, ruff, a script that imports pytest or the audit gate must have an earlier install when the runner image does not ship the tool, and a script must not fall back to another runner on an import error; findings name the file, line, tool and reason (`--clones` checks contract checkouts) |
-| `scripts/check_doc_commands.py` | Doc command guard — rule P42: `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist; placeholder examples check only script names and flags; findings name the doc file, line, missing item and reason |
+| `scripts/check_doc_commands.py` | Doc command guard — rule P42: `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist; placeholder examples check only script names and flags; findings name the doc file, line, missing item and reason (`--clones` checks contract checkouts) |
 | `scripts/find_live_breaks.py` | Live-break guard — rule P40: reads `uptime/repos.txt`, compares failed runs on `main` with the current head of `main`, opens one issue per repo for a live break, and comments on and closes it when main is green again; `is_live_break(run, head_sha)` is the shared check function |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
 | `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
@@ -277,8 +277,10 @@ example uses flags the script accepts, every `docs/...`, `tests/...`,
 `plans/...` and `reports/...` path exists, every workflow file named exists,
 and every `KingVacua/<repo>` name exists in `uptime/repos.txt`. Placeholder
 examples in fenced blocks check only the script name and flags; output paths
-and run artifacts are skipped; ambiguous lines are skipped silently. A finding
-names the doc file, line, missing item and reason.
+and run artifacts are skipped; ambiguous lines are skipped silently. `--clones DIR`
+also checks every repository in the contract that has a readable checkout in
+DIR and prints one line per checkout with the finding count. A finding names
+the doc file, line, missing item and reason.
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24, P25 or P42 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
