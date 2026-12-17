@@ -50,6 +50,8 @@ import customers_watch
 import first_report
 import money_summary
 import owner_dues
+import payment_ledger
+import record_payment
 
 REPO = "KingVacua/pre-push-audit"
 OWNER = "KingVacua"
@@ -746,7 +748,7 @@ def _validate_owner_dues_issue(month, new_issues, folder):
     return issue
 
 
-def _validate_money_summary_issue(month, new_issues, folder):
+def _validate_money_summary_issue(month, new_issues, folder, paid=False):
     if len(new_issues) != 1:
         raise AssertionError(
             "expected one new money summary issue for %s, got %d"
@@ -763,14 +765,22 @@ def _validate_money_summary_issue(month, new_issues, folder):
     marker = money_summary.issue_marker(month)
     if not owner_dues.body_has_marker(body, marker):
         raise AssertionError("money summary issue is missing marker %s" % marker)
-    total = owner_dues.format_amount(owner_dues.monthly_amount())
+    amount = owner_dues.monthly_amount()
+    total = owner_dues.format_amount(amount)
+    collected = owner_dues.format_amount(amount if paid else amount * 0)
+    still_due = owner_dues.format_amount(amount * 0 if paid else amount)
+    state = "paid" if paid else "unpaid"
     for expected in (
         "Customers: 1.",
         "Price: %s." % customers_watch.MONTHLY_PRICE,
         "Total due for %s: %s." % (month, total),
+        "Total collected for %s: %s." % (month, collected),
+        "Total still due for %s: %s." % (month, still_due),
+        "An unpaid customer is not a gap.",
         "This summary sends no mail and takes no money.",
         "- `%s`: report pass; mail body pass; dues issue pass. "
         "Dues issue state: open." % folder,
+        "- `%s`: %s for %s" % (folder, state, month),
     ):
         _require(body, expected, "money summary issue body")
     if EXAMPLE_FOLDER in body or EXAMPLE_REPOSITORY in body:
@@ -1219,6 +1229,124 @@ def rehearse(month=None, keep=False, now=None):
                 summary_issue.get("number"),
                 customers_watch.MONTHLY_PRICE,
                 total,
+                chosen,
+            )
+        )
+
+        step = "payment_ledger"
+        try:
+            code, out, err = _call_main(
+                record_payment.main,
+                [
+                    "--customers-dir",
+                    customers_dir,
+                    "--customer",
+                    CUSTOMER_FOLDER,
+                    "--month",
+                    chosen,
+                    "--amount",
+                    payment_ledger.amount_text(),
+                    "--date",
+                    date,
+                    "--note",
+                    "rehearsal payment link ref",
+                ],
+            )
+            if code != 0:
+                raise AssertionError(
+                    "exit code %s: %s" % (code, err or out or "no output")
+                )
+            ledger_file = payment_ledger.ledger_path(
+                customers_dir, CUSTOMER_FOLDER, chosen
+            )
+            if not os.path.isfile(ledger_file):
+                raise AssertionError("payment ledger file was not written")
+            code, out, err = _call_main(
+                check_money_cycle.main,
+                [
+                    "--customers-dir",
+                    customers_dir,
+                    "--repo",
+                    REPO,
+                    "--month",
+                    chosen,
+                    "--dry-run",
+                ],
+                client=issue_client,
+            )
+            if code == 0:
+                raise AssertionError(
+                    "paid month passed while the summary still said unpaid"
+                )
+            if "paid" not in (out + err).lower():
+                raise AssertionError(
+                    "paid-month refusal has no clear paid line: %s"
+                    % (err or out or "no output")
+                )
+            before = {
+                issue.get("number")
+                for issue in issue_client.issues
+                if isinstance(issue, dict)
+            }
+            code, out, err = _call_main(
+                money_summary.main,
+                [
+                    "--customers-dir",
+                    customers_dir,
+                    "--repo",
+                    REPO,
+                    "--month",
+                    chosen,
+                ],
+                client=issue_client,
+            )
+            if code != 0:
+                raise AssertionError(
+                    "exit code %s: %s" % (code, err or out or "no output")
+                )
+            if "Updated issue" not in out:
+                raise AssertionError(
+                    "summary did not update for the paid month: %s"
+                    % (err or out or "no output")
+                )
+            if _new_issues(issue_client, before):
+                raise AssertionError("paid month opened a second summary issue")
+            updated = check_money_cycle.find_marker_issue(
+                issue_client.issues, money_summary.issue_marker(chosen)
+            )
+            if updated is None:
+                raise AssertionError("updated money summary issue is missing")
+            _validate_money_summary_issue(
+                chosen, [updated], CUSTOMER_FOLDER, paid=True
+            )
+            code, out, err = _call_main(
+                check_money_cycle.main,
+                [
+                    "--customers-dir",
+                    customers_dir,
+                    "--repo",
+                    REPO,
+                    "--month",
+                    chosen,
+                ],
+                client=issue_client,
+            )
+            if code != 0:
+                raise AssertionError(
+                    "exit code %s: %s" % (code, err or out or "no output")
+                )
+            if "is complete. No issue opened." not in out:
+                raise AssertionError(
+                    "paid month did not pass the money cycle: %s"
+                    % (err or out or "no output")
+                )
+        except Exception as error:
+            raise RehearsalError(step, _reason(error)) from error
+        lines.append(
+            "payment_ledger: covered unpaid month %s, recorded %s, and covered paid month %s"
+            % (
+                chosen,
+                owner_dues.format_amount(owner_dues.monthly_amount()),
                 chosen,
             )
         )

@@ -80,6 +80,7 @@ class CustomerRehearsalTest(unittest.TestCase):
             "owner_dues",
             "check_money_cycle",
             "money_summary",
+            "payment_ledger",
             "idempotent",
             "example_folder",
             "bad_request",
@@ -92,6 +93,8 @@ class CustomerRehearsalTest(unittest.TestCase):
         self.assertIn("EXAMPLE-owner-repo", out)
         self.assertIn("odd-owner/my.odd_repo-2", out)
         self.assertIn("20261201", out)
+        self.assertIn("covered unpaid month 2026-12", out)
+        self.assertIn("covered paid month 2026-12", out)
 
     def test_pass_path_for_2027_01(self):
         code, out, err = self.run_main(["--month", "2027-01"])
@@ -311,6 +314,7 @@ class CustomerRehearsalTest(unittest.TestCase):
             ("owner_dues", "owner_dues"),
             ("check_money_cycle", "check_money_cycle"),
             ("money_summary", "money_summary"),
+            ("record_payment", "payment_ledger"),
         )
         for module_name, step in cases:
             with self.subTest(step=step):
@@ -356,6 +360,17 @@ class CustomerRehearsalTest(unittest.TestCase):
             "2026-12-mail.txt",
         ):
             self.assertTrue(os.path.isfile(os.path.join(reports, name)), name)
+        self.assertTrue(
+            os.path.isfile(
+                os.path.join(
+                    path,
+                    "customers",
+                    "acme-widgets",
+                    "payments",
+                    "2026-12.json",
+                )
+            )
+        )
         self.assertFalse(
             os.path.exists(os.path.join(path, "customers", "EXAMPLE-owner-repo", "reports"))
         )

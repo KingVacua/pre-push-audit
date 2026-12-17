@@ -39,6 +39,8 @@ import check_money_cycle
 import customers_watch
 import money_summary
 import owner_dues
+import payment_ledger
+import record_payment
 
 REPO = "KingVacua/pre-push-audit"
 OWNER = "KingVacua"
@@ -309,7 +311,12 @@ def _validate_money_cycle(month, customers_dir, client):
             "customer folders are %r, expected %r" % (customers, expected_folders)
         )
     gaps = check_money_cycle.find_gaps(
-        customers_dir, month, customers, True, dues_issue=dues_issue
+        customers_dir,
+        month,
+        customers,
+        True,
+        dues_issue=dues_issue,
+        issues=issues,
     )
     if gaps:
         raise AssertionError("money cycle found gaps: %s" % "; ".join(gaps))
@@ -323,7 +330,7 @@ def _validate_money_cycle(month, customers_dir, client):
                 )
 
 
-def _validate_money_summary(month, new_issues):
+def _validate_money_summary(month, new_issues, paid_folders=None):
     if len(new_issues) != 1:
         raise AssertionError(
             "expected one new money summary issue for %s, got %d"
@@ -338,14 +345,21 @@ def _validate_money_summary(month, new_issues):
             % (issue.get("title"), expected_title)
         )
     body = str(issue.get("body") or "")
+    paid_folders = set(paid_folders or [])
     if not owner_dues.body_has_marker(body, marker):
         raise AssertionError("money summary issue is missing marker %s" % marker)
     count = len(FAKE_CUSTOMERS)
-    total = owner_dues.format_amount(owner_dues.monthly_amount() * count)
+    amount = owner_dues.monthly_amount()
+    total = owner_dues.format_amount(amount * count)
+    collected = owner_dues.format_amount(amount * len(paid_folders))
+    still_due = owner_dues.format_amount(amount * (count - len(paid_folders)))
     expected_lines = (
         "Customers: %d." % count,
         "Price: %s." % customers_watch.MONTHLY_PRICE,
         "Total due for %s: %s." % (month, total),
+        "Total collected for %s: %s." % (month, collected),
+        "Total still due for %s: %s." % (month, still_due),
+        "An unpaid customer is not a gap.",
         "This summary sends no mail and takes no money.",
     )
     for expected in expected_lines:
@@ -360,11 +374,20 @@ def _validate_money_summary(month, new_issues):
             raise AssertionError(
                 "money summary body is missing the pass line for %s" % folder
             )
+        state = "paid" if folder in paid_folders else "unpaid"
+        if "- `%s`: %s for %s" % (folder, state, month) not in body:
+            raise AssertionError(
+                "money summary body is missing the %s line for %s"
+                % (state, folder)
+            )
     return issue
 
 
-def _run_month(month, previous_month, customers_dir, client, scan_client, lines):
+def _run_month(
+    month, previous_month, customers_dir, client, scan_client, lines, paid=False
+):
     date = month + "-01"
+    paid_folders = []
 
     step = "customers_watch"
     try:
@@ -414,6 +437,83 @@ def _run_month(month, previous_month, customers_dir, client, scan_client, lines)
         % (issue.get("number"), owner_dues.MARKER % month, month)
     )
 
+    if paid:
+        folder = FAKE_CUSTOMERS[0][0]
+        step = "record_payment"
+        try:
+            code, out, err = _call_main(
+                record_payment.main,
+                [
+                    "--customers-dir",
+                    customers_dir,
+                    "--customer",
+                    folder,
+                    "--month",
+                    month,
+                    "--amount",
+                    payment_ledger.amount_text(),
+                    "--date",
+                    month + "-05",
+                    "--note",
+                    "rehearsal payment link ref",
+                ],
+            )
+            if code != 0:
+                raise AssertionError(
+                    "exit code %s: %s" % (code, err or out or "no output")
+                )
+            if not os.path.isfile(
+                payment_ledger.ledger_path(customers_dir, folder, month)
+            ):
+                raise AssertionError("payment ledger file was not written")
+            paid_folders = [folder]
+        except Exception as error:
+            raise RehearsalError(step, _reason(error)) from error
+        lines.append(
+            "record_payment: recorded %s for %s for %s"
+            % (
+                owner_dues.format_amount(owner_dues.monthly_amount()),
+                folder,
+                month,
+            )
+        )
+
+    step = "money_summary"
+    try:
+        before = {issue.get("number") for issue in client.issues if isinstance(issue, dict)}
+        code, out, err = _call_main(
+            money_summary.main,
+            ["--customers-dir", customers_dir, "--repo", REPO, "--month", month],
+            client=client,
+        )
+        if code != 0:
+            raise AssertionError(
+                "exit code %s: %s" % (code, err or out or "no output")
+            )
+        if "Opened issue" not in out:
+            raise AssertionError(
+                "summary did not open a new issue: %s"
+                % (err or out or "no output")
+            )
+        issue = _validate_money_summary(
+            month, _new_issues(client, before), paid_folders=paid_folders
+        )
+    except Exception as error:
+        raise RehearsalError(step, _reason(error)) from error
+    total = owner_dues.format_amount(
+        owner_dues.monthly_amount() * len(FAKE_CUSTOMERS)
+    )
+    lines.append(
+        "money_summary: opened issue #%s with %d customers, price %s, total %s for %s"
+        % (
+            issue.get("number"),
+            len(FAKE_CUSTOMERS),
+            customers_watch.MONTHLY_PRICE,
+            total,
+            month,
+        )
+    )
+
     step = "check_money_cycle"
     try:
         before_count = len(client.issues)
@@ -440,42 +540,8 @@ def _run_month(month, previous_month, customers_dir, client, scan_client, lines)
     except Exception as error:
         raise RehearsalError(step, _reason(error)) from error
     lines.append(
-        "check_money_cycle: no gaps for %s; report, JSON, mail body, and dues details pass"
+        "check_money_cycle: no gaps for %s; report, JSON, mail body, dues details, and payment ledger pass"
         % month
-    )
-
-    step = "money_summary"
-    try:
-        before = {issue.get("number") for issue in client.issues if isinstance(issue, dict)}
-        code, out, err = _call_main(
-            money_summary.main,
-            ["--customers-dir", customers_dir, "--repo", REPO, "--month", month],
-            client=client,
-        )
-        if code != 0:
-            raise AssertionError(
-                "exit code %s: %s" % (code, err or out or "no output")
-            )
-        if "Opened issue" not in out:
-            raise AssertionError(
-                "summary did not open a new issue: %s"
-                % (err or out or "no output")
-            )
-        issue = _validate_money_summary(month, _new_issues(client, before))
-    except Exception as error:
-        raise RehearsalError(step, _reason(error)) from error
-    total = owner_dues.format_amount(
-        owner_dues.monthly_amount() * len(FAKE_CUSTOMERS)
-    )
-    lines.append(
-        "money_summary: opened issue #%s with %d customers, price %s, total %s for %s"
-        % (
-            issue.get("number"),
-            len(FAKE_CUSTOMERS),
-            customers_watch.MONTHLY_PRICE,
-            total,
-            month,
-        )
     )
 
 
@@ -711,7 +777,13 @@ def rehearse(month=None, keep=False, now=None):
         previous = None
         for target in (chosen, following):
             _run_month(
-                target, previous, customers_dir, client, scan_client, lines
+                target,
+                previous,
+                customers_dir,
+                client,
+                scan_client,
+                lines,
+                paid=(target == following),
             )
             previous = target
         try:
