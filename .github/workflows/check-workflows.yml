@@ -1,11 +1,12 @@
 # Purpose: Check every KingVacua repo's workflows nightly and list rule findings.
 # State: live
-# Tests the workflow files of every KingVacua repo against rules P1-P37, and
+# Tests the workflow files of every KingVacua repo against rules P1-P38, and
 # compares each repo's copy of the pre-push hook with the canonical copy (P10).
 # `scripts/check_all.py` runs P1-P9 from check_workflows.py, P11-P19 from
 # hardening_rules.py, P20 from collect_rules.py, P25 from
 # check_workflow_state.py, P26 from check_schedule_freshness.py, P36 from
-# check_workflow_commands.py and P37 from check_workflow_permissions.py on the
+# check_workflow_commands.py, P37 from check_workflow_permissions.py and P38
+# from check_workflow_arguments.py on the
 # nightly schedule. Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
@@ -55,6 +56,9 @@ jobs:
       - name: Check workflow permissions
         run: python3 scripts/check_workflow_permissions.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check workflow arguments
+        run: python3 scripts/check_workflow_arguments.py . --repo-name KingVacua/pre-push-audit
+
       - name: Check the repo contract
         run: python3 scripts/contract.py check
 
@@ -101,7 +105,7 @@ jobs:
               echo "$repo" >> clone-errors.txt
               continue
             fi
-            # Rules P1 to P20 run in check_all.py. P25 and P37 run in their
+            # Rules P1 to P20 and P38 run in check_all.py. P25 and P37 run in their
             # own steps below for pre-push-audit first, so this call skips
             # them to avoid checking them twice and to keep the nightly run
             # green while the other repos fix their open findings. P26
