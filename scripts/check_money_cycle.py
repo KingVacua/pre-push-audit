@@ -16,11 +16,11 @@ are skipped. For the month it checks:
    GitHub issues API by the `owner-dues:<month>` marker.
 
 Any gap is reported in one issue titled `Money cycle gap for <YYYY-MM>` with
-the marker `money-watchdog:<month>` and one line per gap. If that marker issue
-already exists, the script opens no second issue and adds no comment unless the
-gap list changed; then it adds one comment line. When there are no gaps, it
-opens nothing. The script sends no mail, takes no money, and writes no
-repository files.
+the marker `money-watchdog:<month>`, assigned to KingVacua, and one line per
+gap. If that marker issue already exists, the script opens no second issue and
+adds no comment unless the gap list changed; then it adds one comment line.
+When there are no gaps, it opens nothing. The script sends no mail, takes no
+money, and writes no repository files.
 
 Plain Python 3, no third-party packages.
 """
@@ -40,6 +40,7 @@ import urllib.request
 import owner_dues
 
 API = "https://api.github.com"
+DEFAULT_OWNER = "KingVacua"
 DEFAULT_REPO = "KingVacua/pre-push-audit"
 MONTH = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
 MARKER = "money-watchdog:%s"
@@ -236,9 +237,12 @@ class Client:
         return self.request("POST", path, payload=payload)
 
 
-def check_month(customers_dir, repo, month, client, dry_run=False):
+def check_month(
+    customers_dir, repo, month, client, dry_run=False, owner=DEFAULT_OWNER
+):
     """Check one month and open or update at most one watchdog issue."""
     month = parse_month(month)
+    owner = str(owner or DEFAULT_OWNER).strip() or DEFAULT_OWNER
     customers = owner_dues.list_customers(customers_dir)
     if not customers:
         return {
@@ -278,7 +282,8 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
                 % (title, month, len(gaps), "gap" if len(gaps) == 1 else "gaps"),
             }
         created = client.post(
-            "/repos/%s/issues" % repo, {"title": title, "body": body}
+            "/repos/%s/issues" % repo,
+            {"title": title, "body": body, "assignees": [owner]},
         )
         if not isinstance(created, dict):
             raise ApiError("the new issue response is not an object")
@@ -357,6 +362,11 @@ def main(argv=None, client=None, month=None):
         help="repository as owner/name (default: GITHUB_REPOSITORY or %s)" % DEFAULT_REPO,
     )
     parser.add_argument(
+        "--owner",
+        default=DEFAULT_OWNER,
+        help="GitHub login to assign the gap issue to (default: %s)" % DEFAULT_OWNER,
+    )
+    parser.add_argument(
         "--month",
         default=None,
         help="month as YYYY-MM (default: current month in UTC)",
@@ -394,6 +404,7 @@ def main(argv=None, client=None, month=None):
             chosen,
             client,
             dry_run=args.dry_run,
+            owner=args.owner,
         )
     except Exception as error:  # noqa: BLE001 - one plain error line
         print("money cycle: %s" % _reason(error), file=sys.stderr)
