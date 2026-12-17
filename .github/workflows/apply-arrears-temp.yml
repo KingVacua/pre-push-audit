@@ -39,7 +39,7 @@ jobs:
           sed -i 's/S4ORmPTY2/S4ORORmPTY2/' .tmp-arrears/part4.b64
           cat .tmp-arrears/part1.b64 .tmp-arrears/part2.b64 .tmp-arrears/part3.b64 .tmp-arrears/part4.b64 .tmp-arrears/part5.b64 \
             | tr -d '\n\r ' > /tmp/arrears.b64
-          echo "26995881e691cdb1ad5591b8936db4f70029f0096aa8211eac98aeb58a312546  /tmp/arrears.b64" | sha256sum -c -
+          echo "16df9d3e21efc8bb1b64e82febbcbff37daf78118bea0c4cc1b9dd7b5baa16d6  /tmp/arrears.b64" | sha256sum -c -
           base64 -d /tmp/arrears.b64 | gunzip > /tmp/arrears.patch
           git apply --whitespace=nowarn /tmp/arrears.patch
           rm -rf .tmp-arrears
