@@ -33,6 +33,7 @@ import urllib.parse
 import urllib.request
 from decimal import Decimal, InvalidOperation
 
+import customer_cancel
 import customer_status
 from customers_watch import MONTHLY_PRICE
 
@@ -104,6 +105,13 @@ def list_customers(customers_dir):
     return names
 
 
+def list_customers_for_month(customers_dir, month):
+    """Return real customer folders still active for a month."""
+    customers = list_customers(customers_dir)
+    cancels, _findings = customer_cancel.scan_cancels(customers_dir, customers)
+    return customer_cancel.active_customers(cancels, customers, month)
+
+
 def issue_title(month):
     """The plain issue title for one month."""
     return "Collect %s from each customer for %s" % (
@@ -140,16 +148,22 @@ def customer_problems(customers_dir, month):
         records, errors = customer_status.load_customers(customers_dir)
     except OSError as error:
         return ["cannot read customer folder: %s" % _reason(error)]
+    cancels, _findings = customer_cancel.scan_cancels(customers_dir)
     for error in errors:
-        if customer_status.is_example_folder(error.get("folder")):
+        folder = error.get("folder")
+        if customer_status.is_example_folder(folder):
+            continue
+        if customer_cancel.is_cancelled(cancels, folder, month):
             continue
         problems.append(
-            "customer %s: %s" % (error.get("folder"), error.get("message"))
+            "customer %s: %s" % (folder, error.get("message"))
         )
     expected = monthly_amount()
     for record in records:
         folder = record.get("folder")
         if customer_status.is_example_folder(folder):
+            continue
+        if customer_cancel.is_cancelled(cancels, folder, month):
             continue
         price = str(record.get("price") or "")
         match = PRICE_AMOUNT.search(price)
@@ -218,6 +232,8 @@ def render_body(customers, month, customers_dir="customers"):
     """Build the issue body in plain words."""
     import payment_ledger
 
+    cancels, _findings = customer_cancel.scan_cancels(customers_dir, customers)
+    customers = customer_cancel.active_customers(cancels, customers, month)
     amount = monthly_amount()
     total = amount * len(customers)
     missing = missing_mail_bodies(customers, month, customers_dir)
@@ -387,14 +403,20 @@ def open_monthly_issue(customers_dir, repo, owner, date, client):
     when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
     when = dt.date.fromisoformat(when).isoformat()
     month = when[:7]
-    customers = list_customers(customers_dir)
+    all_customers = list_customers(customers_dir)
+    customers = list_customers_for_month(customers_dir, month)
     if not customers:
+        line = (
+            "No customer folders. No issue opened."
+            if not all_customers
+            else "All customers are cancelled. No issue opened."
+        )
         return {
             "month": month,
             "customers": [],
             "created": False,
             "issue": None,
-            "line": "No customer folders. No issue opened.",
+            "line": line,
         }
     problems = customer_problems(customers_dir, month)
     if problems:

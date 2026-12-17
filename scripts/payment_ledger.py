@@ -41,6 +41,7 @@ import os
 import re
 from decimal import Decimal, InvalidOperation
 
+import customer_cancel
 import customer_status
 import owner_dues
 
@@ -359,26 +360,37 @@ def report_months(customers_dir, folder):
     return sorted(set(months))
 
 
-def customer_arrears(customers_dir, folder, reference_month, records=None):
+def customer_arrears(
+    customers_dir, folder, reference_month, records=None, cancels=None
+):
     """Return earlier unpaid months and total owed for one customer.
 
     A month counts when it is earlier than `reference_month`, falls in or after
     the customer's active start month, has a non-empty monthly report, and has
     no ledger record for that customer and month. The reference month itself is
-    never counted as late.
+    never counted as late. A customer cancelled for the reference month or an
+    earlier stop month has no arrears to collect.
     """
     reference_month = parse_month(reference_month)
     if records is None:
         records, _findings = scan_ledgers(customers_dir)
-    paid = records.get(folder) or {}
+    if cancels is None:
+        cancels, _findings = customer_cancel.scan_cancels(
+            customers_dir, records=records
+        )
     start_month = customer_start_month(customers_dir, folder)
-    months = [
-        month
-        for month in report_months(customers_dir, folder)
-        if month < reference_month
-        and (start_month is None or month >= start_month)
-        and month not in paid
-    ]
+    stop_month = (cancels.get(folder) or {}).get("month")
+    if stop_month and reference_month >= stop_month:
+        months = []
+    else:
+        paid = records.get(folder) or {}
+        months = [
+            month
+            for month in report_months(customers_dir, folder)
+            if month < reference_month
+            and (start_month is None or month >= start_month)
+            and month not in paid
+        ]
     total = owner_dues.monthly_amount() * len(months)
     return {
         "folder": folder,
@@ -388,11 +400,14 @@ def customer_arrears(customers_dir, folder, reference_month, records=None):
         "total": total,
         "total_text": format_amount(total),
         "start_month": start_month,
+        "stop_month": stop_month,
     }
 
 
-def arrears_state(customers_dir, reference_month, customers=None, scanned=None):
-    """Return earlier unpaid months and total owed for every real customer."""
+def arrears_state(
+    customers_dir, reference_month, customers=None, scanned=None, cancels=None
+):
+    """Return earlier unpaid months and total owed for active customers."""
     reference_month = parse_month(reference_month)
     if customers is None:
         customers = owner_dues.list_customers(customers_dir)
@@ -400,9 +415,20 @@ def arrears_state(customers_dir, reference_month, customers=None, scanned=None):
         records, findings = scan_ledgers(customers_dir, customers)
     else:
         records, findings = scanned
+    if cancels is None:
+        cancels, _cancel_findings = customer_cancel.scan_cancels(
+            customers_dir, customers, records=records
+        )
+    active = customer_cancel.active_customers(cancels, customers, reference_month)
     rows = [
-        customer_arrears(customers_dir, folder, reference_month, records=records)
-        for folder in customers
+        customer_arrears(
+            customers_dir,
+            folder,
+            reference_month,
+            records=records,
+            cancels=cancels,
+        )
+        for folder in active
     ]
     debtors = [row for row in rows if row["months"]]
     total = sum((row["total"] for row in rows), owner_dues.monthly_amount() * 0)
@@ -418,18 +444,23 @@ def arrears_state(customers_dir, reference_month, customers=None, scanned=None):
     }
 
 
-def month_state(customers_dir, month, customers, scanned=None):
+def month_state(customers_dir, month, customers, scanned=None, cancels=None):
     """Return paid and unpaid facts for one month from the ledger."""
     month = parse_month(month)
     if scanned is None:
         records, findings = scan_ledgers(customers_dir, customers)
     else:
         records, findings = scanned
+    if cancels is None:
+        cancels, _cancel_findings = customer_cancel.scan_cancels(
+            customers_dir, customers, records=records
+        )
+    active = customer_cancel.active_customers(cancels, customers, month)
     price = owner_dues.monthly_amount()
     rows = []
     paid = []
     unpaid = []
-    for folder in customers:
+    for folder in active:
         record = records.get(folder, {}).get(month)
         if record is not None:
             paid.append(folder)
