@@ -25,6 +25,11 @@ skips it silently instead of guessing.
 
 Usage:
     python3 scripts/check_doc_commands.py [root] [--root PATH] [--repo-name owner/name]
+    python3 scripts/check_doc_commands.py [root] --clones clones
+
+With `--clones DIR` the script also checks every repository in the repo
+contract (`contract/contract.json` by default) that has a checkout in DIR. It
+prints one line per checkout with the finding count.
 
 Output: one line per finding, `doc:line: P42 what is wrong and why`, then a
 count. Exit 1 when there are findings or the check itself fails, 0 when clean.
@@ -46,6 +51,7 @@ import check_workflow_arguments
 RULE = "P42"
 DOCS = ("README.md", "docs/OPERATIONS.md", "docs/SERVICE-RUNBOOK.md")
 SELF_REPO = "KingVacua/pre-push-audit"
+CONTRACT = os.path.join("contract", "contract.json")
 PLACEHOLDER_RE = re.compile(
     r"<[^>\n]+>|\{[^}\n]+\}|YYYY-MM|your-email@example\.com"
 )
@@ -368,19 +374,48 @@ def main(argv=None):
     parser.add_argument("root", nargs="?", default=None, help="repository root (default: .)")
     parser.add_argument("--root", dest="root_option", default=None, help="repository root (default: .)")
     parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")
+    parser.add_argument(
+        "--clones",
+        default=None,
+        help="also check every repo in the contract that has a checkout in this folder",
+    )
     args = parser.parse_args(argv)
     root = os.path.abspath(args.root_option or args.root or ".")
     try:
-        findings = check_findings(root, args.repo_name)
+        if not args.clones:
+            findings = check_findings(root, args.repo_name)
+        else:
+            root_repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
+            contract = os.path.join(root, CONTRACT)
+            clones = os.path.abspath(args.clones)
+            root_real = os.path.realpath(root)
+            results = [(root_repo_name, check(root, root_repo_name))]
+            for listed in check_workflow_arguments.contract_repos(contract):
+                if listed == root_repo_name:
+                    continue
+                clone = check_workflow_arguments.find_clone(clones, listed)
+                if clone is None or os.path.realpath(clone) == root_real:
+                    continue
+                results.append((listed, check(clone, listed)))
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
         traceback.print_exc()
         print(failed(error))
         print("1 findings")
         return 1
-    for label, line, rule, message in findings:
-        print("%s:%d: %s %s" % (label, line, rule, message))
-    print("%d findings" % len(findings))
-    return 1 if findings else 0
+    if not args.clones:
+        for label, line, rule, message in findings:
+            print("%s:%d: %s %s" % (label, line, rule, message))
+        print("%d findings" % len(findings))
+        return 1 if findings else 0
+    total = 0
+    for name, lines in results:
+        print("%s: %d findings" % (name, len(lines)))
+        total += len(lines)
+    for _name, lines in results:
+        for line in lines:
+            print(line)
+    print("%d findings" % total)
+    return 1 if total else 0
 
 
 if __name__ == "__main__":
