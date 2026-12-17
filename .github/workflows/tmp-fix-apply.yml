@@ -1,6 +1,6 @@
-# Purpose: Apply the new-customer issue patch on the feature branch.
+# Purpose: Fix the patch part and apply the new-customer issue patch.
 # State: live
-name: tmp apply new customer issue
+name: tmp fix apply new customer issue
 
 on:
   push:
@@ -25,14 +25,15 @@ jobs:
         with:
           ref: feat/new-customer-issue
           persist-credentials: false
-      - name: Apply patch and push
+      - name: Fix part and apply patch
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
+          sed -i '12s/^v/u/' .tmp-new-customer-issue/part-01
           cat .tmp-new-customer-issue/part-* | tr -d '\n' | base64 -d | gunzip > /tmp/new-customer-issue.patch
           git apply --index /tmp/new-customer-issue.patch
-          rm -rf .tmp-new-customer-issue .github/workflows/tmp-apply-new-customer-issue.yml
+          rm -rf .tmp-new-customer-issue .github/workflows/tmp-fix-apply.yml
           git add -A
           git commit -q -m "Add new customer issue for Jermont"
           git config --local http.https://github.com/.extraheader \
