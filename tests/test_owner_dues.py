@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Tests for scripts/owner_dues.py and the owner dues workflow."""
+
+import contextlib
+import io
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+import urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+import customers_watch  # noqa: E402
+import owner_dues  # noqa: E402
+
+REPO = "KingVacua/pre-push-audit"
+DATE = "2026-12-01"
+
+
+def readme(repository):
+    return (
+        "# Customer: %s\n\n"
+        "- Repository: https://github.com/%s\n"
+        "- Start date: 2026-11-01\n"
+        "- Price: $19.77 per month\n"
+        "- Day 1 findings: 1 finding (1 Medium)\n"
+        "- Last monthly report: none\n\n"
+        "## Fixed\n\n"
+        % (repository, repository)
+    )
+
+
+class FakeClient:
+    """Fake GitHub API for listing and opening issues."""
+
+    def __init__(self, issues=None):
+        self.issues = list(issues or [])
+        self.posts = []
+
+    def get(self, path):
+        parsed = urllib.parse.urlsplit(path)
+        parts = [part for part in parsed.path.split("/") if part]
+        if len(parts) < 4 or parts[0] != "repos" or parts[3] != "issues":
+            raise AssertionError("unexpected GET path: %s" % path)
+        return list(self.issues)
+
+    def post(self, path, payload):
+        parsed = urllib.parse.urlsplit(path)
+        parts = [part for part in parsed.path.split("/") if part]
+        if len(parts) < 4 or parts[0] != "repos" or parts[3] != "issues":
+            raise AssertionError("unexpected POST path: %s" % path)
+        self.posts.append((path, payload))
+        issue = {
+            "number": 100 + len(self.posts),
+            "title": payload["title"],
+            "body": payload["body"],
+            "state": "open",
+            "assignees": payload.get("assignees", []),
+            "html_url": "https://github.com/%s/issues/%d"
+            % (REPO, 100 + len(self.posts)),
+        }
+        self.issues.append(issue)
+        return issue
+
+
+class OwnerDuesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.customers = os.path.join(self.tmp.name, "customers")
+        os.makedirs(self.customers)
+
+    def add_customer(self, name):
+        folder = os.path.join(self.customers, name)
+        os.makedirs(folder)
+        with open(os.path.join(folder, "README.md"), "w", encoding="utf-8") as handle:
+            handle.write(readme(name.replace("-", "/", 1)))
+        return folder
+
+    def run_main(self, client, customers=None, date=DATE):
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = owner_dues.main(
+                [
+                    "--customers-dir",
+                    customers or self.customers,
+                    "--repo",
+                    REPO,
+                    "--owner",
+                    "KingVacua",
+                ],
+                client=client,
+                date=date,
+            )
+        return code, out.getvalue(), err.getvalue()
+
+    def test_lists_real_customers_and_opens_one_issue(self):
+        self.add_customer("acme-widgets")
+        self.add_customer("other-repo")
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertEqual(len(client.posts), 1)
+        path, payload = client.posts[0]
+        self.assertEqual(path, "/repos/%s/issues" % REPO)
+        self.assertEqual(
+            payload["title"], "Collect $19.77 from each customer for 2026-12"
+        )
+        self.assertEqual(payload["assignees"], ["KingVacua"])
+        body = payload["body"]
+        self.assertIn("Amount due: $19.77 a month per customer.", body)
+        self.assertIn("Total due: $39.54 for 2026-12.", body)
+        self.assertIn("acme-widgets", body)
+        self.assertIn("other-repo", body)
+        self.assertIn("reports/2026-12-mail.txt", body)
+        self.assertIn("<owner>-<repo>", body)
+        self.assertIn("payment link", body)
+        self.assertIn("sends no mail and takes no money", body)
+        self.assertIn("Opened issue #101 for 2026-12", out)
+        self.assertEqual(owner_dues.MONTHLY_PRICE, customers_watch.MONTHLY_PRICE)
+        self.assertEqual(owner_dues.MONTHLY_PRICE, "$19.77 a month")
+
+    def test_example_customer_is_skipped(self):
+        self.add_customer("acme-widgets")
+        example = self.add_customer("EXAMPLE-owner-repo")
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        body = client.posts[0][1]["body"]
+        self.assertIn("acme-widgets", body)
+        self.assertNotIn("EXAMPLE-owner-repo", body)
+        self.assertNotIn("example-owner", body)
+        self.assertIn("Total due: $19.77 for 2026-12.", body)
+        self.assertTrue(os.path.isdir(example))
+
+    def test_second_run_opens_no_duplicate(self):
+        self.add_customer("acme-widgets")
+        client = FakeClient()
+        first_code, first_out, first_err = self.run_main(client)
+        self.assertEqual(first_code, 0, first_err)
+        self.assertEqual(len(client.posts), 1)
+        second_code, second_out, second_err = self.run_main(client)
+        self.assertEqual(second_code, 0, second_err)
+        self.assertEqual(len(client.posts), 1)
+        self.assertIn("already exists; no new issue opened", second_out)
+        self.assertNotEqual(first_out, second_out)
+
+    def test_no_customers_prints_a_plain_line_and_opens_nothing(self):
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertIn("No customer folders.", out)
+        self.assertEqual(client.posts, [])
+        self.assertEqual(client.issues, [])
+
+    def test_only_example_customer_opens_nothing(self):
+        self.add_customer("EXAMPLE-owner-repo")
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertIn("No customer folders.", out)
+        self.assertEqual(client.posts, [])
+
+    def test_workflow_and_docs_name_owner_dues(self):
+        workflow_path = os.path.join(ROOT, ".github", "workflows", "owner-dues.yml")
+        with open(workflow_path, encoding="utf-8") as handle:
+            workflow = handle.read()
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("cron: '45 7 1 * *'", workflow)
+        self.assertIn("python3 scripts/owner_dues.py", workflow)
+        self.assertIn("permissions: {}", workflow)
+        self.assertIn("contents: read", workflow)
+        self.assertIn("issues: write", workflow)
+        self.assertIn("timeout-minutes: 10", workflow)
+        self.assertIn("concurrency:", workflow)
+        self.assertIn("cancel-in-progress: false", workflow)
+        self.assertIn("persist-credentials: false", workflow)
+        self.assertIn("GH_TOKEN is not set", workflow)
+        for rel in ("docs/SERVICE-RUNBOOK.md", "docs/OPERATIONS.md"):
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertIn(".github/workflows/owner-dues.yml", text)
+            self.assertIn("scripts/owner_dues.py", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

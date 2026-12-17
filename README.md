@@ -190,6 +190,11 @@ monthly price in one `MONTHLY_PRICE` constant, each new monthly report has a
 ready-to-send `<YYYY-MM>-mail.txt` body next to it under the customer `reports/`
 folder. The tests fail when the line, mail body, `EXAMPLE-` skip, or reports-folder
 confinement is missing.
+P32 is in `tests/test_owner_dues.py`; `scripts/owner_dues.py` lists every real
+customer folder except `EXAMPLE-`, opens one issue per month assigned to KingVacua
+with the amount due from `MONTHLY_PRICE` and the total due, and opens no second
+issue when one already exists. The tests fail when the list, skip, duplicate guard,
+no-customer line, or workflow and docs references are missing.
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24 or P25 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
@@ -233,6 +238,7 @@ updates the issue.
 | P29 | Every scheduled workflow that pushes to `main` uses concurrency group `status-writers-main` on each pushing job and retries the push once after a refusal (`tests/test_workflow_writers.py`). |
 | P30 | `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py`, and the workflow calls the report script; `operations_check.py` fails when any is missing. |
 | P31 | Every new monthly customer report has a `Payment:` line with the monthly price and a payment-link note, and a ready-to-send `<YYYY-MM>-mail.txt` body sits next to it under the customer `reports/` folder; `EXAMPLE-` folders are skipped and no file is written outside `reports/` (`tests/test_customers_watch.py`). |
+| P32 | `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` open one issue per month for real customer folders, skip `EXAMPLE-`, use `MONTHLY_PRICE`, assign KingVacua, and open no duplicate; `tests/test_owner_dues.py` checks the list, skip, second run, no-customer line, and workflow and docs references. |
 
 ## Repo contract and message channel
 
