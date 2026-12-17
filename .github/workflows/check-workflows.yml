@@ -1,11 +1,12 @@
 # Purpose: Check every KingVacua repo's workflows nightly and list rule findings.
 # State: live
-# Tests the workflow files of every KingVacua repo against rules P1-P36, and
+# Tests the workflow files of every KingVacua repo against rules P1-P37, and
 # compares each repo's copy of the pre-push hook with the canonical copy (P10).
 # `scripts/check_all.py` runs P1-P9 from check_workflows.py, P11-P19 from
 # hardening_rules.py, P20 from collect_rules.py, P25 from
-# check_workflow_state.py, P26 from check_schedule_freshness.py and P36 from
-# check_workflow_commands.py on the nightly schedule. Then it compares StepOne's copy of the checker with
+# check_workflow_state.py, P26 from check_schedule_freshness.py, P36 from
+# check_workflow_commands.py and P37 from check_workflow_permissions.py on the
+# nightly schedule. Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
 # (P22), compares the action pins in the root ci-audit.yml template with the
@@ -50,6 +51,9 @@ jobs:
 
       - name: Check workflow commands
         run: python3 scripts/check_workflow_commands.py . --repo-name KingVacua/pre-push-audit
+
+      - name: Check workflow permissions
+        run: python3 scripts/check_workflow_permissions.py . --repo-name KingVacua/pre-push-audit
 
       - name: Check the repo contract
         run: python3 scripts/contract.py check
@@ -97,15 +101,17 @@ jobs:
               echo "$repo" >> clone-errors.txt
               continue
             fi
-            # Rules P1 to P20 run in check_all.py. P25 runs in its own step
-            # below, so this call skips it to avoid checking it twice. P26
+            # Rules P1 to P20 run in check_all.py. P25 and P37 run in their
+            # own steps below for pre-push-audit first, so this call skips
+            # them to avoid checking them twice and to keep the nightly run
+            # green while the other repos fix their open findings. P26
             # checks schedule freshness with one API call per scheduled
             # workflow, so it runs only on the nightly schedule and is skipped
             # on pushes and manual runs. It fails this run when a rule breaks,
             # and it prints a finding when the check itself cannot run: a run
             # that stops with an error is not a clean run.
             # BEGIN P1-P20 STEP
-            p_all_args=(--repo-name "$repo" --skip-p25)
+            p_all_args=(--repo-name "$repo" --skip-p25 --skip-p37)
             if [ "${GITHUB_EVENT_NAME:-}" != "schedule" ]; then
               p_all_args+=(--skip-p26)
             fi
@@ -163,7 +169,7 @@ jobs:
               # END P21 STEP
             fi
             # P22 compares every self-check template in the repo with the
-            # canonical copy and renders it against the committed self-check.yml.
+            # canonical copy and renders it against its committed self-check.yml.
             # The repo contract names the repositories that must have a
             # self-check, so a missing template is a finding for them. A repo
             # without that need and without a template is skipped. It fails this

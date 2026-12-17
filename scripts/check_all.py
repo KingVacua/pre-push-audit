@@ -5,11 +5,11 @@ P1 to P9 live in `check_workflows.py`, P11 to P19 in `hardening_rules.py`,
 P20 in `collect_rules.py`, P25 in `check_workflow_state.py`, P26 in
 `check_schedule_freshness.py`, P27 in `knowledge_check.py` (when the
 checkout has `plans/knowledge/ci-causes.md` and a P rule table), P28 in
-`check_test_customers.py`, and P36 in `check_workflow_commands.py`. This
-file runs all of them and prints one list.
+`check_test_customers.py`, P36 in `check_workflow_commands.py`, and P37 in
+`check_workflow_permissions.py`. This file runs all of them and prints one list.
 
 Usage:
-    python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name] [--skip-p25] [--skip-p26]
+    python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name] [--skip-p25] [--skip-p26] [--skip-p37]
 
 Output: one line per finding, `repo/file.yml:line: P<n> what is wrong and how to
 fix it`, then a count. P26 also prints a plain line for each unknown schedule
@@ -32,6 +32,7 @@ import traceback
 import check_schedule_freshness
 import check_test_customers
 import check_workflow_commands
+import check_workflow_permissions
 import check_workflow_state
 import check_workflows
 import collect_rules
@@ -43,6 +44,7 @@ def check_repo(
     repo_name,
     include_state=True,
     include_freshness=True,
+    include_permissions=True,
     now=None,
     token=None,
     client=None,
@@ -60,6 +62,8 @@ def check_repo(
         + check_test_customers.check_repo(root, repo_name)
         + check_workflow_commands.check_findings(root, repo_name)
     )
+    if include_permissions:
+        findings += check_workflow_permissions.check_findings(root, repo_name)
     if include_state:
         findings += check_workflow_state.check_findings(root, repo_name)
     if include_freshness:
@@ -115,6 +119,11 @@ def main(argv=None):
         action="store_true",
         help="skip P26 schedule freshness check",
     )
+    parser.add_argument(
+        "--skip-p37",
+        action="store_true",
+        help="skip P37 when the caller runs it in its own step",
+    )
     args = parser.parse_args(argv)
 
     root = os.path.abspath(args.repo)
@@ -129,6 +138,7 @@ def main(argv=None):
             repo_name,
             include_state=not args.skip_p25,
             include_freshness=not args.skip_p26,
+            include_permissions=not args.skip_p37,
             notices=notices,
         )
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it

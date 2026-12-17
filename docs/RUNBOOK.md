@@ -110,7 +110,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: self-check gave every job workflow-level write scopes (`error[excessive-permissions]`).
 - Check first: 1) Check `.github/workflows/self-check.yml` at lines 20-21. 2) Run `python3 scripts/check_self_check_drift.py` and `python3 scripts/check_all.py`. 3) Check `scripts/self_check.py`, `.github/self-check/self_check.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/self_check.py`, `.github/self-check/self_check.py`, `.github/workflows/self-check.yml`, `scripts/check_self_check_drift.py` and 2 more in the entry
+- Fix in repo: `scripts/self_check.py`, `.github/self-check/self_check.py`, `.github/workflows/self-check.yml`, `scripts/check_workflow_permissions.py` and 3 more in the entry
 - Can it wait: ask Buffy
 
 ### K-14 - workflow files had no purpose or state

@@ -126,7 +126,7 @@ class NightlyStepTest(unittest.TestCase):
         self.work = os.path.join(self.tmp, "run")
         self.scripts = os.path.join(self.work, "scripts")
         os.makedirs(self.scripts)
-        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py", "check_workflow_commands.py"):
+        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py", "check_workflow_commands.py", "check_workflow_permissions.py"):
             shutil.copy(os.path.join(ROOT, "scripts", name), os.path.join(self.scripts, name))
         self.target = os.path.join(self.tmp, "clone")
         os.makedirs(os.path.join(self.target, ".github", "workflows"))
@@ -229,7 +229,7 @@ class WeeklyStepTest(unittest.TestCase):
         self.work = os.path.join(self.tmp, "run")
         self.scripts = os.path.join(self.work, "scripts")
         os.makedirs(self.scripts)
-        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py", "check_workflow_commands.py"):
+        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py", "check_workflow_commands.py", "check_workflow_permissions.py"):
             shutil.copy(os.path.join(ROOT, "scripts", name), os.path.join(self.scripts, name))
         self.target = os.path.join(self.work, "Orca")
         os.makedirs(os.path.join(self.target, ".github", "workflows"))
