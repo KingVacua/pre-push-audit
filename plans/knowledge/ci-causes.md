@@ -738,3 +738,23 @@ Guard: P46
 
 Prevention (K-38): add `.github/workflows/self-check.yml`, `.github/self-check/self_check.py` and the `mkdir -p "$(dirname "$SELF_CHECK_STATUS")" "$(dirname "$SELF_CHECK_STATE")"` line (or equivalent) in one change. Copy the canonical script with P22, run `python3 -m unittest tests/test_self_check.py`, and check the first run on main after enabling the workflow. Run `python3 scripts/check_self_check_guard.py <repo-root> --repo-name KingVacua/<repo>` after a self-check workflow change; P46 fails a missing local self-check script and a staged `status` folder with no creation step.
 
+
+## 2026-12-17 - Dependabot PR role check failed because the bot actor was not listed (K-39) - VacuaInterval-GraphicNovel, VacuaInterval-Canon
+
+Seen: 2026-12-15
+
+Status: closed.
+
+Symptom: every Dependabot pull request failed the role check or the pre-push hook with `roles.json: member 'dependabot[bot]' is not listed (missing role)` / `actor 'dependabot[bot]' is an unlisted person`, and the hook tests ended with `AssertionError: 'FAIL: none' not found ... FAIL: roles` or `FAILED (failures=4)`.
+
+Cause (K-39): Dependabot opens action-update pull requests under the actor `dependabot[bot]` and edits `.github/workflows/` action pins. Both repositories run `scripts/roles_check.py` against `roles.json`, but neither `roles.json` listed `dependabot[bot]`, so every Dependabot run failed before any update could pass. This is not a billing or quota failure and does not come from a test or workflow being wrong on main.
+
+Evidence: VacuaInterval-GraphicNovel run 49753602331 (`ci.yml`, pull_request) on PR #5 shows `area '.github/workflows/' needs '*'; roles.json: member 'dependabot[bot]' is not listed (missing role); actor 'dependabot[bot]' is an unlisted person; allowed roles: editor, founder; allowed members: KingVacua (founder)`; run 49753602361 (`pre-push-audit.yml`, pull_request) shows the hook test failure `AssertionError: 'FAIL: none' not found ... FAIL: roles` and `FAILED (failures=4)`. Push runs 49753593502 and 49753593511 repeat the same failures on the Dependabot merge branch. VacuaInterval-Canon run 49767713169 and 49779654176 (`ci.yml`, pull_request) on PR #9 show `1 problem(s): - roles.json: member 'dependabot[bot]' is not listed (missing role)`. Locally, `GITHUB_ACTOR='dependabot[bot]' python3 -m unittest tests.test_write_status -q` fails three `FAIL: roles` tests in GraphicNovel, while the same command without that actor passes.
+
+Fixed by: VacuaInterval-GraphicNovel `roles.json` adds `"dependabot[bot]": {"role": "editor"}` and VacuaInterval-Canon `roles.json` adds `"dependabot[bot]": {"role": "founder"}` (the only role in Canon that grants `*` for workflow files); the open Dependabot PRs then pass their checks. Added `scripts/check_roles_bot.py` (P49) with break tests, wired into `scripts/check_all.py` and the nightly `.github/workflows/check-workflows.yml`; it reports 0 findings on this repository and skips repositories without `scripts/roles_check.py` plus a Dependabot config.
+
+Did not work: ignoring Dependabot pull requests or removing workflow updates from `.github/dependabot.yml` would leave action pins stale or hide the failure; the role check itself is correct and only the missing bot entry needed to change.
+
+Guard: P49
+
+Prevention (K-39): when a repository runs `scripts/roles_check.py` and has `.github/dependabot.yml` (or `.github/dependabot.yaml`), add `dependabot[bot]` to `roles.json` with a role that grants `*` (editor or founder). Do not remove workflow updates from Dependabot to silence the failure. Run `python3 scripts/check_roles_bot.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones` after a roles or Dependabot change; P49 fails a repository with both files when `dependabot[bot]` is absent or its role lacks `*`.
