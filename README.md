@@ -100,7 +100,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 and P38 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35, P36 and P37; P26 runs on the nightly schedule only |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37 and P38 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md`, `reports/achievements.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
@@ -224,7 +224,8 @@ permissions mapping with `write`), naming the file, line and scope. Absent top-l
 permissions, `permissions: {}`, and read-only top-level scopes pass. Job-level write
 scopes pass because a job may need the access its own steps call. `--clones DIR` also
 checks every repository in the contract that has a readable checkout in DIR. A finding
-names K-13 and the scope.
+names K-13 and the scope. The nightly run checks P37 on every repository in
+`check_all.py`.
 P38 is in `scripts/check_workflow_arguments.py`; it reads every `.github/workflows/*.yml`
 `run:` command that calls a script under `scripts/` with `python3`, reads that script's
 `argparse` parser, and rejects arguments argparse would reject: a top-level option after
