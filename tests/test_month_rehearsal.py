@@ -59,6 +59,9 @@ class MonthRehearsalTest(unittest.TestCase):
         self.assertEqual(out.count("owner_dues:"), 2, out)
         self.assertEqual(out.count("check_money_cycle:"), 2, out)
         self.assertEqual(out.count("money_summary:"), 2, out)
+        self.assertEqual(out.count("record_payment:"), 1, out)
+        self.assertEqual(out.count("payment ledger pass"), 2, out)
+        self.assertIn("record_payment: recorded $19.77 for acme-widgets for 2027-01", out)
         self.assertIn("2026-12", out)
         self.assertIn("2027-01", out)
 
@@ -143,6 +146,16 @@ class MonthRehearsalTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("failed at step money_summary", out + err)
 
+    def test_broken_record_payment_step_is_named(self):
+        with mock.patch.object(
+            month_rehearsal.record_payment,
+            "main",
+            return_value=(1, "", "forced failure"),
+        ):
+            code, out, err = self.run_main(["--month", "2026-12"])
+        self.assertEqual(code, 1)
+        self.assertIn("failed at step record_payment", out + err)
+
     def test_keep_leaves_temp_folder_and_default_cleans_it(self):
         kept_path = os.path.join(self.tmp.name, "kept-rehearsal")
         with mock.patch.object(
@@ -162,6 +175,9 @@ class MonthRehearsalTest(unittest.TestCase):
                     os.path.isfile(os.path.join(reports, month + suffix)),
                     month + suffix,
                 )
+        payments = os.path.join(path, "customers", "acme-widgets", "payments")
+        self.assertFalse(os.path.isfile(os.path.join(payments, "2026-12.json")))
+        self.assertTrue(os.path.isfile(os.path.join(payments, "2027-01.json")))
         self.assertEqual(out.splitlines()[-1], "rehearsal passed for 2026-12")
         shutil.rmtree(path, ignore_errors=True)
 

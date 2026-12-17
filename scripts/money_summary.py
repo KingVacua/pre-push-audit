@@ -29,9 +29,11 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from decimal import Decimal
 
 import check_money_cycle
 import owner_dues
+import payment_ledger
 from customers_watch import MONTHLY_PRICE
 
 DEFAULT_REPO = "KingVacua/pre-push-audit"
@@ -58,6 +60,10 @@ def _status(label, gaps):
 
 def collect_facts(customers_dir, month, customers, issues):
     """Return the summary facts for the month from customer files and issues."""
+    records, ledger_gaps = payment_ledger.scan_ledgers(customers_dir, customers)
+    payment_state = payment_ledger.month_state(
+        customers_dir, month, customers, scanned=(records, ledger_gaps)
+    )
     dues_issue = check_money_cycle.find_marker_issue(
         issues, owner_dues.MARKER % month
     )
@@ -69,7 +75,8 @@ def collect_facts(customers_dir, month, customers, issues):
         month, customers, dues_present, dues_issue=dues_issue
     )
     rows = []
-    for folder in customers:
+    for payment_row in payment_state["customers"]:
+        folder = payment_row["folder"]
         checks = check_money_cycle.customer_checks(customers_dir, month, folder)
         dues_gaps = check_money_cycle.dues_gaps(
             month,
@@ -84,6 +91,8 @@ def collect_facts(customers_dir, month, customers, issues):
                 "report": checks["report"] + checks["json"],
                 "mail": checks["mail"],
                 "dues": dues_gaps,
+                "paid": payment_row["paid"],
+                "record": payment_row["record"],
             }
         )
     return {
@@ -91,6 +100,11 @@ def collect_facts(customers_dir, month, customers, issues):
         "customers": rows,
         "dues_state": dues_state,
         "summary_gaps": summary_gaps,
+        "ledger_gaps": ledger_gaps,
+        "paid": payment_state["paid"],
+        "unpaid": payment_state["unpaid"],
+        "collected": payment_state["collected_text"],
+        "still_due": payment_state["still_due_text"],
     }
 
 
@@ -113,6 +127,10 @@ def render_body(month, facts):
         )
     else:
         lines.append("Dues issue summary pass.")
+    if facts.get("ledger_gaps"):
+        lines.append("Ledger fail: %s." % " ".join(facts["ledger_gaps"]))
+    else:
+        lines.append("Ledger pass.")
     lines.extend(["", "## Customers", ""])
     for row in facts["customers"]:
         lines.append(
@@ -125,6 +143,24 @@ def render_body(month, facts):
                 facts["dues_state"],
             )
         )
+    lines.extend(["", "## Payments", ""])
+    for row in facts["customers"]:
+        if row.get("paid"):
+            record = row.get("record") or {}
+            amount = owner_dues.format_amount(Decimal(record.get("amount") or "0"))
+            lines.append(
+                "- `%s`: paid for %s (%s on %s)."
+                % (row["folder"], month, amount, record.get("date") or "")
+            )
+        else:
+            lines.append("- `%s`: unpaid for %s." % (row["folder"], month))
+    lines.append(
+        "Total collected for %s: %s." % (month, facts.get("collected") or "$0.00")
+    )
+    lines.append(
+        "Total still due for %s: %s." % (month, facts.get("still_due") or "$0.00")
+    )
+    lines.append("An unpaid customer is not a gap.")
     lines.extend(
         [
             "",
@@ -140,20 +176,25 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
     month = check_money_cycle.parse_month(month)
     customers = owner_dues.list_customers(customers_dir)
     if not customers:
-        return {
-            "month": month,
-            "customers": [],
-            "facts": None,
-            "body": "",
-            "gaps": [],
-            "action": "none",
-            "line": "No customer folders. No issue opened.",
-        }
+        _records, ledger_findings = payment_ledger.scan_ledgers(
+            customers_dir, customers
+        )
+        if not ledger_findings:
+            return {
+                "month": month,
+                "customers": [],
+                "facts": None,
+                "body": "",
+                "gaps": [],
+                "action": "none",
+                "line": "No customer folders. No issue opened.",
+            }
 
     issues = check_money_cycle.list_issues(client, repo)
     facts = collect_facts(customers_dir, month, customers, issues)
     body = render_body(month, facts)
     gaps = list(facts.get("summary_gaps") or [])
+    gaps.extend(facts.get("ledger_gaps") or [])
     for row in facts["customers"]:
         gaps.extend(row["report"])
         gaps.extend(row["mail"])

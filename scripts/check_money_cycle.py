@@ -46,6 +46,7 @@ import urllib.parse
 import urllib.request
 
 import owner_dues
+import payment_ledger
 from customers_watch import MONTHLY_PRICE
 
 API = "https://api.github.com"
@@ -53,6 +54,7 @@ DEFAULT_OWNER = "KingVacua"
 DEFAULT_REPO = "KingVacua/pre-push-audit"
 MONTH = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
 MARKER = "money-watchdog:%s"
+SUMMARY_MARKER = "money-summary:%s"
 TITLE = "Money cycle gap for %s"
 PAYMENT_LINK_LINE = "The owner will follow up with a payment link."
 REPOSITORY_LINE = re.compile(
@@ -357,13 +359,112 @@ def dues_gaps(
     return gaps
 
 
-def find_gaps(customers_dir, month, customers, dues_issue_present, dues_issue=None):
+def paid_month_gaps(customers_dir, month, customers, issues, records):
+    """Return gaps when a month marked paid is missing dues or summary facts."""
+    gaps = []
+    paid_months = sorted(
+        {
+            paid_month
+            for folder in customers
+            for paid_month in (records.get(folder) or {})
+        }
+    )
+    for paid_month in paid_months:
+        paid = [
+            folder
+            for folder in customers
+            if paid_month in (records.get(folder) or {})
+        ]
+        if not paid:
+            continue
+        unpaid = [folder for folder in customers if folder not in paid]
+        dues_issue = find_marker_issue(
+            issues, owner_dues.MARKER % paid_month
+        )
+        if dues_issue is None:
+            gaps.append(
+                "Paid month %s is missing the owner dues issue." % paid_month
+            )
+        else:
+            gaps.extend(
+                dues_gaps(
+                    paid_month,
+                    customers,
+                    True,
+                    dues_issue=dues_issue,
+                )
+            )
+        for folder in customers:
+            gaps.extend(customer_gaps(customers_dir, paid_month, folder))
+        summary_issue = find_marker_issue(
+            issues, SUMMARY_MARKER % paid_month
+        )
+        if summary_issue is None:
+            gaps.append(
+                "Paid month %s is missing the money summary issue." % paid_month
+            )
+            continue
+        body = str(summary_issue.get("body") or "")
+        for folder in customers:
+            state = "paid" if folder in paid else "unpaid"
+            needle = "- `%s`: %s for %s" % (folder, state, paid_month)
+            if needle not in body:
+                gaps.append(
+                    "Money summary issue for %s is missing the %s line for %s."
+                    % (paid_month, state, folder)
+                )
+        amount = owner_dues.monthly_amount()
+        expected_collected = owner_dues.format_amount(amount * len(paid))
+        expected_due = owner_dues.format_amount(amount * len(unpaid))
+        for label, needle in (
+            (
+                "total collected",
+                "Total collected for %s: %s."
+                % (paid_month, expected_collected),
+            ),
+            (
+                "total still due",
+                "Total still due for %s: %s."
+                % (paid_month, expected_due),
+            ),
+        ):
+            if needle not in body:
+                gaps.append(
+                    "Money summary issue for %s has a missing or wrong %s line."
+                    % (paid_month, label)
+                )
+    return gaps
+
+
+def find_gaps(
+    customers_dir,
+    month,
+    customers,
+    dues_issue_present,
+    dues_issue=None,
+    issues=None,
+):
     """Return one plain line per gap for the month."""
     gaps = []
     for folder in customers:
         gaps.extend(customer_gaps(customers_dir, month, folder))
     gaps.extend(dues_gaps(month, customers, dues_issue_present, dues_issue=dues_issue))
-    return gaps
+    records, ledger_findings = payment_ledger.scan_ledgers(
+        customers_dir, customers
+    )
+    gaps.extend(ledger_findings)
+    if issues is not None:
+        gaps.extend(
+            paid_month_gaps(customers_dir, month, customers, issues, records)
+        )
+    unique = []
+    seen = set()
+    for gap in gaps:
+        if gap in seen:
+            continue
+        seen.add(gap)
+        unique.append(gap)
+    return unique
 
 
 def render_body(month, gaps):
@@ -455,13 +556,17 @@ def check_month(
     owner = str(owner or DEFAULT_OWNER).strip() or DEFAULT_OWNER
     customers = owner_dues.list_customers(customers_dir)
     if not customers:
-        return {
-            "month": month,
-            "customers": [],
-            "gaps": [],
-            "action": "none",
-            "line": "No customer folders. No issue opened.",
-        }
+        _records, ledger_findings = payment_ledger.scan_ledgers(
+            customers_dir, customers
+        )
+        if not ledger_findings:
+            return {
+                "month": month,
+                "customers": [],
+                "gaps": [],
+                "action": "none",
+                "line": "No customer folders. No issue opened.",
+            }
 
     issues = list_issues(client, repo)
     dues_marker = owner_dues.MARKER % month
@@ -472,6 +577,7 @@ def check_month(
         customers,
         dues_issue is not None,
         dues_issue=dues_issue,
+        issues=issues,
     )
     title = issue_title(month)
     marker = issue_marker(month)

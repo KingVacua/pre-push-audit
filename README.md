@@ -92,6 +92,10 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflow_secrets.py` | Workflow secret guard — rule P39: a step that only runs scripts using public data or an optional token must not have a required guard on a missing secret, and workflow docs must not mark an optional token required; findings name the file, line and reason (`--clones` checks contract checkouts) |
 | `scripts/check_gate_tools.py` | Gate tool guard — rule P41: a step that runs pytest, ruff, a script that imports pytest or the audit gate must have an earlier install when the runner image does not ship the tool, and a script must not fall back to another runner on an import error; findings name the file, line, tool and reason (`--clones` checks contract checkouts) |
 | `scripts/check_doc_commands.py` | Doc command guard — rule P42: `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist; placeholder examples check only script names and flags; findings name the doc file, line, missing item and reason (`--clones` checks contract checkouts) |
+| `scripts/record_payment.py` | Payment ledger writer — run by hand with `--customer`, `--month`, `--amount`, `--date`, `--note`, optional `--replace` and `--dry-run`; refuses unknown or `EXAMPLE-` customers, bad month or date, wrong amount, duplicates without `--replace`, and missing fields; writes `customers/<owner>-<repo>/payments/<YYYY-MM>.json` with no card or bank data, no mail, no issue and no charge |
+| `scripts/payment_ledger.py` | Shared payment ledger reader and shape checker used by `record_payment`, `money_summary` and `check_money_cycle` |
+| `scripts/money_summary.py` | Monthly money summary issue with per-customer paid or unpaid lines, total collected and total still due; an unpaid customer is not a gap |
+| `scripts/check_money_cycle.py` | Money watchdog issue for missing reports, mail bodies, dues issues and payment ledger findings, including paid-month dues and summary facts |
 | `scripts/check_workflow_yaml.py` | Workflow YAML guard — rule P43: a workflow must have a valid top level, an `on:` trigger and a non-empty `jobs:` mapping; a stray line at column 1 or a missing required property names the file, line and K-28 (`--clones` checks contract checkouts) |
 | `scripts/check_workflow_shell.py` | Workflow shell guard — rule P44: a step that runs under `sh` (a container job with no shell override, or an explicit `shell: sh`) must not use the bash-only `pipefail` option; findings name the file, line, job, step and K-29 (`--clones` checks contract checkouts) |
 | `scripts/check_workflow_git.py` | Workflow git guard — rule P45: a push step with `persist-credentials: false` in this repo or a `self-check.yml` writes the local auth header before the push and unsets it after; every `git commit` has `git add` earlier in its step; every commit, rebase or pull with `--rebase` has all four git identity env keys or local `git config user.name` and `user.email`; findings name the file, line, job, step and K-35, K-36 or K-37 (`--clones` checks contract checkouts) |
@@ -380,6 +384,41 @@ updates the issue.
 | P44 | A step that runs under `sh` (container job default shell or explicit `shell: sh`) does not use the bash-only `pipefail` option with `set`; add `shell: bash` or remove pipefail. Comments, echoes, bash steps and steps without pipefail pass; findings name the file, line, job, step and K-29 (`check_workflow_shell.py`). |
 | P45 | In this repo and in every `self-check.yml`, a push step after a checkout with `persist-credentials: false` sets `git config --local http.https://github.com/.extraheader` before the first push and unsets it after the last push, without `GIT_CONFIG_*` env; every step with `git commit` has `git add` earlier in the same step; and every step with `git commit`, `git rebase` or `git pull --rebase` has all four git identity env keys or local `git config user.name` and `user.email` earlier in the step. Comments and echoes are skipped; findings name the file, line, job, step and K-35, K-36 or K-37 (`check_workflow_git.py`). |
 | P46 | Every `self_check.py` copy picks the dispatch target from the workflow `file` field, not the display `name`, and this repo keeps `test_a_display_name_with_a_space_never_reaches_the_url`; every local `.github/self-check/*.py` script named by `self-check.yml` exists; and a workflow that stages `status` has a folder creation step or a script that calls `os.makedirs(..., exist_ok=True)`. Repos without self-check are skipped; findings name the file, line and K-34 or K-38 (`check_self_check_guard.py`). |
+
+## Payment ledger
+
+The payment ledger lives in the repo, one small JSON file per real customer and month at
+`customers/<owner>-<repo>/payments/<YYYY-MM>.json`. `EXAMPLE-` folders and dotfiles are
+skipped. The shape is:
+
+```json
+{
+  "schema_version": 1,
+  "customer": "<folder>",
+  "month": "YYYY-MM",
+  "amount": "19.77",
+  "date": "YYYY-MM-DD",
+  "note": "payment link reference"
+}
+```
+
+`amount` is a two-decimal dollar string from `MONTHLY_PRICE`. `note` is free text only,
+and the ledger never stores a card number, a bank number or anything like them. The
+service never sends mail, opens or closes an issue, or charges money for a payment.
+
+When a payment arrives, run:
+
+```bash
+python3 scripts/record_payment.py --customer <folder> --month YYYY-MM --amount 19.77 --date YYYY-MM-DD --note "payment link reference"
+```
+
+Add `--replace` to replace an existing record for that customer and month, or
+`--dry-run` to check without writing. `money_summary.py` adds a paid or unpaid line per
+customer for the month, the total collected and the total still due, and treats an
+unpaid customer as not a gap. `check_money_cycle.py` checks that every ledger file
+belongs to a real customer, matches the price and month, has a valid date and shape,
+has no duplicate months, and that a paid month has its dues and summary facts; a corrupt
+or misplaced ledger file is a finding.
 
 ## Repo contract and message channel
 

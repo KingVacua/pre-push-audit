@@ -331,6 +331,33 @@ class MoneyBreakTest(unittest.TestCase):
                     )
         return folder
 
+    def write_ledger(
+        self,
+        folder,
+        month="2026-12",
+        data=None,
+        name=None,
+    ):
+        payments = os.path.join(self.customers_dir, folder, "payments")
+        os.makedirs(payments, exist_ok=True)
+        path = os.path.join(payments, name or (month + ".json"))
+        if data is None:
+            data = {
+                "schema_version": 1,
+                "customer": folder,
+                "month": month,
+                "amount": "19.77",
+                "date": month + "-05",
+                "note": "payment link ref",
+            }
+        with open(path, "w", encoding="utf-8") as handle:
+            if isinstance(data, str):
+                handle.write(data)
+            else:
+                json.dump(data, handle, indent=2)
+                handle.write("\n")
+        return path
+
     def run_case(self, module, args, client=None, issues=None, files=None, patch=None):
         driver_path = os.path.join(self.temp_root, "driver.py")
         with open(driver_path, "w", encoding="utf-8") as handle:
@@ -688,6 +715,130 @@ class MoneyBreakTest(unittest.TestCase):
         )
         self.assert_good(completed)
         self.assertEqual(len(result["posts"]), 1)
+
+    # payment ledger
+
+    def test_record_payment_wrong_amount_fails(self):
+        folder = self.write_customer("acme/widgets")
+        completed, _ = self.run_case(
+            "record_payment",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--customer",
+                folder,
+                "--month",
+                "2026-12",
+                "--amount",
+                "20.00",
+                "--date",
+                "2026-12-05",
+                "--note",
+                "payment link ref",
+            ],
+        )
+        self.assert_bad(completed, "amount", "19.77")
+
+    def test_record_payment_duplicate_fails(self):
+        folder = self.write_customer("acme/widgets")
+        self.write_ledger(folder)
+        completed, _ = self.run_case(
+            "record_payment",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--customer",
+                folder,
+                "--month",
+                "2026-12",
+                "--amount",
+                "19.77",
+                "--date",
+                "2026-12-05",
+                "--note",
+                "payment link ref",
+            ],
+        )
+        self.assert_bad(completed, "duplicate", "--replace")
+
+    def test_record_payment_example_folder_fails(self):
+        example = os.path.join(self.customers_dir, "EXAMPLE-owner-repo")
+        os.makedirs(example, exist_ok=True)
+        completed, _ = self.run_case(
+            "record_payment",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--customer",
+                "EXAMPLE-owner-repo",
+                "--month",
+                "2026-12",
+                "--amount",
+                "19.77",
+                "--date",
+                "2026-12-05",
+                "--note",
+                "payment link ref",
+            ],
+        )
+        self.assert_bad(completed, "example-")
+
+    def test_check_money_cycle_corrupt_ledger_fails(self):
+        folder = self.write_customer("acme/widgets")
+        self.write_ledger(folder, data="{not json")
+        issue = due_issue("2026-12", [folder])
+        completed, _ = self.run_case(
+            "check_money_cycle",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_bad(completed, "corrupt", "ledger")
+
+    def test_check_money_cycle_paid_month_missing_summary_fails(self):
+        folder = self.write_customer("acme/widgets")
+        self.write_ledger(folder)
+        issue = due_issue("2026-12", [folder])
+        completed, _ = self.run_case(
+            "check_money_cycle",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_bad(completed, "paid month", "money summary issue")
+
+    def test_money_summary_corrupt_ledger_fails(self):
+        folder = self.write_customer("acme/widgets")
+        self.write_ledger(folder, data="{not json")
+        issue = due_issue("2026-12", [folder])
+        completed, _ = self.run_case(
+            "money_summary",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_bad(completed, "corrupt", "ledger")
 
     # rehearsals
 
