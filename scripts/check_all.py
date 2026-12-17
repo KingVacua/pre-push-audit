@@ -6,8 +6,8 @@ P20 in `collect_rules.py`, P25 in `check_workflow_state.py`, P26 in
 `check_schedule_freshness.py`, P27 in `knowledge_check.py` (when the
 checkout has `plans/knowledge/ci-causes.md` and a P rule table), P28 in
 `check_test_customers.py`, P36 in `check_workflow_commands.py`, P37 in
-`check_workflow_permissions.py`, P38 in `check_workflow_arguments.py`, and
-P39 in `check_workflow_secrets.py`.
+`check_workflow_permissions.py`, P38 in `check_workflow_arguments.py`,
+P39 in `check_workflow_secrets.py`, and P41 in `check_gate_tools.py`.
 This file runs all of them and prints one list.
 
 Usage:
@@ -31,6 +31,7 @@ import os
 import sys
 import traceback
 
+import check_gate_tools
 import check_schedule_freshness
 import check_test_customers
 import check_workflow_arguments
@@ -67,6 +68,7 @@ def check_repo(
         + check_workflow_arguments.check_findings(root, repo_name)
         + check_workflow_permissions.check_findings(root, repo_name)
         + check_workflow_secrets.check_findings(root, repo_name)
+        + check_gate_tools.check_findings(root, repo_name)
     )
     if include_state:
         findings += check_workflow_state.check_findings(root, repo_name)

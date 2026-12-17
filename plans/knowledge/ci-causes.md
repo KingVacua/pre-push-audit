@@ -54,13 +54,13 @@ Cause (K-3): the `pre-push audit` gate ran on commit `45f592c` without a test ru
 
 Evidence: run 49256537391 on `45f592c`; the job went red in seven seconds with `PUSH BLOCKED — 1 failure(s)` and `ModuleNotFoundError: No module named 'pytest'`.
 
-Fixed by: the workflow now sets up Python with setup-python and installs the tools it needs before the gate runs.
+Fixed by: the workflow now sets up Python with setup-python and installs the tools it needs before the gate runs. P41 (`scripts/check_gate_tools.py`) checks every workflow step that runs pytest, ruff, a script known to import pytest or the audit gate against the tools installed earlier in the same job.
 
 Did not work: falling back to `python3 -m unittest` failed with `ModuleNotFoundError: No module named 'pytest'`.
 
-Guard: manual - the workflow now installs its tools, but no checker rule verifies package setup.
+Guard: P41
 
-Prevention (K-3): a gate installs what it needs and fails loud when a tool is missing; it never guesses a fallback runner.
+Prevention (K-3): a gate installs what it needs and fails loud when a tool is missing; it never guesses a fallback runner. Run `python3 scripts/check_gate_tools.py <repo-root> --repo-name KingVacua/<repo>` after workflow or gate changes; P41 fails a missing pytest or ruff install and a Python import-error path that falls back to another test runner.
 
 ## 2026-12-14 - red runs on old commits look like live breaks (K-4) - all repos
 
