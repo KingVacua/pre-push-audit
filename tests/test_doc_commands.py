@@ -171,6 +171,14 @@ class DocCommandsTest(unittest.TestCase):
         )
         self.assertEqual(self.check(), [])
 
+    def test_path_about_another_repo_in_context_is_skipped(self):
+        self.write(
+            "README.md",
+            "The working code is in `KingVacua/Orca`.\n"
+            "Its `docs/missing.md` lists what is implemented.\n",
+        )
+        self.assertEqual(self.check(), [])
+
     def test_missing_docs_are_skipped(self):
         os.remove(os.path.join(self.root, "README.md"))
         self.assertEqual(self.check(), [])
