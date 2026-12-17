@@ -75,10 +75,11 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19, P33 and P34 |
 | `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
-| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41 and P42; this is the entry point |
+| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43 and P44; this is the entry point |
 | `scripts/knowledge_check.py` | CI knowledge base guard — rule P27: every K entry has all eight fields, a valid status, and a checker rule or manual reason; the P list has no gaps or duplicates |
 | `scripts/check_test_customers.py` | Test customer guard — rule P28: no test in `tests/` reads the live `customers/` folder or real customer data; use a temp folder or fixture and keep `EXAMPLE-` out of counts, status and strict checks |
 | `reports/no-automated-guard.md` | Causes with no automated check yet, newest first; written by `scripts/knowledge_check.py --write-report` |
+| `reports/cause-discovery-2026-12-17.md` | Cause discovery pass for the 14 days ending 2026-12-17: every failed main run, failing job/step, key log line and cause |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
 | `scripts/check_self_check_drift.py` | Self-check template guard — rule P22: every repo's self-check template must match the canonical copy and render its committed workflow |
@@ -95,6 +96,8 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/payment_ledger.py` | Shared payment ledger reader and shape checker used by `record_payment`, `money_summary` and `check_money_cycle` |
 | `scripts/money_summary.py` | Monthly money summary issue with per-customer paid or unpaid lines, total collected and total still due; an unpaid customer is not a gap |
 | `scripts/check_money_cycle.py` | Money watchdog issue for missing reports, mail bodies, dues issues and payment ledger findings, including paid-month dues and summary facts |
+| `scripts/check_workflow_yaml.py` | Workflow YAML guard — rule P43: a workflow must have a valid top level, an `on:` trigger and a non-empty `jobs:` mapping; a stray line at column 1 or a missing required property names the file, line and K-28 (`--clones` checks contract checkouts) |
+| `scripts/check_workflow_shell.py` | Workflow shell guard — rule P44: a step that runs under `sh` (a container job with no shell override, or an explicit `shell: sh`) must not use the bash-only `pipefail` option; findings name the file, line, job, step and K-29 (`--clones` checks contract checkouts) |
 | `scripts/find_live_breaks.py` | Live-break guard — rule P40: reads `uptime/repos.txt`, compares failed runs on `main` with the current head of `main`, opens one issue per repo for a live break, and comments on and closes it when main is green again; `is_live_break(run, head_sha)` is the shared check function |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
 | `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
@@ -108,7 +111,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37, P38, P39, P41 and P42 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37, P38, P39, P41, P42, P43 and P44 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md` and `reports/achievements.md` in the run and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/live-breaks.yml` | Live-break sweep every 30 minutes and by hand with `dry_run` (`--dry-run`); opens and closes live-break issues with this repo's own token |
@@ -147,7 +150,7 @@ P1–P9 are in `scripts/check_workflows.py` and tested in `tests/test_check_work
 P11–P19, P33 and P34 are in `scripts/hardening_rules.py`.
 P20 is in `scripts/collect_rules.py` and tested in `tests/test_collect_rules.py`; it reads
 Python test files, not workflow YAML, so it sits in a file of its own.
-`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41 and P42.
+`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43 and P44.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
 P22 is in `scripts/check_self_check_drift.py`; it compares every repo's self-check template
@@ -285,7 +288,20 @@ and run artifacts are skipped; ambiguous lines are skipped silently. `--clones D
 also checks every repository in the contract that has a readable checkout in
 DIR and prints one line per checkout with the finding count. A finding names
 the doc file, line, missing item and reason.
-A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24, P25 or P42 finding, and the
+P43 is in `scripts/check_workflow_yaml.py`; it reads every `.github/workflows/*.yml`
+file and fails when a line at column 1 is not a `key:` pair, a comment, a blank
+line or a YAML document marker, or when the workflow has no `on:` trigger or no
+non-empty `jobs:` mapping. Flow-style root documents are skipped. `--clones DIR`
+also checks every repository in the contract that has a readable checkout in
+DIR. A finding names the file, line and K-28.
+P44 is in `scripts/check_workflow_shell.py`; it reads every `.github/workflows/*.yml`
+file and fails when a step that runs under `sh` (a container job with no shell
+override, or a step or job that sets `shell: sh`) uses a `set` command with
+`pipefail`. A step or job with `shell: bash` passes, as do comments, echoes,
+non-container default bash steps and steps without pipefail. `--clones DIR` also
+checks every repository in the contract that has a readable checkout in DIR. A
+finding names the file, line, job, step and K-29.
+A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24, P25, P42, P43 or P44 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
 `P1-P20` finding, and the step prints one when the run fails without a finding. The Monday
@@ -339,6 +355,8 @@ updates the issue.
 | P40 | A failed run counts as a live break only when its conclusion is `failure`, `timed_out` or `startup_failure` AND its head SHA equals the current head commit of `main`; an old-commit failure is skipped. `find_live_breaks.py` exposes `is_live_break(run, head_sha)` for other scripts, and the live-breaks workflow opens one issue per repo for a live break and closes it when main is green again (`tests/test_live_breaks.py`). |
 | P41 | A workflow step that runs pytest, ruff, a Python script that imports pytest or the audit gate with pytest-importing root tests must have an earlier step in the same job installing that tool when the Ubuntu runner image does not ship it, and a Python script must not catch an import error and fall back to another test runner such as `unittest` instead of failing loud with a line naming the missing tool. Install steps, requirements files and project extras pass; composite actions, literal `if: false` jobs and steps, non-Ubuntu or dynamic runners, runner-shipped tools, unclear installs and unreadable scripts are skipped; findings name the file, line, tool, reason and K-3 (`check_gate_tools.py`). |
 | P42 | `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist. Placeholder examples in fenced blocks check only script names and flags; output paths and run artifacts are skipped; findings name the doc file, line, missing item and reason (`check_doc_commands.py`). |
+| P43 | A workflow has a valid top level (no column-1 text that is not a `key:` pair, comment, blank line or document marker), an `on:` trigger and a non-empty `jobs:` mapping; a YAML syntax error or a missing required property names the file, line and K-28 (`check_workflow_yaml.py`). |
+| P44 | A step that runs under `sh` (container job default shell or explicit `shell: sh`) does not use the bash-only `pipefail` option with `set`; add `shell: bash` or remove pipefail. Comments, echoes, bash steps and steps without pipefail pass; findings name the file, line, job, step and K-29 (`check_workflow_shell.py`). |
 
 ## Payment ledger
 
