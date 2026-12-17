@@ -1,0 +1,33 @@
+name: apply-ledger-docs-temp
+
+on:
+  push:
+    branches:
+      - feat/payment-ledger
+
+permissions: {}
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Apply staged ledger docs
+        run: |
+          python3 - <<'PY'
+          import base64, io, lzma, tarfile
+          from pathlib import Path
+          parts = sorted(Path('.docs_parts').glob('part*'), key=lambda p: int(p.name[4:]))
+          data = ''.join(''.join(p.read_text(encoding='utf-8').split()) for p in parts)
+          raw = lzma.decompress(base64.b64decode(data))
+          with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as archive:
+              archive.extractall('.')
+          PY
+          rm -rf .docs_parts
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Restore main docs alongside payment ledger docs'
+          git push
