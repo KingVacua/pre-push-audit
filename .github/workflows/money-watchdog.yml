@@ -22,8 +22,8 @@ on:
   schedule:
     # Day 1 at 12:15 UTC (06:15 America/Chicago), after customers-watch at
     # 07:13 UTC and owner-dues at 07:45 UTC, off the busy :00 minute and away
-    # from the other scheduled workflows in this repo
-r.    - cron: '15 12 1 * *'
+    # from the other scheduled workflows in this repo.
+    - cron: '15 12 1 * *'
     # Day 1 at 18:15 UTC (12:15 America/Chicago), a second check later the same
     # day in case the first schedule is late.
     - cron: '15 18 1 * *'
