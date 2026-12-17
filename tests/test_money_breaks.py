@@ -382,6 +382,43 @@ class MoneyBreakTest(unittest.TestCase):
                 handle.write("\n")
         return path
 
+    def write_cancel(self, folder, month="2026-12", data=None):
+        path = os.path.join(self.customers_dir, folder, "cancel.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if data is None:
+            data = {
+                "schema_version": 1,
+                "customer": folder,
+                "month": month,
+                "date": month + "-05",
+                "note": "customer asked to stop",
+            }
+        with open(path, "w", encoding="utf-8") as handle:
+            if isinstance(data, str):
+                handle.write(data)
+            else:
+                json.dump(data, handle, indent=2)
+                handle.write("\n")
+        return path
+
+    def cancel_args(self, folder="acme-widgets", **overrides):
+        values = {
+            "customer": folder,
+            "month": "2026-12",
+            "date": "2026-12-05",
+            "note": "customer asked to stop",
+        }
+        values.update(overrides)
+        args = ["--customers-dir", self.customers_dir]
+        for key in ("customer", "month", "date", "note"):
+            if values.get(key) is not None:
+                args.extend(["--" + key, values[key]])
+        if values.get("dry_run"):
+            args.append("--dry-run")
+        if values.get("undo"):
+            args.append("--undo")
+        return args
+
     def run_case(self, module, args, client=None, issues=None, files=None, patch=None):
         driver_path = os.path.join(self.temp_root, "driver.py")
         with open(driver_path, "w", encoding="utf-8") as handle:
@@ -1012,6 +1049,271 @@ class MoneyBreakTest(unittest.TestCase):
             issues=[issue],
         )
         self.assert_bad(completed, "corrupt", "ledger")
+
+    # customer cancellation
+
+    def test_cancel_customer_success_and_undo_are_good(self):
+        folder = self.write_customer("acme/widgets")
+        completed, _ = self.run_case(
+            "cancel_customer",
+            self.cancel_args(folder, date="20261205"),
+        )
+        self.assert_good(completed)
+        self.assertIn("acme-widgets", completed.stdout)
+        self.assertIn("2026-12", completed.stdout)
+        path = os.path.join(self.customers_dir, folder, "cancel.json")
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        self.assertEqual(data["schema_version"], 1)
+        self.assertEqual(data["customer"], folder)
+        self.assertEqual(data["month"], "2026-12")
+        self.assertEqual(data["date"], "2026-12-05")
+        self.assertEqual(data["note"], "customer asked to stop")
+        completed, _ = self.run_case(
+            "cancel_customer",
+            self.cancel_args(folder, undo=True),
+        )
+        self.assert_good(completed)
+        self.assertIn("Removed", completed.stdout)
+        self.assertFalse(os.path.exists(path))
+        self.assertTrue(os.path.isdir(os.path.join(self.customers_dir, folder)))
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-12-01",
+            ],
+            client="issue",
+            issues=[],
+        )
+        self.assert_good(completed)
+        self.assertIn(folder, result["posts"][0][1]["body"])
+
+    def test_cancel_customer_refuses_bad_inputs(self):
+        self.write_customer("acme/widgets")
+        example = os.path.join(self.customers_dir, "EXAMPLE-owner-repo")
+        os.makedirs(example, exist_ok=True)
+        cases = (
+            (
+                "unknown customer",
+                self.cancel_args("ghost-co"),
+                "unknown customer",
+            ),
+            (
+                "example folder",
+                self.cancel_args("EXAMPLE-owner-repo"),
+                "example-",
+            ),
+            (
+                "bad month",
+                self.cancel_args(month="2026-1"),
+                "month must be YYYY-MM",
+            ),
+            (
+                "bad date",
+                self.cancel_args(date="2026-02-30"),
+                "date must be YYYY-MM-DD",
+            ),
+            (
+                "missing field",
+                self.cancel_args(date=None),
+                "missing required field --date",
+            ),
+            (
+                "before first recorded month",
+                self.cancel_args(month="2026-11"),
+                "first recorded month",
+            ),
+        )
+        for label, args, needle in cases:
+            with self.subTest(case=label):
+                completed, _ = self.run_case("cancel_customer", args)
+                self.assert_bad(completed, needle)
+        self.assertFalse(
+            os.path.exists(
+                os.path.join(self.customers_dir, "acme-widgets", "cancel.json")
+            )
+        )
+        self.assertFalse(
+            os.path.exists(
+                os.path.join(
+                    self.customers_dir, "EXAMPLE-owner-repo", "cancel.json"
+                )
+            )
+        )
+
+    def test_cancel_customer_refuses_duplicate_without_undo(self):
+        folder = self.write_customer("acme/widgets")
+        path = self.write_cancel(folder)
+        with open(path, encoding="utf-8") as handle:
+            before = handle.read()
+        completed, _ = self.run_case(
+            "cancel_customer", self.cancel_args(folder)
+        )
+        self.assert_bad(completed, "already cancelled", "--undo")
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), before)
+
+    def test_cancelled_after_paying_is_not_counted(self):
+        paid = self.write_customer("acme/widgets")
+        other = self.write_customer("beta/tools")
+        self.write_ledger(paid, month="2026-12")
+        completed, _ = self.run_case(
+            "cancel_customer", self.cancel_args(paid)
+        )
+        self.assert_good(completed)
+        completed, result = self.run_case(
+            "money_summary",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[due_issue("2026-12", [other])],
+        )
+        self.assert_good(completed)
+        body = result["posts"][0][1]["body"]
+        self.assertIn("Customers: 1.", body)
+        self.assertNotIn(paid, body)
+        self.assertIn(other, body)
+        self.assertIn("Total collected for 2026-12: $0.00.", body)
+        self.assertIn("Total still due for 2026-12: $19.77.", body)
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.customers_dir, paid, "cancel.json"))
+        )
+
+    def test_cancelled_while_owing_earlier_month_is_cleared_at_stop(self):
+        owing = self.write_customer(
+            "acme/widgets", readme=customer_readme("acme/widgets", "2026-10")
+        )
+        other = self.write_customer("beta/tools")
+        self.write_report(owing, "2026-10")
+        self.write_report(owing, "2026-11")
+        completed, _ = self.run_case(
+            "cancel_customer", self.cancel_args(owing)
+        )
+        self.assert_good(completed)
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-11-01",
+            ],
+            client="issue",
+            issues=[],
+        )
+        self.assert_good(completed)
+        earlier_body = result["posts"][0][1]["body"]
+        self.assertIn(
+            "- `customers/acme-widgets/`: owes for earlier months 2026-10; "
+            "total owed $19.77.",
+            earlier_body,
+        )
+        completed, result = self.run_case(
+            "money_summary",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[due_issue("2026-12", [other])],
+        )
+        self.assert_good(completed)
+        body = result["posts"][0][1]["body"]
+        self.assertNotIn(owing, body)
+        self.assertIn(other, body)
+        self.assertIn("Total owed from earlier months by everyone: $0.00.", body)
+
+    def test_cancelled_before_current_month_dues_run_is_not_listed(self):
+        stopped = self.write_customer("acme/widgets")
+        other = self.write_customer("beta/tools")
+        completed, _ = self.run_case(
+            "cancel_customer", self.cancel_args(stopped)
+        )
+        self.assert_good(completed)
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-12-01",
+            ],
+            client="issue",
+            issues=[],
+        )
+        self.assert_good(completed)
+        body = result["posts"][0][1]["body"]
+        self.assertIn("Customers: 1.", body)
+        self.assertIn("Total due: $19.77 for 2026-12.", body)
+        self.assertNotIn(stopped, body)
+        self.assertIn(other, body)
+
+    def test_bad_cancel_file_is_a_finding(self):
+        for label, needle in (("corrupt", "corrupt"), ("misplaced", "misplaced")):
+            with self.subTest(case=label):
+                with tempfile.TemporaryDirectory() as temp_dir:
+                    old_dir = self.customers_dir
+                    self.customers_dir = os.path.join(temp_dir, "customers")
+                    os.makedirs(self.customers_dir)
+                    try:
+                        folder = self.write_customer("acme/widgets")
+                        issue = due_issue("2026-12", [folder])
+                        if label == "corrupt":
+                            self.write_cancel(folder, data="{not json")
+                        else:
+                            self._write_top_cancel(folder)
+                        completed, _ = self.run_case(
+                            "check_money_cycle",
+                            [
+                                "--customers-dir",
+                                self.customers_dir,
+                                "--repo",
+                                "KingVacua/pre-push-audit",
+                                "--month",
+                                "2026-12",
+                            ],
+                            client="issue",
+                            issues=[issue],
+                        )
+                        self.assert_bad(completed, "cancel", needle)
+                    finally:
+                        self.customers_dir = old_dir
+
+    def _write_top_cancel(self, folder):
+        path = os.path.join(self.customers_dir, "cancel.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "schema_version": 1,
+                    "customer": folder,
+                    "month": "2026-12",
+                    "date": "2026-12-05",
+                    "note": "customer asked to stop",
+                },
+                handle,
+                indent=2,
+            )
+            handle.write("\n")
+        return path
 
     # rehearsals
 

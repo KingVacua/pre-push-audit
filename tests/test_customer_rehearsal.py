@@ -91,6 +91,14 @@ class CustomerRehearsalTest(unittest.TestCase):
             "already_indexed",
         ):
             self.assertEqual(out.count(step + ":"), 1, step)
+        for scenario in (
+            "cancel_after_paying:",
+            "cancel_while_owing:",
+            "cancel_before_dues:",
+            "bad_cancel_file:",
+            "cancel_undo:",
+        ):
+            self.assertEqual(out.count(scenario), 1, scenario)
         self.assertIn("EXAMPLE-owner-repo", out)
         self.assertIn("odd-owner/my.odd_repo-2", out)
         self.assertIn("20261201", out)
@@ -330,6 +338,17 @@ class CustomerRehearsalTest(unittest.TestCase):
                 self.assertIn(
                     "customer rehearsal failed at step %s" % step, out + err
                 )
+
+    def test_broken_cancel_scenario_is_named(self):
+        with mock.patch.object(
+            customer_rehearsal.cancel_rehearsal,
+            "run_scenario",
+            side_effect=RuntimeError("forced cancel failure"),
+        ):
+            code, out, err = self.run_main(["--month", "2026-12"])
+        self.assertEqual(code, 1)
+        self.assertIn("failed at step cancel_after_paying", out + err)
+        self.assertIn("forced cancel failure", out + err)
 
     def test_missing_mail_body_fails_customers_watch_step(self):
         with mock.patch.object(

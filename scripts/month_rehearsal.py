@@ -36,6 +36,7 @@ import tempfile
 import urllib.parse
 
 import add_customer_from_request
+import cancel_rehearsal
 import check_money_cycle
 import customers_watch
 import money_summary
@@ -977,6 +978,15 @@ def rehearse(month=None, keep=False, now=None):
                 first_month=(target == chosen),
             )
             previous = target
+        for scenario in cancel_rehearsal.SCENARIO_ORDER:
+            step = scenario
+            try:
+                line = cancel_rehearsal.run_scenario(
+                    scenario, temp_dir, chosen
+                )
+            except Exception as error:
+                raise RehearsalError(step, _reason(error)) from error
+            lines.append(line)
         try:
             _check_markers(chosen, following, client)
         except Exception as error:

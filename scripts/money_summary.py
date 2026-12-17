@@ -32,6 +32,7 @@ import sys
 from decimal import Decimal
 
 import check_money_cycle
+import customer_cancel
 import owner_dues
 import payment_ledger
 from customers_watch import MONTHLY_PRICE
@@ -61,14 +62,29 @@ def _status(label, gaps):
 def collect_facts(customers_dir, month, customers, issues):
     """Return the summary facts for the month from customer files and issues."""
     records, ledger_gaps = payment_ledger.scan_ledgers(customers_dir, customers)
+    cancels, cancel_findings = customer_cancel.scan_cancels(
+        customers_dir, customers, records=records
+    )
+    active = customer_cancel.active_customers(cancels, customers, month)
     payment_state = payment_ledger.month_state(
-        customers_dir, month, customers, scanned=(records, ledger_gaps)
+        customers_dir,
+        month,
+        active,
+        scanned=(records, ledger_gaps),
+        cancels=cancels,
     )
     dues_issue = check_money_cycle.find_marker_issue(
         issues, owner_dues.MARKER % month
     )
+    summary_issue = check_money_cycle.find_marker_issue(
+        issues, issue_marker(month)
+    )
     arrears = payment_ledger.arrears_state(
-        customers_dir, month, customers, scanned=(records, ledger_gaps)
+        customers_dir,
+        month,
+        active,
+        scanned=(records, ledger_gaps),
+        cancels=cancels,
     )
     arrears_by_folder = {
         row["folder"]: row for row in arrears["customers"]
@@ -79,11 +95,21 @@ def collect_facts(customers_dir, month, customers, issues):
         dues_state = str(dues_issue.get("state") or "open").lower()
     summary_gaps = check_money_cycle.dues_gaps(
         month,
-        customers,
+        active,
         dues_present,
         dues_issue=dues_issue,
         customers_dir=customers_dir,
         scanned=(records, ledger_gaps),
+        cancels=cancels,
+    )
+    cancel_gaps = list(cancel_findings)
+    cancel_gaps.extend(
+        check_money_cycle.cancel_issue_gaps(
+            month,
+            dues_issue=dues_issue,
+            summary_issue=summary_issue,
+            cancels=cancels,
+        )
     )
     rows = []
     for payment_row in payment_state["customers"]:
@@ -118,6 +144,7 @@ def collect_facts(customers_dir, month, customers, issues):
         "dues_state": dues_state,
         "summary_gaps": summary_gaps,
         "ledger_gaps": ledger_gaps,
+        "cancel_gaps": cancel_gaps,
         "paid": payment_state["paid"],
         "unpaid": payment_state["unpaid"],
         "collected": payment_state["collected_text"],
@@ -150,6 +177,8 @@ def render_body(month, facts):
         lines.append("Ledger fail: %s." % " ".join(facts["ledger_gaps"]))
     else:
         lines.append("Ledger pass.")
+    if facts.get("cancel_gaps"):
+        lines.append("Cancel fail: %s." % " ".join(facts["cancel_gaps"]))
     lines.extend(["", "## Customers", ""])
     for row in facts["customers"]:
         lines.append(
@@ -229,7 +258,10 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
         _records, ledger_findings = payment_ledger.scan_ledgers(
             customers_dir, customers
         )
-        if not ledger_findings:
+        _cancels, cancel_findings = customer_cancel.scan_cancels(
+            customers_dir, customers, records=_records
+        )
+        if not ledger_findings and not cancel_findings:
             return {
                 "month": month,
                 "customers": [],
@@ -245,6 +277,7 @@ def check_month(customers_dir, repo, month, client, dry_run=False):
     body = render_body(month, facts)
     gaps = list(facts.get("summary_gaps") or [])
     gaps.extend(facts.get("ledger_gaps") or [])
+    gaps.extend(facts.get("cancel_gaps") or [])
     for row in facts["customers"]:
         gaps.extend(row["report"])
         gaps.extend(row["mail"])
