@@ -458,6 +458,26 @@ Guard: P32
 
 Prevention (K-24): keep `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` on day 1 after customers-watch, keep one issue per month assigned to KingVacua, and keep the amount due from `MONTHLY_PRICE`. Run `python3 -m unittest discover -s tests -q` after changing the reminder. Never open a second issue for the same month, send mail, or take money.
 
+## 2026-12-17 - workflow shell expanded untrusted event text inline (K-25) - pre-push-audit
+
+Seen: 2026-12-17
+
+Symptom: a `run:` block could expand issue, comment, pull request or branch text inline and let that text inject shell commands.
+
+Status: closed.
+
+Cause (K-25): GitHub substitutes `${{ ... }}` expressions into a `run:` script before the shell reads it. An expression such as `${{ github.event.issue.body }}`, `${{ github.event.issue.title }}`, `${{ github.event.comment.body }}` or `${{ github.head_ref }}` brings stranger-controlled text into the shell, where quotes, newlines or command substitutions can run commands. The workflow checker had rules P1 to P35 for workflow structure and other checks, and the K-18 regression test covered one command, but no rule scanned every `run:` block for these inline event expansions.
+
+Evidence: on 2026-12-17 `scripts/check_workflows.py` and `scripts/hardening_rules.py` had no rule for event fields in `run:` blocks. A scan of this repo's 15 workflows and the 18 contract checkouts found only `github.repository` and `github.token` inside `run:` blocks; no live unsafe use was found. The new P36 checker reports 0 findings on this repo and on the contract repos it can read.
+
+Fixed by: added `scripts/check_workflow_commands.py` (rule P36). It reads every `.github/workflows/*.yml` file, finds any `${{ ... }}` expansion of an untrusted event field inside a `run:` line, and reports the file, line and field name. The safe pattern is a value passed through an `env:` variable and used as `"$VAR"` in the shell. A true exception must be written in `.github/workflow-command-allowlist.txt` as `<file> | <field> | <reason>`; an entry without all three parts, or one that matches nothing, fails the check. `--clones DIR` also checks the contract repos with readable checkouts. Wired P36 into `scripts/check_all.py`, added an explicit step to `.github/workflows/check-workflows.yml`, and added `tests/test_workflow_commands.py` with a test for each untrusted field, the env pattern, a workflow with no run steps and a stale allowlist entry.
+
+Did not work: one regression test for a known workflow command did not scan every `run:` block, so inline event text in another workflow could inject shell commands.
+
+Guard: P36
+
+Prevention (K-25): never put `${{ ... }}` around untrusted GitHub event text inline in a `run:` block. Put the value in an `env:` variable and use `"$VAR"` in the shell. Run `python3 scripts/check_workflow_commands.py <repo-root> --repo-name KingVacua/<repo>` after workflow changes, and use `--clones <dir>` to scan the listed checkouts. A true exception needs one line in `.github/workflow-command-allowlist.txt` (`file | field | reason`); remove any entry that no longer matches. Never weaken P36 to hide an inline expansion.
+
 ## 2026-12-17 - dues issue pointed at a missing mail body (K-26) - pre-push-audit
 
 Seen: 2026-12-17

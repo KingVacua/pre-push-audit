@@ -1,0 +1,6 @@
+# P36 workflow command allowlist for this repository.
+# One line per true exception, with the file, the field and the reason:
+# .github/workflows/<file>.yml | github.event.issue.body | <why this one line is safe>
+# Blank lines and lines starting with # are ignored.
+# Prefer the env: pattern over an exception: put the value in `env:` and use
+# "$VAR" in the shell. An entry that no longer matches anything fails the check.
