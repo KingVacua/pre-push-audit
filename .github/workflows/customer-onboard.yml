@@ -2,8 +2,9 @@
 # State: live
 # Manual only. Input: repository (owner/repo or GitHub URL). It creates or keeps
 # one customer folder, runs the customer scan, writes FIRST-REPORT.md and the
-# state file, prints the report in the run summary, and commits the result to
-# main. It never sends mail and never takes payment.
+# state file, prints the report in the run summary, commits the result to main,
+# and opens one GitHub issue for Jermont when a new real customer folder is
+# created. It never sends mail and never takes payment.
 name: customer onboard
 
 on:
@@ -33,7 +34,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write   # commit the customer folder, first report and state
-      issues: read      # read access requested for the onboarding path
+      issues: write     # open or comment on the new-customer issue
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -85,3 +86,18 @@ jobs:
           git pull --rebase --quiet origin main
           git push --quiet origin HEAD:main
           git config --local --unset http.https://github.com/.extraheader
+
+      - name: Open the new customer issue
+        if: steps.customer.outputs.created == 'true' && steps.report.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ steps.customer.outputs.repository }}
+          FOLDER: ${{ steps.customer.outputs.folder }}
+          REPORT_PATH: ${{ steps.report.outputs.report_path }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/new_customer_issue.py \
+            --repository "$REPOSITORY" \
+            --folder "$FOLDER" \
+            --report-path "$REPORT_PATH" \
+            --repo "$GITHUB_REPOSITORY"
