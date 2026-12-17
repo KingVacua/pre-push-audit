@@ -75,7 +75,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19, P33 and P34 |
 | `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
-| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33 and P34; this is the entry point |
+| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34 and P35; this is the entry point |
 | `scripts/knowledge_check.py` | CI knowledge base guard — rule P27: every K entry has all eight fields, a valid status, and a checker rule or manual reason; the P list has no gaps or duplicates |
 | `scripts/check_test_customers.py` | Test customer guard — rule P28: no test in `tests/` reads the live `customers/` folder or real customer data; use a temp folder or fixture and keep `EXAMPLE-` out of counts, status and strict checks |
 | `reports/no-automated-guard.md` | Causes with no automated check yet, newest first; written by `scripts/knowledge_check.py --write-report` |
@@ -85,6 +85,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_ci_audit_drift.py` | Root template guard — rule P23: every action pin in `ci-audit.yml` must match the canonical workflows |
 | `scripts/check_action_pin_agreement.py` | Workflow pin guard — rule P24: every action in the canonical workflows uses one SHA in all of them |
 | `scripts/check_workflow_state.py` | Workflow state guard — rule P25: every canonical workflow declares a backed-up purpose and state |
+| `scripts/check_workflow_commands.py` | Workflow command guard — rule P35: no `run:` block expands an untrusted GitHub event field inline; use an `env:` variable and `"$VAR"`; exceptions live in `.github/workflow-command-allowlist.txt` |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
 | `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
 | `scripts/runbook_check.py` | Runbook drift guard: every K entry covered, no stale entries, no blank lines |
@@ -97,7 +98,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33 and P34; P26 runs on the nightly schedule only |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34 and P35; P26 runs on the nightly schedule only |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md`, `reports/achievements.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
@@ -135,7 +136,7 @@ P1–P9 are in `scripts/check_workflows.py` and tested in `tests/test_check_work
 P11–P19, P33 and P34 are in `scripts/hardening_rules.py`.
 P20 is in `scripts/collect_rules.py` and tested in `tests/test_collect_rules.py`; it reads
 Python test files, not workflow YAML, so it sits in a file of its own.
-`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33 and P34.
+`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34 and P35.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
 P22 is in `scripts/check_self_check_drift.py`; it compares every repo's self-check template
@@ -203,6 +204,13 @@ P34 is in `scripts/hardening_rules.py`; it rejects a range-plus-step (`a-b/s`) i
 minute or hour field of a `schedule:` cron (`9-54/15`, `3-23/6`, `0-23/6`). GitHub can
 run such a cron once and then stop. List the values (`9,24,39,54`, `3,9,15,21`) or use
 the wildcard step (`*/6`). A finding names K-15 and the exact cron field.
+P35 is in `scripts/check_workflow_commands.py`; it reads every `.github/workflows/*.yml`
+file and fails when a `run:` line expands an untrusted GitHub event field inline with
+`${{ ... }}`. Put the value in an `env:` variable and use `"$VAR"` in the shell. A true
+exception is one line in `.github/workflow-command-allowlist.txt` as
+`<file> | <field> | <reason>`; an entry without all three parts or one that matches
+nothing fails. `--clones DIR` also checks every repository in the contract that has a
+readable checkout in DIR. A finding names K-25 and the field.
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24 or P25 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
@@ -249,6 +257,7 @@ updates the issue.
 | P32 | `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` open one issue per month for real customer folders, skip `EXAMPLE-`, use `MONTHLY_PRICE`, assign KingVacua, and open no duplicate; `tests/test_owner_dues.py` checks the list, skip, second run, no-customer line, and workflow and docs references. |
 | P33 | When the nightly checker clones `KingVacua/VacuaInterval`, `.github/workflows/book-vacua-registry-baseline.yml` must run `refresh_registry.py --check` and `test_refresh_registry.py` must contain `test_stale_source_commit_fails_even_when_sources_match_head`; a finding names K-19 (`hardening_rules.py`). |
 | P34 | No minute or hour field in a `schedule:` cron uses a range with a step (`a-b/s`). List the values or use the wildcard step (`*/6`); a finding names K-15 (`hardening_rules.py`). |
+| P35 | No `run:` block expands an untrusted GitHub event field (`github.event.issue.title`, `github.event.issue.body`, `github.event.comment.body`, `github.head_ref` and similar) inline with `${{ ... }}`. Put the value in an `env:` variable and use `"$VAR"` in the shell. A true exception is listed in `.github/workflow-command-allowlist.txt` as `<file> | <field> | <reason>`; a stale or unreasoned entry fails (`check_workflow_commands.py`). |
 
 ## Repo contract and message channel
 
