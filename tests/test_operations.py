@@ -77,6 +77,72 @@ class OperationsCheckTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("script `scripts/check_all.py` does not exist", result.stdout)
 
+    def add_customers_watch(self):
+        self.write(
+            ".github/workflows/customers-watch.yml",
+            "name: customers watch\n"
+            "on:\n"
+            "  schedule:\n"
+            "    - cron: '13 7 1 * *'\n"
+            "  workflow_dispatch:\n"
+            "jobs:\n"
+            "  watch:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - run: python3 scripts/customers_watch.py --customers-dir customers\n",
+        )
+        self.write("scripts/customers_watch.py", "# report\n")
+        self.write(
+            "docs/SERVICE-RUNBOOK.md",
+            "Run `.github/workflows/customers-watch.yml` or `scripts/customers_watch.py`.\n",
+        )
+        self.write(
+            "docs/OPERATIONS.md",
+            self.read("docs/OPERATIONS.md")
+            + "- `.github/workflows/customers-watch.yml` `scripts/customers_watch.py`\n",
+        )
+
+    def test_customers_watch_paths_must_be_documented(self):
+        self.add_customers_watch()
+        clean = self.run_script()
+        self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
+        self.write(
+            "docs/OPERATIONS.md",
+            self.read("docs/OPERATIONS.md").replace("`scripts/customers_watch.py`", ""),
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "required customers-watch path `scripts/customers_watch.py` is missing from the operations page",
+            result.stdout,
+        )
+
+    def test_customers_watch_workflow_must_call_the_report_script(self):
+        self.add_customers_watch()
+        self.write(
+            ".github/workflows/customers-watch.yml",
+            self.read(".github/workflows/customers-watch.yml").replace(
+                "scripts/customers_watch.py", "scripts/other.py"
+            ),
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not call `scripts/customers_watch.py`", result.stdout)
+
+    def test_service_runbook_must_name_the_customers_watch_paths(self):
+        self.add_customers_watch()
+        self.write("docs/SERVICE-RUNBOOK.md", "Monthly reports only.\n")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "required customers-watch path `.github/workflows/customers-watch.yml` is missing from the service runbook",
+            result.stdout,
+        )
+        self.assertIn(
+            "required customers-watch path `scripts/customers_watch.py` is missing from the service runbook",
+            result.stdout,
+        )
+
     def test_shipped_file_passes(self):
         result = subprocess.run(
             [sys.executable, os.path.join(SCRIPTS, "operations_check.py")],

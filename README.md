@@ -178,6 +178,12 @@ customer folder, or calls a customer reader without a temporary customers folder
 copy of `customers/EXAMPLE-owner-repo` and a path under a temporary folder are allowed.
 Every finding names K-20 and the prevention rule: use a temp folder or fixture, and keep
 `EXAMPLE-` out of customer counts, status output and strict overdue checks.
+P29 is in `tests/test_workflow_writers.py`; every scheduled workflow that pushes to
+`main` uses concurrency group `status-writers-main` on each pushing job and retries the
+push once after a refusal.
+P30 is in `scripts/operations_check.py`; `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md`
+name `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py`, and the
+workflow calls the report script. The check fails when any is missing.
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24 or P25 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
@@ -218,6 +224,8 @@ updates the issue.
 | P26 | Every workflow with a `schedule:` trigger has a newest completed run on `main` inside two cron periods (`fresh`); older than two periods is `stale` and names its age; an unavailable answer is `unknown` with one plain line naming the workflow and reason. Only `stale` fails, plus `unknown` when a token was available and the API call failed. No `GH_TOKEN` skips the API with a plain line and passes; a repo with no schedules passes. P26 uses one API call per workflow, no pagination, and stops with a clear line at the rate limit (`check_schedule_freshness.py`). |
 | P27 | Every K entry in `plans/knowledge/ci-causes.md` has Seen, Symptom, Cause, Evidence, Fixed by, Did not work, Prevention and Status; Status is `open` or `closed`; every entry names checker rule `Pn` or `Guard: manual - <one-line reason>`; the P rule list has no gaps or duplicates; and `reports/no-automated-guard.md` matches the manual entries, newest first (`knowledge_check.py`). |
 | P28 | No test in `tests/` reads the live `customers/` folder or real customer data from the repo. Build a temporary folder with a copy of `customers/EXAMPLE-owner-repo` or a small fixture, and keep `EXAMPLE-` out of customer counts, status output and strict overdue checks. A finding names K-20 and the rule (`check_test_customers.py`). |
+| P29 | Every scheduled workflow that pushes to `main` uses concurrency group `status-writers-main` on each pushing job and retries the push once after a refusal (`tests/test_workflow_writers.py`). |
+| P30 | `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py`, and the workflow calls the report script; `operations_check.py` fails when any is missing. |
 
 ## Repo contract and message channel
 

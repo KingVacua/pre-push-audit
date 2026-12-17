@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -95,6 +96,19 @@ def readme(repository, last="none"):
         "## Fixed\n\n"
         % (repository, repository, last)
     )
+
+
+def snapshot(root):
+    """Map every file under root to its bytes."""
+    found = {}
+    for base, dirs, files in os.walk(root):
+        dirs.sort()
+        for name in sorted(files):
+            path = os.path.join(base, name)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            with open(path, "rb") as handle:
+                found[rel] = handle.read()
+    return found
 
 
 class CustomersWatchTest(unittest.TestCase):
@@ -206,7 +220,7 @@ class CustomersWatchTest(unittest.TestCase):
         self.assertEqual([row["file"] for row in data["new"]], [".github/workflows/extra.yml"])
         with open(os.path.join(self.folder, "README.md"), encoding="utf-8") as handle:
             readme_text = handle.read()
-        self.assertIn("- Last monthly report: 2026-12-01", readme_text)
+        self.assertIn("- Last monthly report: none", readme_text)
 
     def test_previous_report_markdown_is_used_when_json_is_missing(self):
         self.assertEqual(self.run_main("2026-11-01")[0], 0)
@@ -220,7 +234,7 @@ class CustomersWatchTest(unittest.TestCase):
     def test_example_customer_is_never_scanned_or_changed(self):
         example = os.path.join(self.customers, "EXAMPLE-owner-repo")
         shutil.copytree(os.path.join(ROOT, "customers", "EXAMPLE-owner-repo"), example)
-        before = sorted(os.listdir(example))
+        before = snapshot(example)
         client = FakeClient({})
         code, out, err = self.run_main("2026-12-01", client=client)
         self.assertEqual(code, 0, err)
@@ -228,8 +242,77 @@ class CustomersWatchTest(unittest.TestCase):
         self.assertEqual(client.calls, ["acme/widgets"])
         self.assertEqual(out.count("acme/widgets"), 1)
         self.assertNotIn("example-owner/example-repo", out)
-        self.assertEqual(sorted(os.listdir(example)), before)
+        self.assertEqual(snapshot(example), before)
         self.assertFalse(os.path.exists(os.path.join(example, "reports")))
+
+    def test_report_writes_only_under_the_customer_reports_folder(self):
+        before = snapshot(self.customers)
+        code, out, err = self.run_main("2026-11-01")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        after = snapshot(self.customers)
+        changed = sorted(
+            path
+            for path in set(before) | set(after)
+            if before.get(path) != after.get(path)
+        )
+        self.assertEqual(
+            changed,
+            [
+                "acme-widgets/reports/2026-11.json",
+                "acme-widgets/reports/2026-11.md",
+            ],
+        )
+        self.assertEqual(after["acme-widgets/README.md"], before["acme-widgets/README.md"])
+
+    def test_second_run_gives_the_same_report_text(self):
+        code, out, err = self.run_main("2026-11-01")
+        self.assertEqual(code, 0, err)
+        reports = os.path.join(self.folder, "reports")
+        with open(os.path.join(reports, "2026-11.md"), encoding="utf-8") as handle:
+            first_markdown = handle.read()
+        with open(os.path.join(reports, "2026-11.json"), encoding="utf-8") as handle:
+            first_json = handle.read()
+        code, second_out, err = self.run_main("2026-11-01")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(second_out, out)
+        with open(os.path.join(reports, "2026-11.md"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), first_markdown)
+        with open(os.path.join(reports, "2026-11.json"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), first_json)
+
+    def test_missing_customers_folder_fails_loudly(self):
+        missing = os.path.join(self.tmp.name, "missing-customers")
+        code, out, err = self.run_main("2026-11-01", customers=missing)
+        self.assertEqual(code, 1)
+        self.assertIn(missing, err)
+        self.assertIn("customer folder does not exist", err)
+        self.assertFalse(os.path.exists(missing))
+
+    def test_missing_customer_readme_fails_loudly(self):
+        os.remove(os.path.join(self.folder, "README.md"))
+        code, out, err = self.run_main("2026-11-01")
+        self.assertEqual(code, 1)
+        self.assertIn("acme-widgets", err)
+        self.assertIn("missing README.md", err)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "reports")))
+
+    def test_unreadable_customer_readme_fails_loudly(self):
+        readme_path = os.path.abspath(os.path.join(self.folder, "README.md"))
+        real_open = open
+
+        def deny_readme(file, *args, **kwargs):
+            if isinstance(file, (str, bytes, os.PathLike)) and os.path.abspath(os.fspath(file)) == readme_path:
+                raise PermissionError(13, "Permission denied", str(file))
+            return real_open(file, *args, **kwargs)
+
+        with mock.patch("builtins.open", deny_readme):
+            code, out, err = self.run_main("2026-11-01")
+        self.assertEqual(code, 1)
+        self.assertIn("acme-widgets", err)
+        self.assertIn("cannot read README.md", err)
+        self.assertIn("Permission denied", err)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "reports")))
 
     def test_unreadable_customer_gets_no_report_and_the_run_fails(self):
         client = FakeClient(

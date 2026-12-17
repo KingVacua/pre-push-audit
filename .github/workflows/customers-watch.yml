@@ -1,10 +1,10 @@
 # Purpose: Write one monthly report for every active customer folder.
 # State: live
 # Runs by hand and on day 1 of each month at 07:13 UTC. Scans each customer
-# repository except the made-up EXAMPLE- folder, writes
-# customers/<owner>-<repo>/reports/<YYYY-MM>.md with its comparison against the
-# previous monthly report, updates each customer README, and commits the result
-# to main. It never sends mail and never takes payment.
+# repository except the made-up EXAMPLE- folder, writes only
+# customers/<owner>-<repo>/reports/<YYYY-MM>.md and .json with the comparison
+# against the previous monthly report, and commits the result to main. It never
+# sends mail and never takes payment.
 name: customers watch
 
 on:
@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write   # commit the monthly reports and customer READMEs
+      contents: write   # commit the monthly customer reports
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

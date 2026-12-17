@@ -3,7 +3,9 @@
 
 Fails when:
 - OPERATIONS.md names a workflow, a status file or a script that does not exist;
-- a scheduled workflow in this repository is missing from OPERATIONS.md.
+- a scheduled workflow in this repository is missing from OPERATIONS.md;
+- the customers-watch workflow, report script, or their docs references are missing,
+  or the workflow does not call the report script.
 
 Usage:
     python3 scripts/operations_check.py [--root .] [--operations PATH]
@@ -24,6 +26,9 @@ except ImportError:  # pragma: no cover - the script is normally run from script
     check_workflows = None
 
 DEFAULT_OPERATIONS = os.path.join("docs", "OPERATIONS.md")
+SERVICE_RUNBOOK = os.path.join("docs", "SERVICE-RUNBOOK.md")
+CUSTOMERS_WATCH_WORKFLOW = ".github/workflows/customers-watch.yml"
+CUSTOMERS_WATCH_SCRIPT = "scripts/customers_watch.py"
 WORKFLOW_DIR = ".github/workflows"
 BACKTICK = re.compile(r"`([^`\n]+)`")
 WORKFLOW_PATH = re.compile(
@@ -136,6 +141,52 @@ def check(root, operations_text=None, operations_label=DEFAULT_OPERATIONS):
     for filename, rel in _scheduled_workflows(root):
         if rel not in operations_text and filename not in operations_text:
             add(1, "scheduled workflow `%s` is missing from the list." % rel)
+
+    workflow_path = os.path.join(root, CUSTOMERS_WATCH_WORKFLOW)
+    script_path = os.path.join(root, CUSTOMERS_WATCH_SCRIPT)
+    if os.path.isfile(workflow_path) or os.path.isfile(script_path):
+        for rel, path in (
+            (CUSTOMERS_WATCH_WORKFLOW, workflow_path),
+            (CUSTOMERS_WATCH_SCRIPT, script_path),
+        ):
+            if not os.path.isfile(path):
+                add(1, "required customers-watch file `%s` does not exist." % rel)
+            if rel not in operations_text:
+                add(
+                    1,
+                    "required customers-watch path `%s` is missing from the operations page."
+                    % rel,
+                )
+        if os.path.isfile(workflow_path):
+            try:
+                with open(workflow_path, encoding="utf-8") as handle:
+                    workflow_text = handle.read()
+            except OSError as error:
+                add(1, "cannot read workflow `%s`: %s" % (CUSTOMERS_WATCH_WORKFLOW, error))
+            else:
+                if CUSTOMERS_WATCH_SCRIPT not in workflow_text:
+                    add(
+                        1,
+                        "workflow `%s` does not call `%s`."
+                        % (CUSTOMERS_WATCH_WORKFLOW, CUSTOMERS_WATCH_SCRIPT),
+                    )
+        runbook_path = os.path.join(root, SERVICE_RUNBOOK)
+        if os.path.isfile(runbook_path):
+            runbook_label = SERVICE_RUNBOOK.replace(os.sep, "/")
+            try:
+                with open(runbook_path, encoding="utf-8") as handle:
+                    runbook_text = handle.read()
+            except OSError as error:
+                findings.append(
+                    "%s:1: cannot read service runbook: %s" % (runbook_label, error)
+                )
+            else:
+                for rel in (CUSTOMERS_WATCH_WORKFLOW, CUSTOMERS_WATCH_SCRIPT):
+                    if rel not in runbook_text:
+                        findings.append(
+                            "%s:1: required customers-watch path `%s` is missing from the service runbook."
+                            % (runbook_label, rel)
+                        )
 
     return findings
 

@@ -160,11 +160,11 @@ Cause (K-10): two workflows commit to `main` in this repository: `.github/workfl
 
 Evidence: Orca run 49439711679, job 152185706315 (attempt 1) and job 152189149125 (attempt 2), step `Commit refreshed snapshot`, commit `df34619`. The log shows the local commit `[main 5bc4727] heartbeat: refresh status snapshot [skip ci]`, then `! [rejected] main -> main (fetch first)` and `error: failed to push some refs to 'https://github.com/KingVacua/Orca'`. Attempt 2 checked out the same old head `df34619` and failed the same way, while `main` already held `b6b366e` from the self-check run. In this repository at commit `e286597`, `.github/workflows/heartbeat.yml` had `concurrency: group: uptime-report` and `.github/workflows/self-check.yml` had `group: self-check-push` in both jobs; the two commit steps ended with `git push --quiet origin HEAD:main` and had no retry. A refused push was therefore a failed run with no second route. The known causes K-1 to K-9 do not fit this break: the token had `Contents: write`, the local commit succeeded, no protected-branch rule refused the push, the git identity was set, and the tree was clean.
 
-Fixed by: both writers now share the concurrency group `status-writers-main`. `.github/workflows/heartbeat.yml` uses that group at workflow level and its commit step re-syncs with `origin/main`, keeps its own report, and retries the push once; a second refusal prints `::error title=Report not written::` and exits 1. `.github/workflows/self-check.yml` uses the same group for the `check` and `keepalive` jobs, and both of its commit steps now re-sync and retry once the same way, failing with `::error title=Status not written::` or `::error title=Keepalive not written::` on a second refusal. No check is weakened and no step has `|| true`.
+Fixed by: both writers now share the concurrency group `status-writers-main`. `.github/workflows/heartbeat.yml` uses that group at workflow level and its commit step re-syncs with `origin/main`, keeps its own report, and retries the push once; a second refusal prints `::error title=Report not written::` and exits 1. `.github/workflows/self-check.yml` uses the same group for the `check` and `keepalive` jobs, and both of its commit steps now re-sync and retry once the same way, failing with `::error title=Status not written::` or `::error title=Keepalive not written::` on a second refusal. No check is weakened and no step has `|| true`. Added `tests/test_workflow_writers.py` (P29) to require every scheduled workflow that pushes to `main` to use `status-writers-main` on each pushing job and retry the push once.
 
 Did not work: running `git pull --rebase` before the push did not work when two writers raced; the second push still failed without a retry.
 
-Guard: manual - P13 checks that concurrency exists, but not that every main writer shares one group and retries.
+Guard: P29
 
 Prevention (K-10): every workflow that pushes to `main` shares one concurrency group with every other writer to `main`, and the group is named `status-writers-main` in every KingVacua repository so the rule is easy to check. A commit step that pushes to `main` re-syncs with `origin main` and retries the push once before it fails. A refused push must end the run with one clear error line; it must never pass in silence.
 
@@ -397,3 +397,23 @@ Did not work: no check existed before, so adding fields alone let entries drift 
 Guard: P27
 
 Prevention (K-21): run `python3 scripts/knowledge_check.py` after every change to `plans/knowledge/ci-causes.md` or `README.md`. Every K entry must have `Seen`, `Symptom`, `Cause`, `Evidence`, `Fixed by`, `Did not work`, `Prevention` and `Status` (open or closed); every entry names a P rule or `manual` with a one-line reason; the P list has no gaps or duplicates; keep `reports/no-automated-guard.md` current with `--write-report`. Never weaken P27 to hide a missing field.
+
+## 2026-12-17 - customer watch docs could drift from the workflow and report script (K-22) - pre-push-audit
+
+Seen: 2026-12-17
+
+Symptom: docs could stop naming the customers-watch workflow or report script without failing a check.
+
+Status: closed.
+
+Cause (K-22): at commit `cd90c46`, `docs/OPERATIONS.md` named `.github/workflows/customers-watch.yml` but not `scripts/customers_watch.py`, `docs/SERVICE-RUNBOOK.md` named only `customers watch`, and `scripts/operations_check.py` checked only tokens the page already held. A missing script reference or a workflow that stopped calling the report script would not fail the check.
+
+Evidence: at commit `cd90c46`, `docs/OPERATIONS.md` had one row for `.github/workflows/customers-watch.yml` with no `scripts/customers_watch.py`; `docs/SERVICE-RUNBOOK.md` named `customers watch` without either path; `.github/workflows/customers-watch.yml` ran `python3 scripts/customers_watch.py --customers-dir customers`; `scripts/operations_check.py` had no required reference for either path.
+
+Fixed by: `scripts/operations_check.py` now requires `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py` when either file exists, checks that the workflow calls the report script, and checks that both paths appear in `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` when the runbook exists. Updated both docs; added focused tests in `tests/test_operations.py`.
+
+Did not work: relying on manual review and the scheduled-workflow list did not check the script path or the workflow command.
+
+Guard: P30
+
+Prevention (K-22): keep `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py` named in `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md`, and keep the workflow calling the report script. Run `python3 scripts/operations_check.py` after changing the workflow, script, or docs; never remove the required-reference checks.
