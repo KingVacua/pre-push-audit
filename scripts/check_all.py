@@ -2,8 +2,10 @@
 """Run every workflow rule on one repository checkout.
 
 P1 to P9 live in `check_workflows.py`, P11 to P19 in `hardening_rules.py`,
-P20 in `collect_rules.py`, P25 in `check_workflow_state.py`, and P26 in
-`check_schedule_freshness.py`. This file runs all of them and prints one list.
+P20 in `collect_rules.py`, P25 in `check_workflow_state.py`, P26 in
+`check_schedule_freshness.py`, and P27 in `knowledge_check.py` (when the
+checkout has `plans/knowledge/ci-causes.md` and a P rule table). This file runs
+all of them and prints one list.
 
 Usage:
     python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name] [--skip-p25] [--skip-p26]
@@ -62,6 +64,15 @@ def check_repo(
         findings += [record["finding"] for record in records if record.get("finding")]
         if notices is not None:
             notices.extend(check_schedule_freshness.notice_lines(records))
+    causes_path = os.path.join(root, "plans", "knowledge", "ci-causes.md")
+    rules_path = os.path.join(root, "README.md")
+    if os.path.isfile(causes_path) and os.path.isfile(rules_path):
+        import knowledge_check
+
+        with open(rules_path, encoding="utf-8") as handle:
+            rules_text = handle.read()
+        if knowledge_check.parse_rules(rules_text):
+            findings += knowledge_check.check_repo(root, repo_name)
     unique, seen = [], set()
     for finding in findings:
         if finding in seen:
