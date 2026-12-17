@@ -89,6 +89,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflow_permissions.py` | Workflow permission guard — rule P37: no workflow-level write scope; set top-level `permissions: {}` or read-only scopes and grant write scopes on the job that needs them (`--clones` checks contract checkouts) |
 | `scripts/check_workflow_arguments.py` | Workflow argument guard — rule P38: workflow commands that call repo scripts must pass arguments the script's `argparse` parser accepts; findings name the file, line and command (`--clones` checks contract checkouts) |
 | `scripts/check_workflow_secrets.py` | Workflow secret guard — rule P39: a step that only runs scripts using public data or an optional token must not have a required guard on a missing secret, and workflow docs must not mark an optional token required; findings name the file, line and reason (`--clones` checks contract checkouts) |
+| `scripts/find_live_breaks.py` | Live-break guard — rule P40: reads `uptime/repos.txt`, compares failed runs on `main` with the current head of `main`, opens one issue per repo for a live break, and comments on and closes it when main is green again; `is_live_break(run, head_sha)` is the shared check function |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
 | `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
 | `scripts/runbook_check.py` | Runbook drift guard: every K entry covered, no stale entries, no blank lines |
@@ -104,6 +105,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37, P38 and P39 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md`, `reports/achievements.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
+| `.github/workflows/live-breaks.yml` | Live-break sweep every 30 minutes and by hand with `dry_run` (`--dry-run`); opens and closes live-break issues with this repo's own token |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
 
 Each repository with a `schedule:` workflow heals itself: its own
@@ -113,7 +115,7 @@ heartbeat here only reads those files from the public raw URL. If a repository
 is made private, its status file cannot be read without a token: add `GH_TOKEN`
 to the heartbeat then, and the report names that repository until you do.
 
-Scheduled workflows depend on GitHub's best-effort scheduler. Today 21 do:
+Scheduled workflows depend on GitHub's best-effort scheduler. Today 22 do:
 Orca (`heartbeat.yml`, `self-check.yml`); Stocks-Financial (`self-check.yml`);
 VacuaInterval's nine scheduled workflows (`apollyon-observer`,
 `apollyon-world-work`, `book-vacua-acceptance-evidence`,
@@ -121,7 +123,7 @@ VacuaInterval's nine scheduled workflows (`apollyon-observer`,
 `database-hygiene-audit`, `read-write-governance-observer`, `self-check`);
 VacuaInterval-Canon (`self-check.yml`); automations (`complexity.yml`,
 `scheduled-job.yml`, `self-check.yml`); this repo (`check-workflows.yml`,
-`heartbeat.yml`, `self-check.yml`, `weekly-audit.yml`); and vacua-bridge
+`heartbeat.yml`, `live-breaks.yml`, `self-check.yml`, `weekly-audit.yml`); and vacua-bridge
 (`self-check.yml`). Every one has a `workflow_dispatch` trigger, so it can be
 dispatched by hand as a fallback. Each of the seven repos also has a
 `self-check.yml` that re-enables and re-runs quiet workflows and heals its own
@@ -243,6 +245,16 @@ Write steps, warning-only guards, optional guards (`if [ -n ... ]`), the built-i
 `GITHUB_TOKEN` and unclear scripts are left alone. `--clones DIR` also checks every
 repository in the contract that has a readable checkout in DIR. A finding names the file,
 line, exact reason and K-9.
+P40 is in `scripts/find_live_breaks.py`; it reads the 18 repositories from
+`uptime/repos.txt`, asks GitHub for each repo's newest completed runs on `main`, and counts
+a failed run as live only when its conclusion is `failure`, `timed_out` or
+`startup_failure` AND its head SHA equals the current head of `main`. The shared check
+function `is_live_break(run, head_sha)` returns false for an old-commit failure.
+`.github/workflows/live-breaks.yml` runs every 30 minutes and by hand with `dry_run`
+(`--dry-run`), opens one issue per repo with marker `live-break:<owner>/<repo>` naming
+the commit, run URL and failed jobs, adds one short comment and closes the issue when
+main is green again, and reopens a closed issue only for a new break
+(`tests/test_live_breaks.py`).
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24 or P25 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
@@ -294,6 +306,7 @@ updates the issue.
 | P37 | No workflow-level `permissions:` block grants a write scope (`write`, `write-all` or a top-level mapping with `write`). Set top-level `permissions: {}` or read-only scopes and grant write scopes on the job that needs them; job-level write scopes pass. A finding names K-13 and the scope (`check_workflow_permissions.py`). |
 | P38 | Every workflow `run:` command that calls a script under `scripts/` passes arguments its `argparse` parser accepts: top-level options come before the subcommand, flags are known, option values and required arguments are present, positionals fit, and the subcommand exists. Findings name the file, line, command and K-18 (`check_workflow_arguments.py`). |
 | P39 | A step that only runs scripts that need no token (and work on public data) or treat the token as optional has no required guard on a missing secret env var, and workflow docs (`# Requires:` or `# Needs:`) do not mark that optional token required. Write steps, warning-only guards, optional guards, built-in `GITHUB_TOKEN` and unclear scripts are skipped; findings name the file, line, reason and K-9 (`check_workflow_secrets.py`). |
+| P40 | A failed run counts as a live break only when its conclusion is `failure`, `timed_out` or `startup_failure` AND its head SHA equals the current head commit of `main`; an old-commit failure is skipped. `find_live_breaks.py` exposes `is_live_break(run, head_sha)` for other scripts, and the live-breaks workflow opens one issue per repo for a live break and closes it when main is green again (`tests/test_live_breaks.py`). |
 
 ## Repo contract and message channel
 

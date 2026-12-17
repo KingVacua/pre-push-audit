@@ -74,13 +74,13 @@ Cause (K-4): Actions still showed red after `main` turned green, because each ol
 
 Evidence: the old failed runs stayed red on the Actions run list after `main` turned green; each old run still pointed at an old commit and the old workflow.
 
-Check first (K-4): Compare the failed run's head SHA with the newest commit on main; if they differ, the red run is old and there is nothing to fix. The sweep that does this runs outside the repo (Buffy), and P26 reads the newest run per workflow.
+Check first (K-4): Compare the failed run's head SHA with the newest commit on main; if they differ, the red run is old and there is nothing to fix. The sweep now runs inside the repo as `scripts/find_live_breaks.py` in `.github/workflows/live-breaks.yml`, and P26 reads the newest run per workflow.
 
-Fixed by: the sweep compares a failed run's head SHA with the current head of `main` and skips any run on an older commit.
+Fixed by: `scripts/find_live_breaks.py` reads the 18 repositories from `uptime/repos.txt`, compares a failed run's head SHA with the current head of `main` and skips any run on an older commit, opens one issue per repo for a live break, and comments on and closes it when the repo's main head is green again.
 
 Did not work: looking only at old red runs on the Actions page did not show which commit was current.
 
-Guard: manual - the head-SHA sweep runs outside the repository; P26 only checks schedule freshness.
+Guard: P40
 
 Prevention (K-4): when checking failures, compare a failed run's head SHA with the current head of main and skip any run on an older commit.
 

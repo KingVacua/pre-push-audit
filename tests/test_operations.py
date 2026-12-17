@@ -277,6 +277,72 @@ class OperationsCheckTest(unittest.TestCase):
             result.stdout,
         )
 
+    def add_live_breaks(self):
+        self.write(
+            ".github/workflows/live-breaks.yml",
+            "name: live breaks\n"
+            "on:\n"
+            "  schedule:\n"
+            "    - cron: '4,34 * * * *'\n"
+            "  workflow_dispatch:\n"
+            "jobs:\n"
+            "  live-breaks:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - run: python3 scripts/find_live_breaks.py --repos uptime/repos.txt --dry-run\n",
+        )
+        self.write("scripts/find_live_breaks.py", "# live breaks\n")
+        self.write(
+            "docs/SERVICE-RUNBOOK.md",
+            "Run `.github/workflows/live-breaks.yml` or `scripts/find_live_breaks.py`.\n",
+        )
+        self.write(
+            "docs/OPERATIONS.md",
+            self.read("docs/OPERATIONS.md")
+            + "- `.github/workflows/live-breaks.yml` `scripts/find_live_breaks.py`\n",
+        )
+
+    def test_live_breaks_paths_must_be_documented(self):
+        self.add_live_breaks()
+        clean = self.run_script()
+        self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
+        self.write(
+            "docs/OPERATIONS.md",
+            self.read("docs/OPERATIONS.md").replace("`scripts/find_live_breaks.py`", ""),
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "required live-breaks path `scripts/find_live_breaks.py` is missing from the operations page",
+            result.stdout,
+        )
+
+    def test_live_breaks_workflow_must_call_the_script(self):
+        self.add_live_breaks()
+        self.write(
+            ".github/workflows/live-breaks.yml",
+            self.read(".github/workflows/live-breaks.yml").replace(
+                "scripts/find_live_breaks.py", "scripts/other.py"
+            ),
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not call `scripts/find_live_breaks.py`", result.stdout)
+
+    def test_service_runbook_must_name_the_live_breaks_paths(self):
+        self.add_live_breaks()
+        self.write("docs/SERVICE-RUNBOOK.md", "Live breaks only.\n")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "required live-breaks path `.github/workflows/live-breaks.yml` is missing from the service runbook",
+            result.stdout,
+        )
+        self.assertIn(
+            "required live-breaks path `scripts/find_live_breaks.py` is missing from the service runbook",
+            result.stdout,
+        )
+
     def add_customer_report(self, month, mail_text=None):
         reports = os.path.join(self.customers, "acme-widgets", "reports")
         os.makedirs(reports, exist_ok=True)
