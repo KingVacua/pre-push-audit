@@ -45,6 +45,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import customer_cancel
 import owner_dues
 import payment_ledger
 from customers_watch import MONTHLY_PRICE
@@ -182,6 +183,74 @@ def body_names_folder(body, folder):
     return re.search(pattern, text) is not None
 
 
+def cancel_issue_gaps(
+    month, issues=None, dues_issue=None, summary_issue=None, cancels=None
+):
+    """Return gaps when a cancelled customer still appears for its stop month or later."""
+    gaps = []
+    if not cancels:
+        return gaps
+    month = parse_month(month)
+    for folder in sorted(cancels):
+        stop_month = str((cancels.get(folder) or {}).get("month") or "")
+        if not stop_month or month < stop_month:
+            continue
+        if dues_issue is None and issues is not None:
+            dues_issue = find_marker_issue(issues, owner_dues.MARKER % month)
+        if summary_issue is None and issues is not None:
+            summary_issue = find_marker_issue(issues, SUMMARY_MARKER % month)
+        if isinstance(dues_issue, dict):
+            body = str(dues_issue.get("body") or "")
+            if body_names_folder(body, folder):
+                gaps.append(
+                    "Cancelled customer customers/%s/ is still listed as a customer "
+                    "in the owner dues issue for %s (stop month %s)."
+                    % (folder, month, stop_month)
+                )
+            for raw in body.splitlines():
+                match = ARREARS_LINE.match(raw.strip())
+                if match and match.group(1) == folder and match.group(2) != "none":
+                    gaps.append(
+                        "Cancelled customer %s is still listed as owing in the "
+                        "owner dues issue for %s (stop month %s)."
+                        % (folder, month, stop_month)
+                    )
+        if isinstance(summary_issue, dict):
+            body = str(summary_issue.get("body") or "")
+            for raw in body.splitlines():
+                match = ARREARS_LINE.match(raw.strip())
+                if match and match.group(1) == folder and match.group(2) != "none":
+                    gaps.append(
+                        "Cancelled customer %s is still listed as owing in the "
+                        "money summary issue for %s (stop month %s)."
+                        % (folder, month, stop_month)
+                    )
+            pattern = (
+                r"(?m)^-\s+`?%s`?:\s+(?:paid|unpaid)\s+for\s+%s\b"
+                % (re.escape(folder), re.escape(month))
+            )
+            if re.search(pattern, body):
+                gaps.append(
+                    "Cancelled customer %s is still listed in the money summary "
+                    "issue for %s (stop month %s)."
+                    % (folder, month, stop_month)
+                )
+            customer_pattern = r"(?m)^-\s+`?%s`?:\s+report\s+" % re.escape(folder)
+            if re.search(customer_pattern, body):
+                gaps.append(
+                    "Cancelled customer %s is still listed in the money summary "
+                    "issue for %s (stop month %s)."
+                    % (folder, month, stop_month)
+                )
+    unique = []
+    seen = set()
+    for gap in gaps:
+        if gap not in seen:
+            seen.add(gap)
+            unique.append(gap)
+    return unique
+
+
 def find_marker_issue(issues, marker):
     """Return the first issue whose body holds the marker, or None."""
     for issue in issues:
@@ -297,6 +366,7 @@ def arrears_issue_gaps(
     customers_dir,
     customers,
     scanned=None,
+    cancels=None,
 ):
     """Check every arrears line and total in one issue body."""
     month = parse_month(month)
@@ -306,10 +376,14 @@ def arrears_issue_gaps(
         )
     else:
         records, _findings = scanned
+    if cancels is None:
+        cancels, _cancel_findings = customer_cancel.scan_cancels(
+            customers_dir, customers, records=records
+        )
     state = payment_ledger.arrears_state(
-        customers_dir, month, customers, scanned=(records, [])
+        customers_dir, month, customers, scanned=(records, []), cancels=cancels
     )
-    known = set(customers)
+    known = set(customers) | set(cancels)
     start_months = {
         row["folder"]: row.get("start_month") for row in state["customers"]
     }
@@ -412,6 +486,7 @@ def dues_gaps(
     customers_dir=None,
     scanned=None,
     check_arrears=True,
+    cancels=None,
 ):
     """Return one plain line per gap in the owner dues issue for the month."""
     if isinstance(dues_issue_present, dict) and dues_issue is None:
@@ -493,14 +568,21 @@ def dues_gaps(
                     customers_dir,
                     customers,
                     scanned=scanned,
+                    cancels=cancels,
                 )
             )
     return gaps
 
 
-def paid_month_gaps(customers_dir, month, customers, issues, records):
+def paid_month_gaps(
+    customers_dir, month, customers, issues, records, cancels=None
+):
     """Return gaps when a month marked paid is missing dues or summary facts."""
     gaps = []
+    if cancels is None:
+        cancels, _findings = customer_cancel.scan_cancels(
+            customers_dir, customers, records=records
+        )
     paid_months = sorted(
         {
             paid_month
@@ -509,17 +591,31 @@ def paid_month_gaps(customers_dir, month, customers, issues, records):
         }
     )
     for paid_month in paid_months:
+        active = customer_cancel.active_customers(
+            cancels, customers, paid_month
+        )
         paid = [
             folder
-            for folder in customers
+            for folder in active
             if paid_month in (records.get(folder) or {})
         ]
-        if not paid:
-            continue
-        unpaid = [folder for folder in customers if folder not in paid]
+        unpaid = [folder for folder in active if folder not in paid]
         dues_issue = find_marker_issue(
             issues, owner_dues.MARKER % paid_month
         )
+        summary_issue = find_marker_issue(
+            issues, SUMMARY_MARKER % paid_month
+        )
+        if not paid:
+            gaps.extend(
+                cancel_issue_gaps(
+                    paid_month,
+                    dues_issue=dues_issue,
+                    summary_issue=summary_issue,
+                    cancels=cancels,
+                )
+            )
+            continue
         if dues_issue is None:
             gaps.append(
                 "Paid month %s is missing the owner dues issue." % paid_month
@@ -528,21 +624,27 @@ def paid_month_gaps(customers_dir, month, customers, issues, records):
             gaps.extend(
                 dues_gaps(
                     paid_month,
-                    customers,
+                    active,
                     True,
                     dues_issue=dues_issue,
                     customers_dir=customers_dir,
                     scanned=(records, []),
+                    cancels=cancels,
                 )
             )
-        for folder in customers:
+        for folder in active:
             gaps.extend(customer_gaps(customers_dir, paid_month, folder))
-        summary_issue = find_marker_issue(
-            issues, SUMMARY_MARKER % paid_month
-        )
         if summary_issue is None:
             gaps.append(
                 "Paid month %s is missing the money summary issue." % paid_month
+            )
+            gaps.extend(
+                cancel_issue_gaps(
+                    paid_month,
+                    dues_issue=dues_issue,
+                    summary_issue=None,
+                    cancels=cancels,
+                )
             )
             continue
         body = str(summary_issue.get("body") or "")
@@ -552,11 +654,20 @@ def paid_month_gaps(customers_dir, month, customers, issues, records):
                 body,
                 paid_month,
                 customers_dir,
-                customers,
+                active,
                 scanned=(records, []),
+                cancels=cancels,
             )
         )
-        for folder in customers:
+        gaps.extend(
+            cancel_issue_gaps(
+                paid_month,
+                dues_issue=dues_issue,
+                summary_issue=summary_issue,
+                cancels=cancels,
+            )
+        )
+        for folder in active:
             state = "paid" if folder in paid else "unpaid"
             needle = "- `%s`: %s for %s" % (folder, state, paid_month)
             if needle not in body:
@@ -594,25 +705,35 @@ def find_gaps(
     dues_issue_present,
     dues_issue=None,
     issues=None,
+    cancels=None,
 ):
     """Return one plain line per gap for the month."""
     gaps = []
-    for folder in customers:
-        gaps.extend(customer_gaps(customers_dir, month, folder))
     records, ledger_findings = payment_ledger.scan_ledgers(
         customers_dir, customers
     )
+    if cancels is None:
+        cancels, cancel_findings = customer_cancel.scan_cancels(
+            customers_dir, customers, records=records
+        )
+    else:
+        cancel_findings = []
+    active = customer_cancel.active_customers(cancels, customers, month)
+    for folder in active:
+        gaps.extend(customer_gaps(customers_dir, month, folder))
     gaps.extend(
         dues_gaps(
             month,
-            customers,
+            active,
             dues_issue_present,
             dues_issue=dues_issue,
             customers_dir=customers_dir,
             scanned=(records, ledger_findings),
+            cancels=cancels,
         )
     )
     gaps.extend(ledger_findings)
+    gaps.extend(cancel_findings)
     if issues is not None:
         summary_issue = find_marker_issue(issues, SUMMARY_MARKER % month)
         if summary_issue is not None:
@@ -622,12 +743,28 @@ def find_gaps(
                     summary_issue.get("body"),
                     month,
                     customers_dir,
-                    customers,
+                    active,
                     scanned=(records, ledger_findings),
+                    cancels=cancels,
                 )
             )
         gaps.extend(
-            paid_month_gaps(customers_dir, month, customers, issues, records)
+            cancel_issue_gaps(
+                month,
+                dues_issue=dues_issue,
+                summary_issue=summary_issue,
+                cancels=cancels,
+            )
+        )
+        gaps.extend(
+            paid_month_gaps(
+                customers_dir,
+                month,
+                customers,
+                issues,
+                records,
+                cancels=cancels,
+            )
         )
     unique = []
     seen = set()
@@ -731,7 +868,10 @@ def check_month(
         _records, ledger_findings = payment_ledger.scan_ledgers(
             customers_dir, customers
         )
-        if not ledger_findings:
+        _cancels, cancel_findings = customer_cancel.scan_cancels(
+            customers_dir, customers, records=_records
+        )
+        if not ledger_findings and not cancel_findings:
             return {
                 "month": month,
                 "customers": [],
