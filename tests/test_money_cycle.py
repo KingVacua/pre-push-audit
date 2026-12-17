@@ -17,6 +17,22 @@ import check_money_cycle  # noqa: E402
 
 REPO = "KingVacua/pre-push-audit"
 MONTH = "2026-12"
+DEFAULT_MAIL = object()
+
+
+def repo_for_folder(folder):
+    return folder.replace("-", "/", 1) if "-" in folder else folder
+
+
+def good_mail(name, month=MONTH):
+    repository = repo_for_folder(name)
+    return (
+        "Hello,\n\n"
+        "Your monthly report for %s for %s is ready. Read it in %s.md.\n\n"
+        "Amount due for %s: %s.\n\n"
+        "The owner will follow up with a payment link.\n\n"
+        "Thank you.\n"
+    ) % (repository, month, month, month, check_money_cycle.MONTHLY_PRICE)
 
 
 class FakeClient:
@@ -111,15 +127,21 @@ class MoneyCycleTest(unittest.TestCase):
         name,
         month=MONTH,
         report_text="# Monthly report\n",
-        mail_text="Amount due for %s: $19.77 a month.\n" % MONTH,
+        mail_text=DEFAULT_MAIL,
+        json_text="{\"ok\": true}\n",
     ):
         folder = os.path.join(self.customers, name)
         os.makedirs(folder)
         reports = os.path.join(folder, "reports")
         os.makedirs(reports)
+        if mail_text is DEFAULT_MAIL:
+            mail_text = good_mail(name, month)
         if report_text is not None:
             with open(os.path.join(reports, month + ".md"), "w", encoding="utf-8") as handle:
                 handle.write(report_text)
+        if json_text is not None:
+            with open(os.path.join(reports, month + ".json"), "w", encoding="utf-8") as handle:
+                handle.write(json_text)
         if mail_text is not None:
             with open(
                 os.path.join(reports, month + "-mail.txt"), "w", encoding="utf-8"
@@ -165,6 +187,128 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertEqual(client.comments, [])
         self.assertEqual(client.patches, [])
         self.assertIn("is complete. No issue opened.", out)
+
+    def test_good_mail_body_passes(self):
+        self.add_customer("acme-widgets")
+        client = FakeClient([due_issue(MONTH)])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.opened, [])
+        self.assertIn("is complete. No issue opened.", out)
+
+    def test_real_2026_12_mail_body_passes(self):
+        self.add_customer(
+            "KingVacua-pre-push-audit",
+            mail_text=(
+                "Hello,\n\n"
+                "Your monthly report for KingVacua/pre-push-audit for 2026-12 is ready. "
+                "Read it in 2026-12.md.\n\n"
+                "Amount due for 2026-12: %s.\n\n"
+                "The owner will follow up with a payment link.\n\n"
+                "Thank you.\n"
+            )
+            % check_money_cycle.MONTHLY_PRICE,
+        )
+        client = FakeClient([due_issue(MONTH)])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.opened, [])
+        self.assertIn("is complete. No issue opened.", out)
+
+    def test_wrong_month_in_mail_body_fails(self):
+        self.add_customer(
+            "acme-widgets", mail_text=good_mail("acme-widgets", month="2026-11")
+        )
+        client = FakeClient([due_issue(MONTH)])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.opened), 1)
+        body = client.opened[0]["body"]
+        self.assertIn(
+            "Mail body missing amount line for 2026-12: "
+            "customers/acme-widgets/reports/2026-12-mail.txt.",
+            body,
+        )
+        self.assertNotIn("Mail body missing customer repo name", body)
+        self.assertNotIn("Mail body missing payment-link line", body)
+
+    def test_missing_amount_line_fails(self):
+        mail = (
+            "Hello,\n\n"
+            "Your monthly report for acme/widgets for 2026-12 is ready. "
+            "Read it in 2026-12.md.\n\n"
+            "The owner will follow up with a payment link.\n\n"
+            "Thank you.\n"
+        )
+        self.add_customer("acme-widgets", mail_text=mail)
+        client = FakeClient([due_issue(MONTH)])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.opened), 1)
+        body = client.opened[0]["body"]
+        self.assertIn(
+            "Mail body missing amount line for 2026-12: "
+            "customers/acme-widgets/reports/2026-12-mail.txt.",
+            body,
+        )
+
+    def test_missing_repo_name_fails(self):
+        mail = (
+            "Hello,\n\n"
+            "Your monthly report for 2026-12 is ready. Read it in 2026-12.md.\n\n"
+            "Amount due for 2026-12: %s.\n\n"
+            "The owner will follow up with a payment link.\n\n"
+            "Thank you.\n"
+        ) % check_money_cycle.MONTHLY_PRICE
+        self.add_customer("acme-widgets", mail_text=mail)
+        client = FakeClient([due_issue(MONTH)])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.opened), 1)
+        body = client.opened[0]["body"]
+        self.assertIn(
+            "Mail body missing customer repo name acme/widgets: "
+            "customers/acme-widgets/reports/2026-12-mail.txt.",
+            body,
+        )
+
+    def test_missing_payment_link_line_fails(self):
+        mail = (
+            "Hello,\n\n"
+            "Your monthly report for acme/widgets for 2026-12 is ready. "
+            "Read it in 2026-12.md.\n\n"
+            "Amount due for 2026-12: %s.\n\n"
+            "Thank you.\n"
+        ) % check_money_cycle.MONTHLY_PRICE
+        self.add_customer("acme-widgets", mail_text=mail)
+        client = FakeClient([due_issue(MONTH)])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.opened), 1)
+        body = client.opened[0]["body"]
+        self.assertIn(
+            "Mail body missing payment-link line: "
+            "customers/acme-widgets/reports/2026-12-mail.txt.",
+            body,
+        )
+
+    def test_empty_or_missing_report_json_fails(self):
+        for json_text in ("", None):
+            with self.subTest(json_text=json_text):
+                name = "acme-widgets-%s" % (
+                    "empty" if json_text == "" else "missing"
+                )
+                self.add_customer(name, json_text=json_text)
+                client = FakeClient([due_issue(MONTH)])
+                code, out, err = self.run_main(client)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(len(client.opened), 1)
+                body = client.opened[0]["body"]
+                self.assertIn(
+                    "Report JSON missing or empty: "
+                    "customers/%s/reports/2026-12.json." % name,
+                    body,
+                )
 
     def test_clean_month_closes_open_gap_issue_with_comment(self):
         self.add_customer("acme-widgets")
@@ -357,7 +501,7 @@ class MoneyCycleTest(unittest.TestCase):
             "w",
             encoding="utf-8",
         ) as handle:
-            handle.write("Amount due for 2026-12: $19.77 a month.\n")
+            handle.write(good_mail("acme-widgets"))
         code, out, err = self.run_main(client)
         self.assertEqual(code, 0, err)
         self.assertEqual(client.opened, [])
@@ -412,6 +556,8 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("cron: '15 12 1 * *'", workflow)
         self.assertIn("cron: '15 18 1 * *'", workflow)
+        self.assertIn(".json", workflow)
+        self.assertIn("payment-link line", workflow)
         self.assertIn("python3 scripts/check_money_cycle.py", workflow)
         self.assertIn("--owner KingVacua", workflow)
         self.assertIn("group: money-watchdog", workflow)
@@ -435,11 +581,15 @@ class MoneyCycleTest(unittest.TestCase):
             "37 scheduled triggers across 28 scheduled workflow files", operations
         )
         self.assertIn("day 1 at 06:15 and 12:15", operations)
+        self.assertIn("report JSON", operations)
+        self.assertIn("payment-link line", operations)
         with open(
             os.path.join(ROOT, "docs", "SERVICE-RUNBOOK.md"), encoding="utf-8"
         ) as handle:
             runbook = handle.read()
         self.assertIn("12:15 UTC and 18:15 UTC", runbook)
+        self.assertIn(".json", runbook)
+        self.assertIn("payment-link line", runbook)
 
 
 if __name__ == "__main__":
