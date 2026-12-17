@@ -1,0 +1,71 @@
+# Purpose: Write one short monthly money summary issue for the owner and update it only when facts change.
+# State: live
+# Runs by hand and on day 1 of each month at 19:45 UTC, after the 18:15 UTC
+# money-watchdog re-check. Lists every real customer folder except EXAMPLE-,
+# reads the same report, mail body and owner dues issue data as
+# check_money_cycle.py, and opens or updates one issue titled
+# "Money summary for <YYYY-MM>" with marker money-summary:<month>. The body
+# holds the customer count, the price from MONTHLY_PRICE, the total due for the
+# month, each customer's report, mail body and dues issue check result, and
+# whether the owner dues issue is open or closed. When the issue already
+# exists, the run updates the body only when the facts changed and opens no
+# second issue. It sends no mail, takes no money, and never edits the owner
+# dues issue or any customer file.
+name: money summary
+
+on:
+  schedule:
+    # Day 1 at 19:45 UTC (13:45 America/Chicago), after customers-watch,
+    # owner-dues, and the 18:15 UTC money-watchdog re-check.
+    - cron: '45 19 1 * *'
+  workflow_dispatch:
+    inputs:
+      month:
+        description: 'Month as YYYY-MM (default: current month in UTC)'
+        required: false
+        type: string
+      dry_run:
+        description: 'Print what it would do and write nothing'
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+# One run at a time. A second run waits, so two runs cannot open two issues.
+concurrency:
+  group: money-summary
+  cancel-in-progress: false
+
+jobs:
+  summary:
+    name: Write the monthly money summary
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read  # read the customer report and mail body files
+      issues: write   # open or update the money summary issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the monthly money summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_MONTH: ${{ inputs.month }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error title=GH_TOKEN not set::GH_TOKEN is not set. The money summary workflow needs this repository's own token."
+            exit 1
+          fi
+          args=(--customers-dir customers --repo "$GITHUB_REPOSITORY")
+          if [ -n "${INPUT_MONTH:-}" ]; then
+            args+=(--month "$INPUT_MONTH")
+          fi
+          if [ "${INPUT_DRY_RUN:-}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          python3 scripts/money_summary.py "${args[@]}"
