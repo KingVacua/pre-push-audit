@@ -147,6 +147,7 @@ A bad value looks like a missing file, no header, a date that is not `YYYY-MM-DD
    - `python3 scripts/check_workflow_state.py <checkout> --repo-name KingVacua/<repo>`
    - `python3 scripts/check_action_pin_agreement.py <checkout> --repo-name KingVacua/<repo>`
    - `python3 scripts/operations_check.py`
+   - `python3 scripts/knowledge_check.py`
 6. Open one PR and merge only when every job passes.
 
 ### Remove a repo
@@ -175,8 +176,10 @@ The one thing that breaks every time: the two repo lists drift. `uptime/repos.tx
 ## Cause learner
 
 - The monthly `learn-causes` workflow reads failing runs on main from the last 30 days, groups them by failing step and first error line, and writes `reports/learned/{date}.md` and the run summary.
-- The learner never edits `plans/knowledge/ci-causes.md` by itself; it only marks each group `new` or `known` with an entry id.
-- After it runs, a person reads the new groups and writes the prevention rule as a new entry and `Rule (K-N): ...` line in `plans/knowledge/ci-causes.md`.
+- The learner never edits `plans/knowledge/ci-causes.md` by itself; it only marks each group `new` or `known` with an entry id and writes a draft entry with all required fields.
+- After it runs, a person reads the new groups, pastes the draft entry into `plans/knowledge/ci-causes.md`, and replaces the placeholder fields. Write `Guard: Pn` when a checker rule guards it, or keep `Guard: manual - <one-line reason>`.
+- Run `python3 scripts/knowledge_check.py` after every change to `plans/knowledge/ci-causes.md` or `README.md`. It checks every K entry has Seen, Symptom, Cause, Evidence, Fixed by, Did not work, Prevention and Status (open or closed), the P rule list has no gaps or duplicates, and every entry has a P rule or manual reason.
+- Update `reports/no-automated-guard.md` with `python3 scripts/knowledge_check.py --write-report`. The report lists manual causes newest first, so the first entry is the next rule to build.
 
 ## If it is quiet
 
