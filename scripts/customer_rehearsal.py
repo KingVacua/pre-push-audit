@@ -42,6 +42,7 @@ import tempfile
 import urllib.parse
 
 import add_customer_from_request
+import cancel_rehearsal
 import check_money_cycle
 import customer_dispatch
 import customer_scan
@@ -1882,6 +1883,16 @@ def rehearse(month=None, keep=False, now=None):
             "already_indexed: refused %s already in the index; nothing changed"
             % ODD_REPOSITORY
         )
+
+        for scenario in cancel_rehearsal.SCENARIO_ORDER:
+            step = scenario
+            try:
+                line = cancel_rehearsal.run_scenario(
+                    scenario, temp_dir, chosen
+                )
+            except Exception as error:
+                raise RehearsalError(step, _reason(error)) from error
+            lines.append(line)
     except RehearsalError as error:
         passed = False
         failed_step = error.step
