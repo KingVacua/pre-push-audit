@@ -1,0 +1,72 @@
+# Purpose: Open one issue for each repo with a failed run on the current head of main, and close it when main is green again.
+# State: live
+# Runs every 30 minutes and by hand with dry_run. Reads uptime/repos.txt for the
+# public repositories, checks the newest completed runs on main, and treats a
+# failed run as live only when its head SHA equals the current head of main.
+# Opens at most one issue per repo with marker live-break:<owner>/<repo>, adds
+# one plain comment and closes it when the repo's main head is green again, and
+# never reopens a closed issue unless a newer live break appears. Uses only this
+# repository's own GITHUB_TOKEN and only reads the other public repositories.
+name: live breaks
+
+on:
+  schedule:
+    # Every 30 minutes at :04 and :34 UTC, on minutes no other scheduled
+    # workflow in this repo uses.
+    - cron: '4,34 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Print what would change and write no issues or comments'
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+# One run at a time. A second run waits, so two runs cannot open two issues.
+concurrency:
+  group: live-breaks
+  cancel-in-progress: false
+
+jobs:
+  live-breaks:
+    name: Find live breaks on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read  # read this repository's uptime/repos.txt
+      issues: write   # open, comment on and close live-break issues
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find live breaks (dry run)
+        if: ${{ inputs.dry_run == true }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "::error title=GITHUB_TOKEN not set::GITHUB_TOKEN is not set. The live breaks workflow needs this repository's own token."
+            exit 1
+          fi
+          python3 scripts/find_live_breaks.py \
+            --repos uptime/repos.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --dry-run
+
+      - name: Find live breaks
+        if: ${{ inputs.dry_run != true }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "::error title=GITHUB_TOKEN not set::GITHUB_TOKEN is not set. The live breaks workflow needs this repository's own token."
+            exit 1
+          fi
+          python3 scripts/find_live_breaks.py \
+            --repos uptime/repos.txt \
+            --repo "$GITHUB_REPOSITORY"
