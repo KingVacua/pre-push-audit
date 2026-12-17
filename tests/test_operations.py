@@ -131,6 +131,30 @@ class OperationsCheckTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("does not call `scripts/customers_watch.py`", result.stdout)
 
+    def test_customers_watch_workflow_path_must_be_documented(self):
+        self.add_customers_watch()
+        self.write(
+            "docs/OPERATIONS.md",
+            self.read("docs/OPERATIONS.md").replace(
+                "`.github/workflows/customers-watch.yml`", ""
+            ),
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "required customers-watch path `.github/workflows/customers-watch.yml` is missing from the operations page",
+            result.stdout,
+        )
+
+    def test_missing_service_runbook_fails_when_a_required_workflow_exists(self):
+        self.add_customers_watch()
+        os.remove(os.path.join(self.root, "docs", "SERVICE-RUNBOOK.md"))
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("docs/SERVICE-RUNBOOK.md:1: service runbook is missing", result.stdout)
+        self.assertIn(".github/workflows/customers-watch.yml", result.stdout)
+        self.assertIn("scripts/customers_watch.py", result.stdout)
+
     def test_service_runbook_must_name_the_customers_watch_paths(self):
         self.add_customers_watch()
         self.write("docs/SERVICE-RUNBOOK.md", "Monthly reports only.\n")

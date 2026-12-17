@@ -135,6 +135,30 @@ def check(root, operations_text=None, operations_label=DEFAULT_OPERATIONS):
         seen.add(key)
         findings.append("%s:%d: %s" % (operations_label, line, message))
 
+    required_runbook_paths = []
+    for workflow_rel, script_rel in (
+        (CUSTOMERS_WATCH_WORKFLOW, CUSTOMERS_WATCH_SCRIPT),
+        (MONEY_WATCHDOG_WORKFLOW, MONEY_WATCHDOG_SCRIPT),
+        (MONEY_SUMMARY_WORKFLOW, MONEY_SUMMARY_SCRIPT),
+        (LIVE_BREAKS_WORKFLOW, LIVE_BREAKS_SCRIPT),
+    ):
+        if os.path.isfile(os.path.join(root, workflow_rel)) or os.path.isfile(
+            os.path.join(root, script_rel)
+        ):
+            required_runbook_paths.extend((workflow_rel, script_rel))
+    for script_rel in (MONTH_REHEARSAL_SCRIPT, CUSTOMER_REHEARSAL_SCRIPT):
+        if os.path.isfile(os.path.join(root, script_rel)):
+            required_runbook_paths.append(script_rel)
+    if required_runbook_paths and not os.path.isfile(os.path.join(root, SERVICE_RUNBOOK)):
+        runbook_label = SERVICE_RUNBOOK.replace(os.sep, "/")
+        findings.append(
+            "%s:1: service runbook is missing; it must name %s."
+            % (
+                runbook_label,
+                ", ".join("`%s`" % rel for rel in required_runbook_paths),
+            )
+        )
+
     for token, line in _tokens(operations_text):
         for match in WORKFLOW_PATH.finditer(token):
             rel = match.group(1)

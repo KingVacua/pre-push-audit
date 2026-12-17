@@ -302,6 +302,47 @@ class MonthRehearsalTest(unittest.TestCase):
             checker = handle.read()
         self.assertIn("scripts/month_rehearsal.py", checker)
 
+    def test_operations_check_flags_missing_month_rehearsal_path(self):
+        import operations_check
+
+        root = os.path.join(self.tmp.name, "checker-root")
+        os.makedirs(os.path.join(root, "scripts"))
+        os.makedirs(os.path.join(root, "docs"))
+        with open(
+            os.path.join(root, "scripts", "month_rehearsal.py"),
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            handle.write("# rehearsal\n")
+        with open(
+            os.path.join(root, "docs", "OPERATIONS.md"),
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            handle.write("# Operations\n")
+        with open(
+            os.path.join(root, "docs", "SERVICE-RUNBOOK.md"),
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            handle.write("# Service runbook\n")
+        findings = operations_check.check(root)
+        self.assertTrue(
+            any(
+                "required month rehearsal path" in item
+                and "scripts/month_rehearsal.py" in item
+                for item in findings
+            ),
+            findings,
+        )
+        with open(
+            os.path.join(root, "docs", "SERVICE-RUNBOOK.md"),
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            handle.write("# Service runbook\nRun `scripts/month_rehearsal.py --keep`.\n")
+        self.assertEqual(operations_check.check(root), [])
+
 
 if __name__ == "__main__":
     unittest.main()

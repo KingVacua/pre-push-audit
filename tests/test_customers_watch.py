@@ -111,6 +111,25 @@ def snapshot(root):
     return found
 
 
+def p31_report_problems(report, mail, data, month):
+    """Return the P31 guard failures for one monthly report's outputs."""
+    problems = []
+    expected_payment = "Payment: %s is due for %s. The owner will send a payment link." % (
+        customers_watch.MONTHLY_PRICE,
+        month,
+    )
+    if expected_payment not in report.splitlines():
+        problems.append("missing Payment line")
+    expected_mail = "Amount due for %s: %s." % (month, customers_watch.MONTHLY_PRICE)
+    if expected_mail not in mail:
+        problems.append("mail body missing amount line")
+    if "The owner will follow up with a payment link." not in mail:
+        problems.append("mail body missing payment-link line")
+    if not isinstance(data, dict) or data.get("payment_line") != expected_payment:
+        problems.append("JSON payment_line mismatch")
+    return problems
+
+
 class CustomersWatchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -271,6 +290,29 @@ class CustomersWatchTest(unittest.TestCase):
             data["payment_line"],
             "Payment: $19.77 a month is due for 2026-11. The owner will send a payment link.",
         )
+        self.assertEqual(p31_report_problems(report, mail, data, "2026-11"), [])
+
+    def test_missing_payment_line_and_mail_body_fail_the_report_guard(self):
+        code, out, err = self.run_main("2026-11-01")
+        self.assertEqual(code, 0, err)
+        reports = os.path.join(self.folder, "reports")
+        with open(os.path.join(reports, "2026-11.md"), encoding="utf-8") as handle:
+            report = handle.read()
+        with open(os.path.join(reports, "2026-11-mail.txt"), encoding="utf-8") as handle:
+            mail = handle.read()
+        with open(os.path.join(reports, "2026-11.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        broken_report = "\n".join(
+            line for line in report.splitlines() if not line.startswith("Payment:")
+        ) + "\n"
+        broken_mail = "Hello,\n\nYour monthly report is ready.\n"
+        problems = p31_report_problems(
+            broken_report, broken_mail, {"payment_line": ""}, "2026-11"
+        )
+        self.assertIn("missing Payment line", problems)
+        self.assertIn("mail body missing amount line", problems)
+        self.assertIn("mail body missing payment-link line", problems)
+        self.assertIn("JSON payment_line mismatch", problems)
 
     def test_report_writes_only_under_the_customer_reports_folder(self):
         before = snapshot(self.customers)
