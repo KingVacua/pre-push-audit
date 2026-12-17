@@ -203,6 +203,11 @@ P34 is in `scripts/hardening_rules.py`; it rejects a range-plus-step (`a-b/s`) i
 minute or hour field of a `schedule:` cron (`9-54/15`, `3-23/6`, `0-23/6`). GitHub can
 run such a cron once and then stop. List the values (`9,24,39,54`, `3,9,15,21`) or use
 the wildcard step (`*/6`). A finding names K-15 and the exact cron field.
+P35 is in `scripts/operations_check.py`; every customer monthly report
+`reports/<YYYY-MM>.md` has a matching `reports/<YYYY-MM>-mail.txt` with the due line
+`Amount due for <YYYY-MM>: $19.77 a month.` from `MONTHLY_PRICE`. A missing mail body
+or a missing due line fails with K-26. `scripts/owner_dues.py` also lists any missing
+mail body in the owner dues issue under `Mail body missing: <path>`.
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24 or P25 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
@@ -249,6 +254,7 @@ updates the issue.
 | P32 | `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` open one issue per month for real customer folders, skip `EXAMPLE-`, use `MONTHLY_PRICE`, assign KingVacua, and open no duplicate; `tests/test_owner_dues.py` checks the list, skip, second run, no-customer line, and workflow and docs references. |
 | P33 | When the nightly checker clones `KingVacua/VacuaInterval`, `.github/workflows/book-vacua-registry-baseline.yml` must run `refresh_registry.py --check` and `test_refresh_registry.py` must contain `test_stale_source_commit_fails_even_when_sources_match_head`; a finding names K-19 (`hardening_rules.py`). |
 | P34 | No minute or hour field in a `schedule:` cron uses a range with a step (`a-b/s`). List the values or use the wildcard step (`*/6`); a finding names K-15 (`hardening_rules.py`). |
+| P35 | Every customer monthly report `reports/<YYYY-MM>.md` has a matching `reports/<YYYY-MM>-mail.txt` holding `Amount due for <YYYY-MM>: $19.77 a month.` from `MONTHLY_PRICE`; `owner_dues.py` lists each missing mail body under `Mail body missing: <path>` in the monthly issue; a finding names K-26 (`operations_check.py`). |
 
 ## Repo contract and message channel
 
