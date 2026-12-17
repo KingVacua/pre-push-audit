@@ -6,7 +6,7 @@ Times are America/Chicago. In winter (CST) they are as shown. In summer (CDT) ad
 
 ## What runs when
 
-The table lists 37 scheduled triggers across 28 scheduled workflow files. Seven self-check files each have a 15-minute heal trigger and a monthly keepalive trigger.
+The table lists 38 scheduled triggers across 29 scheduled workflow files. Seven self-check files each have a 15-minute heal trigger and a monthly keepalive trigger.
 
 | Repo | Scheduled thing | Local time (America/Chicago) | What it writes | If it does not run |
 | --- | --- | --- | --- | --- |
@@ -16,6 +16,7 @@ The table lists 37 scheduled triggers across 28 scheduled workflow files. Seven 
 | `KingVacua/pre-push-audit` | customers-watch (`.github/workflows/customers-watch.yml`, `scripts/customers_watch.py`) | day 1 at 01:13 | `customers/<owner>-<repo>/reports/<YYYY-MM>.md`, `.json`, and `-mail.txt` (committed); writes only under that customer `reports/` folder. | No current-month customer report; `customer_status.py` and the weekly report show a missing-month notice. |
 | `KingVacua/pre-push-audit` | owner-dues (`.github/workflows/owner-dues.yml`, `scripts/owner_dues.py`) | day 1 at 01:45 (after customers-watch) | One GitHub issue for the month, assigned to KingVacua; no commit. | No monthly payment reminder issue; run `owner dues` by hand. |
 | `KingVacua/pre-push-audit` | money-watchdog (`.github/workflows/money-watchdog.yml`, `scripts/check_money_cycle.py`) | day 1 at 06:15 and 12:15 (after owner-dues) | One GitHub issue titled `Money cycle gap for <YYYY-MM>` with marker `money-watchdog:<month>` when a report, report JSON, mail body or owner dues issue is missing, the mail body lacks the amount line, customer repo name or payment-link line, or the owner dues issue has the wrong title, assignee or customer list; updates the issue body and comments when gaps change; closes the open issue with a comment when the month is clean; no commit. | A silent money cycle miss goes unnoticed; run `money watchdog` by hand. |
+| `KingVacua/pre-push-audit` | money-summary (`.github/workflows/money-summary.yml`, `scripts/money_summary.py`) | day 1 at 13:45 (after money-watchdog) | One GitHub issue titled `Money summary for <YYYY-MM>` with marker `money-summary:<month>` with the customer count, price from `MONTHLY_PRICE`, total due, each customer's report, mail body and dues issue check result, and dues issue state; updates the issue body only when facts change; no second issue per month; no commit. | No monthly money summary; run `money summary` by hand. |
 | `KingVacua/pre-push-audit` | schedule-reliability (`.github/workflows/schedule-reliability.yml`) | day 1 at 00:17 | Run summary only; no commit. | No monthly reliability table; the weekly report still shows the `## Schedules` section. |
 | `KingVacua/pre-push-audit` | learn-causes (`.github/workflows/learn-causes.yml`) | day 2 at 06:23 | `reports/learned/{date}.md` in the run and run summary; no commit. | No monthly learned-causes report; new failure groups are not listed. |
 | `KingVacua/pre-push-audit` | uptime (`.github/workflows/heartbeat.yml`) | every 15 min at :02, :17, :32, :47 | `status/health-report.json` (committed). | Combined report stays old; each repo still self-heals. |
