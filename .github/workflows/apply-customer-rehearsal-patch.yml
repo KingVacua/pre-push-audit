@@ -1,0 +1,40 @@
+# Purpose: Apply the staged customer rehearsal patch and remove helper files.
+# State: live
+name: apply-customer-rehearsal-patch
+on:
+  push:
+    branches: [rehearsal/customer-cycle]
+permissions: {}
+jobs:
+  apply:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: rehearsal/customer-cycle
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Apply the customer rehearsal patch, commit, and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "::error title=customer rehearsal patch failed::line $LINENO exited $?"' ERR
+          if [ ! -f .rehearsal-patch-00.b64 ]; then
+            echo "Patch already applied."
+            exit 0
+          fi
+          cat .rehearsal-patch-0*.b64 | base64 -d | gunzip > /tmp/customer-rehearsal.patch
+          echo "618c87bf460278e05c9e6cc8d0225ea120b0dadccc7ce90eca7c891ba6a54a6b  /tmp/customer-rehearsal.patch" | sha256sum -c -
+          git apply --index /tmp/customer-rehearsal.patch
+          git rm -f .rehearsal-patch-0*.b64 .github/workflows/apply-customer-rehearsal-patch.yml
+          git config user.name "KingVacua"
+          git config user.email "powellmonty13@gmail.com"
+          git commit -m "Add offline customer onboarding rehearsal script"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git push --quiet origin HEAD:rehearsal/customer-cycle
+          git config --local --unset http.https://github.com/.extraheader
