@@ -225,56 +225,67 @@ def list_issues(client, repo):
     return issues
 
 
-def find_gaps(customers_dir, month, customers, dues_issue_present, dues_issue=None):
-    """Return one plain line per gap for the month."""
+def customer_checks(customers_dir, month, folder):
+    """Return the gap lines for one customer, split by report, JSON and mail."""
+    reports = "customers/%s/reports" % folder
+    checks = {"report": [], "json": [], "mail": []}
+    report_path = os.path.join(customers_dir, folder, "reports", month + ".md")
+    if not non_empty_file(report_path):
+        checks["report"].append(
+            "Report missing or empty: %s/%s.md." % (reports, month)
+        )
+    json_path = os.path.join(customers_dir, folder, "reports", month + ".json")
+    if not non_empty_file(json_path):
+        checks["json"].append(
+            "Report JSON missing or empty: %s/%s.json." % (reports, month)
+        )
+    mail_path = os.path.join(
+        customers_dir, folder, "reports", month + "-mail.txt"
+    )
+    if not non_empty_file(mail_path):
+        checks["mail"].append(
+            "Mail body missing or empty: %s/%s-mail.txt." % (reports, month)
+        )
+        return checks
+    try:
+        with open(mail_path, encoding="utf-8") as handle:
+            mail_text = handle.read()
+    except OSError:
+        checks["mail"].append(
+            "Mail body cannot be read: %s/%s-mail.txt." % (reports, month)
+        )
+        return checks
+    repository = customer_repository(customers_dir, folder)
+    if due_line(month) not in mail_text:
+        checks["mail"].append(
+            "Mail body missing amount line for %s: %s/%s-mail.txt."
+            % (month, reports, month)
+        )
+    if repository not in mail_text:
+        checks["mail"].append(
+            "Mail body missing customer repo name %s: %s/%s-mail.txt."
+            % (repository, reports, month)
+        )
+    if PAYMENT_LINK_LINE not in mail_text:
+        checks["mail"].append(
+            "Mail body missing payment-link line: %s/%s-mail.txt."
+            % (reports, month)
+        )
+    return checks
+
+
+def customer_gaps(customers_dir, month, folder):
+    """Return one plain line per report, JSON or mail gap for one customer."""
+    checks = customer_checks(customers_dir, month, folder)
+    return checks["report"] + checks["json"] + checks["mail"]
+
+
+def dues_gaps(month, customers, dues_issue_present, dues_issue=None):
+    """Return one plain line per gap in the owner dues issue for the month."""
     if isinstance(dues_issue_present, dict) and dues_issue is None:
         dues_issue = dues_issue_present
         dues_issue_present = True
     gaps = []
-    for folder in customers:
-        reports = "customers/%s/reports" % folder
-        report_path = os.path.join(customers_dir, folder, "reports", month + ".md")
-        if not non_empty_file(report_path):
-            gaps.append(
-                "Report missing or empty: %s/%s.md." % (reports, month)
-            )
-        json_path = os.path.join(customers_dir, folder, "reports", month + ".json")
-        if not non_empty_file(json_path):
-            gaps.append(
-                "Report JSON missing or empty: %s/%s.json." % (reports, month)
-            )
-        mail_path = os.path.join(
-            customers_dir, folder, "reports", month + "-mail.txt"
-        )
-        if not non_empty_file(mail_path):
-            gaps.append(
-                "Mail body missing or empty: %s/%s-mail.txt." % (reports, month)
-            )
-            continue
-        try:
-            with open(mail_path, encoding="utf-8") as handle:
-                mail_text = handle.read()
-        except OSError:
-            gaps.append(
-                "Mail body cannot be read: %s/%s-mail.txt." % (reports, month)
-            )
-            continue
-        repository = customer_repository(customers_dir, folder)
-        if due_line(month) not in mail_text:
-            gaps.append(
-                "Mail body missing amount line for %s: %s/%s-mail.txt."
-                % (month, reports, month)
-            )
-        if repository not in mail_text:
-            gaps.append(
-                "Mail body missing customer repo name %s: %s/%s-mail.txt."
-                % (repository, reports, month)
-            )
-        if PAYMENT_LINK_LINE not in mail_text:
-            gaps.append(
-                "Mail body missing payment-link line: %s/%s-mail.txt."
-                % (reports, month)
-            )
     if customers and not dues_issue_present:
         gaps.append(
             "Owner dues issue missing: expected an issue with marker %s and "
@@ -299,6 +310,15 @@ def find_gaps(customers_dir, month, customers, dues_issue_present, dues_issue=No
                     "Owner dues issue body is missing customer folder "
                     "customers/%s/." % folder
                 )
+    return gaps
+
+
+def find_gaps(customers_dir, month, customers, dues_issue_present, dues_issue=None):
+    """Return one plain line per gap for the month."""
+    gaps = []
+    for folder in customers:
+        gaps.extend(customer_gaps(customers_dir, month, folder))
+    gaps.extend(dues_gaps(month, customers, dues_issue_present, dues_issue=dues_issue))
     return gaps
 
 

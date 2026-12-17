@@ -4,8 +4,9 @@
 Fails when:
 - OPERATIONS.md names a workflow, a status file or a script that does not exist;
 - a scheduled workflow in this repository is missing from OPERATIONS.md;
-- the customers-watch or money-watchdog workflow or script is missing from
-  OPERATIONS.md or SERVICE-RUNBOOK.md, or the workflow does not call its script;
+- the customers-watch, money-watchdog or money-summary workflow or script is
+  missing from OPERATIONS.md or SERVICE-RUNBOOK.md, or the workflow does not call
+  its script;
 - a customer monthly report has no matching `-mail.txt` body, or the body
   does not hold the amount due line with the price from `MONTHLY_PRICE` (K-26).
 
@@ -43,6 +44,8 @@ CUSTOMERS_WATCH_WORKFLOW = ".github/workflows/customers-watch.yml"
 CUSTOMERS_WATCH_SCRIPT = "scripts/customers_watch.py"
 MONEY_WATCHDOG_WORKFLOW = ".github/workflows/money-watchdog.yml"
 MONEY_WATCHDOG_SCRIPT = "scripts/check_money_cycle.py"
+MONEY_SUMMARY_WORKFLOW = ".github/workflows/money-summary.yml"
+MONEY_SUMMARY_SCRIPT = "scripts/money_summary.py"
 WORKFLOW_DIR = ".github/workflows"
 BACKTICK = re.compile(r"`([^`\n]+)`")
 WORKFLOW_PATH = re.compile(
@@ -249,6 +252,56 @@ def check(root, operations_text=None, operations_label=DEFAULT_OPERATIONS):
                     if rel not in watchdog_runbook:
                         findings.append(
                             "%s:1: required money-watchdog path `%s` is missing from the service runbook."
+                            % (runbook_label, rel)
+                        )
+
+    summary_workflow = os.path.join(root, MONEY_SUMMARY_WORKFLOW)
+    summary_script = os.path.join(root, MONEY_SUMMARY_SCRIPT)
+    if os.path.isfile(summary_workflow) or os.path.isfile(summary_script):
+        for rel, path in (
+            (MONEY_SUMMARY_WORKFLOW, summary_workflow),
+            (MONEY_SUMMARY_SCRIPT, summary_script),
+        ):
+            if not os.path.isfile(path):
+                add(1, "required money-summary file `%s` does not exist." % rel)
+            if rel not in operations_text:
+                add(
+                    1,
+                    "required money-summary path `%s` is missing from the operations page."
+                    % rel,
+                )
+        if os.path.isfile(summary_workflow):
+            try:
+                with open(summary_workflow, encoding="utf-8") as handle:
+                    summary_text = handle.read()
+            except OSError as error:
+                add(
+                    1,
+                    "cannot read workflow `%s`: %s"
+                    % (MONEY_SUMMARY_WORKFLOW, error),
+                )
+            else:
+                if MONEY_SUMMARY_SCRIPT not in summary_text:
+                    add(
+                        1,
+                        "workflow `%s` does not call `%s`."
+                        % (MONEY_SUMMARY_WORKFLOW, MONEY_SUMMARY_SCRIPT),
+                    )
+        runbook_path = os.path.join(root, SERVICE_RUNBOOK)
+        if os.path.isfile(runbook_path):
+            runbook_label = SERVICE_RUNBOOK.replace(os.sep, "/")
+            try:
+                with open(runbook_path, encoding="utf-8") as handle:
+                    summary_runbook = handle.read()
+            except OSError as error:
+                findings.append(
+                    "%s:1: cannot read service runbook: %s" % (runbook_label, error)
+                )
+            else:
+                for rel in (MONEY_SUMMARY_WORKFLOW, MONEY_SUMMARY_SCRIPT):
+                    if rel not in summary_runbook:
+                        findings.append(
+                            "%s:1: required money-summary path `%s` is missing from the service runbook."
                             % (runbook_label, rel)
                         )
 

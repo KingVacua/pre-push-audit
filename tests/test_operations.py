@@ -211,6 +211,72 @@ class OperationsCheckTest(unittest.TestCase):
             result.stdout,
         )
 
+    def add_money_summary(self):
+        self.write(
+            ".github/workflows/money-summary.yml",
+            "name: money summary\n"
+            "on:\n"
+            "  schedule:\n"
+            "    - cron: '45 19 1 * *'\n"
+            "  workflow_dispatch:\n"
+            "jobs:\n"
+            "  summary:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - run: python3 scripts/money_summary.py --customers-dir customers\n",
+        )
+        self.write("scripts/money_summary.py", "# summary\n")
+        self.write(
+            "docs/SERVICE-RUNBOOK.md",
+            "Run `.github/workflows/money-summary.yml` or `scripts/money_summary.py`.\n",
+        )
+        self.write(
+            "docs/OPERATIONS.md",
+            self.read("docs/OPERATIONS.md")
+            + "- `.github/workflows/money-summary.yml` `scripts/money_summary.py`\n",
+        )
+
+    def test_money_summary_paths_must_be_documented(self):
+        self.add_money_summary()
+        clean = self.run_script()
+        self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
+        self.write(
+            "docs/OPERATIONS.md",
+            self.read("docs/OPERATIONS.md").replace("`scripts/money_summary.py`", ""),
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "required money-summary path `scripts/money_summary.py` is missing from the operations page",
+            result.stdout,
+        )
+
+    def test_money_summary_workflow_must_call_the_summary_script(self):
+        self.add_money_summary()
+        self.write(
+            ".github/workflows/money-summary.yml",
+            self.read(".github/workflows/money-summary.yml").replace(
+                "scripts/money_summary.py", "scripts/other.py"
+            ),
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not call `scripts/money_summary.py`", result.stdout)
+
+    def test_service_runbook_must_name_the_money_summary_paths(self):
+        self.add_money_summary()
+        self.write("docs/SERVICE-RUNBOOK.md", "Money summary only.\n")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "required money-summary path `.github/workflows/money-summary.yml` is missing from the service runbook",
+            result.stdout,
+        )
+        self.assertIn(
+            "required money-summary path `scripts/money_summary.py` is missing from the service runbook",
+            result.stdout,
+        )
+
     def add_customer_report(self, month, mail_text=None):
         reports = os.path.join(self.customers, "acme-widgets", "reports")
         os.makedirs(reports, exist_ok=True)
