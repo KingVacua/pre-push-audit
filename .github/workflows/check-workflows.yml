@@ -105,17 +105,17 @@ jobs:
               echo "$repo" >> clone-errors.txt
               continue
             fi
-            # Rules P1 to P20 and P38 run in check_all.py. P25 and P37 run in their
-            # own steps below for pre-push-audit first, so this call skips
-            # them to avoid checking them twice and to keep the nightly run
-            # green while the other repos fix their open findings. P26
+            # Rules P1 to P20, P37 and P38 run in check_all.py. P25 runs in its
+            # own step below for pre-push-audit first, so this call skips it
+            # to avoid checking it twice and to keep the nightly run green
+            # while the other repos fix their open findings. P26
             # checks schedule freshness with one API call per scheduled
             # workflow, so it runs only on the nightly schedule and is skipped
             # on pushes and manual runs. It fails this run when a rule breaks,
             # and it prints a finding when the check itself cannot run: a run
             # that stops with an error is not a clean run.
             # BEGIN P1-P20 STEP
-            p_all_args=(--repo-name "$repo" --skip-p25 --skip-p37)
+            p_all_args=(--repo-name "$repo" --skip-p25)
             if [ "${GITHUB_EVENT_NAME:-}" != "schedule" ]; then
               p_all_args+=(--skip-p26)
             fi

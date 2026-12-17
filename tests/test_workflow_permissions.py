@@ -201,13 +201,13 @@ jobs:
         rules = {finding[2] for finding in check_all.check_repo(self.tmp, "o/r")}
         self.assertIn("P37", rules)
 
-    def test_check_all_can_skip_p37_for_the_staged_rollout(self):
-        self.workflow("permissions:\n  contents: write")
-        rules = {
-            finding[2]
-            for finding in check_all.check_repo(self.tmp, "o/r", include_permissions=False)
-        }
-        self.assertNotIn("P37", rules)
+    def test_nightly_workflow_does_not_skip_p37(self):
+        with open(
+            os.path.join(ROOT, ".github", "workflows", "check-workflows.yml"), encoding="utf-8"
+        ) as handle:
+            workflow = handle.read()
+        self.assertIn('p_all_args=(--repo-name "$repo" --skip-p25)', workflow)
+        self.assertNotIn("--skip-p37", workflow)
 
     def test_clones_option_checks_listed_repos_it_can_read(self):
         self.workflow("permissions: {}")
