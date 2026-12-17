@@ -75,7 +75,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19, P33 and P34 |
 | `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
-| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34, P35, P36, P37 and P38; this is the entry point |
+| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38 and P39; this is the entry point |
 | `scripts/knowledge_check.py` | CI knowledge base guard — rule P27: every K entry has all eight fields, a valid status, and a checker rule or manual reason; the P list has no gaps or duplicates |
 | `scripts/check_test_customers.py` | Test customer guard — rule P28: no test in `tests/` reads the live `customers/` folder or real customer data; use a temp folder or fixture and keep `EXAMPLE-` out of counts, status and strict checks |
 | `reports/no-automated-guard.md` | Causes with no automated check yet, newest first; written by `scripts/knowledge_check.py --write-report` |
@@ -88,6 +88,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflow_commands.py` | Workflow command guard — rule P36: no `run:` block expands an untrusted GitHub event field inline; use an `env:` variable and use `"$VAR"`; exceptions live in `.github/workflow-command-allowlist.txt` |
 | `scripts/check_workflow_permissions.py` | Workflow permission guard — rule P37: no workflow-level write scope; set top-level `permissions: {}` or read-only scopes and grant write scopes on the job that needs them (`--clones` checks contract checkouts) |
 | `scripts/check_workflow_arguments.py` | Workflow argument guard — rule P38: workflow commands that call repo scripts must pass arguments the script's `argparse` parser accepts; findings name the file, line and command (`--clones` checks contract checkouts) |
+| `scripts/check_workflow_secrets.py` | Workflow secret guard — rule P39: a step that only runs scripts using public data or an optional token must not have a required guard on a missing secret, and workflow docs must not mark an optional token required; findings name the file, line and reason (`--clones` checks contract checkouts) |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
 | `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
 | `scripts/runbook_check.py` | Runbook drift guard: every K entry covered, no stale entries, no blank lines |
@@ -100,7 +101,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37 and P38 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37, P38 and P39 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md`, `reports/achievements.md` and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
@@ -138,7 +139,7 @@ P1–P9 are in `scripts/check_workflows.py` and tested in `tests/test_check_work
 P11–P19, P33 and P34 are in `scripts/hardening_rules.py`.
 P20 is in `scripts/collect_rules.py` and tested in `tests/test_collect_rules.py`; it reads
 Python test files, not workflow YAML, so it sits in a file of its own.
-`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34, P35, P36, P37 and P38.
+`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38 and P39.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
 P22 is in `scripts/check_self_check_drift.py`; it compares every repo's self-check template
@@ -233,6 +234,15 @@ its subcommand, an unknown option, a missing option value or required argument, 
 positional arguments, and an unknown subcommand. Booleans and value flags may appear in
 any order. `--clones DIR` also checks every repository in the contract that has a
 readable checkout in DIR. A finding names the file, line, command and K-18.
+P39 is in `scripts/check_workflow_secrets.py`; it reads every workflow step that calls a
+script under `scripts/` with `python3`, reads that script's token behavior, and fails only
+when a required guard on a non-built-in secret env var wraps a step whose scripts need no
+token (and work on public data) or treat the token as optional, or when a workflow comment
+marks that optional token as required (`# Requires: GH_TOKEN` or `# Needs: GH_TOKEN`).
+Write steps, warning-only guards, optional guards (`if [ -n ... ]`), the built-in
+`GITHUB_TOKEN` and unclear scripts are left alone. `--clones DIR` also checks every
+repository in the contract that has a readable checkout in DIR. A finding names the file,
+line, exact reason and K-9.
 A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24 or P25 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
@@ -283,6 +293,7 @@ updates the issue.
 | P36 | No `run:` block expands an untrusted GitHub event field (`github.event.issue.title`, `github.event.issue.body`, `github.event.comment.body`, `github.head_ref` and similar) inline with `${{ ... }}`. Put the value in an `env:` variable and use `"$VAR"` in the shell. A true exception is listed in `.github/workflow-command-allowlist.txt` as `<file> | <field> | <reason>`; a stale or unreasoned entry fails (`check_workflow_commands.py`). |
 | P37 | No workflow-level `permissions:` block grants a write scope (`write`, `write-all` or a top-level mapping with `write`). Set top-level `permissions: {}` or read-only scopes and grant write scopes on the job that needs them; job-level write scopes pass. A finding names K-13 and the scope (`check_workflow_permissions.py`). |
 | P38 | Every workflow `run:` command that calls a script under `scripts/` passes arguments its `argparse` parser accepts: top-level options come before the subcommand, flags are known, option values and required arguments are present, positionals fit, and the subcommand exists. Findings name the file, line, command and K-18 (`check_workflow_arguments.py`). |
+| P39 | A step that only runs scripts that need no token (and work on public data) or treat the token as optional has no required guard on a missing secret env var, and workflow docs (`# Requires:` or `# Needs:`) do not mark that optional token required. Write steps, warning-only guards, optional guards, built-in `GITHUB_TOKEN` and unclear scripts are skipped; findings name the file, line, reason and K-9 (`check_workflow_secrets.py`). |
 
 ## Repo contract and message channel
 

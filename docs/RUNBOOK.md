@@ -80,9 +80,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-9 - the workflow checker stopped on a secret it does not need
 - What you see: the workflow checker stopped on a secret it does not need (`::error title=GH_TOKEN missing::`).
-- Check first: 1) Open run 49387069989 (workflow `workflow checker`, step `Check every repository`). 2) Check `scripts/repo_list.py`, `contract/contract.json`.
+- Check first: 1) Open run 49387069989 (workflow `workflow checker`, step `Check every repository`). 2) Run `python3 scripts/check_workflow_secrets.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `scripts/repo_list.py`, `contract/contract.json`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/repo_list.py`, `contract/contract.json`, `uptime/health-table.json`, `.github/workflows/ci.yml`
+- Fix in repo: `scripts/repo_list.py`, `contract/contract.json`, `uptime/health-table.json`, `.github/workflows/ci.yml` and 2 more in the entry
 - Can it wait: ask Buffy
 
 ### K-10 - two workflows pushed to main at the same time
