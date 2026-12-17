@@ -339,6 +339,14 @@ class MoneySummaryTest(unittest.TestCase):
         self.assertNotIn("Traceback", err)
         self.assertEqual(client.posts, [])
 
+    def test_summary_marker_does_not_match_a_longer_month(self):
+        self.assertIsNone(
+            check_money_cycle.find_marker_issue(
+                [{"body": "<!-- money-summary:2026-120 -->"}],
+                money_summary.issue_marker(MONTH),
+            )
+        )
+
     def test_workflow_and_docs_name_money_summary(self):
         workflow_path = os.path.join(
             ROOT, ".github", "workflows", "money-summary.yml"

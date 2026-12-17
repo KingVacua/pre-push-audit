@@ -73,6 +73,18 @@ def format_amount(value):
     return "$%s" % value.quantize(Decimal("0.01"))
 
 
+def body_has_marker(body, marker):
+    """True when body holds the marker as an HTML comment or alone on a line."""
+    text = str(body or "")
+    wanted = str(marker or "")
+    if not wanted:
+        return False
+    escaped = re.escape(wanted)
+    if re.search(r"<!--\s*%s\s*-->" % escaped, text):
+        return True
+    return re.search(r"(?m)^\s*%s\s*$" % escaped, text) is not None
+
+
 def list_customers(customers_dir):
     """Return every real customer folder name, sorted, with EXAMPLE- skipped."""
     if not os.path.isdir(customers_dir):
@@ -174,7 +186,7 @@ def find_existing_issue(issues, month, title):
             continue
         if str(issue.get("title") or "") == title:
             return issue
-        if marker in str(issue.get("body") or ""):
+        if body_has_marker(issue.get("body"), marker):
             return issue
     return None
 
@@ -256,7 +268,7 @@ class Client:
 def open_monthly_issue(customers_dir, repo, owner, date, client):
     """Open or find the one owner dues issue for the month."""
     when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
-    dt.date.fromisoformat(when)
+    when = dt.date.fromisoformat(when).isoformat()
     month = when[:7]
     customers = list_customers(customers_dir)
     if not customers:

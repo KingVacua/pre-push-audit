@@ -197,6 +197,10 @@ def monthly_report_months(folder_path):
     except OSError:
         return []
     for name in names:
+        if name.startswith("."):
+            continue
+        if not os.path.isfile(os.path.join(reports_dir, name)):
+            continue
         match = MONTHLY_REPORT.search(name)
         if match:
             months.add(match.group(1))

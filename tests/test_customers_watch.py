@@ -313,6 +313,23 @@ class CustomersWatchTest(unittest.TestCase):
         with open(os.path.join(reports, "2026-11-mail.txt"), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), first_mail)
 
+    def test_broken_example_customer_does_not_fail_the_run(self):
+        os.makedirs(os.path.join(self.customers, "EXAMPLE-broken"))
+        code, out, err = self.run_main("2026-11-01")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("EXAMPLE-broken", err)
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.folder, "reports", "2026-11.md"))
+        )
+
+    def test_compact_date_uses_the_right_month(self):
+        code, out, err = self.run_main("20261201")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.folder, "reports", "2026-12.md"))
+        )
+
     def test_missing_customers_folder_fails_loudly(self):
         missing = os.path.join(self.tmp.name, "missing-customers")
         code, out, err = self.run_main("2026-11-01", customers=missing)

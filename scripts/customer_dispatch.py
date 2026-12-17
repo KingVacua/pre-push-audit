@@ -343,7 +343,24 @@ def repo_from_record(record):
 def monthly_pass(customers_dir, client, today, commit=False, runner=subprocess.run):
     """Scan every real customer folder once and write each dated report."""
     date = today.isoformat() if hasattr(today, "isoformat") else str(today)
+    if not os.path.isdir(customers_dir):
+        return {
+            "lines": [],
+            "failed": True,
+            "changed_paths": [],
+            "errors": [
+                {
+                    "folder": customers_dir,
+                    "message": "customer folder does not exist or is not a directory",
+                }
+            ],
+        }
     records, errors = customer_status.load_customers(customers_dir)
+    errors = [
+        error
+        for error in errors
+        if not customer_status.is_example_folder(error.get("folder"))
+    ]
     lines = []
     changed_paths = []
     failed = False

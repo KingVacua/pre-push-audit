@@ -209,6 +209,56 @@ class OwnerDuesTest(unittest.TestCase):
         body = client.posts[0][1]["body"]
         self.assertNotIn("Mail body missing", body)
 
+    def test_summary_issue_that_quotes_dues_marker_does_not_block_dues_issue(self):
+        self.add_customer("acme-widgets")
+        summary = {
+            "number": 103,
+            "title": "Money summary for 2026-12",
+            "body": (
+                "<!-- money-summary:2026-12 -->\n"
+                "- `acme-widgets`: report pass; mail body pass; dues issue fail: "
+                "Owner dues issue missing: expected an issue with marker "
+                "owner-dues:2026-12 and title \"Collect $19.77 from each "
+                "customer for 2026-12\". Dues issue state: missing."
+            ),
+            "state": "open",
+        }
+        client = FakeClient([summary])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        self.assertEqual(client.posts[0][1]["assignees"], ["KingVacua"])
+        self.assertIn("Opened issue #101 for 2026-12", out)
+
+    def test_marker_for_a_longer_month_is_not_the_same_issue(self):
+        self.add_customer("acme-widgets")
+        other = {
+            "number": 50,
+            "title": "Another issue for 2026-120",
+            "body": "<!-- owner-dues:2026-120 -->\nOther issue for a longer month.",
+            "state": "open",
+        }
+        client = FakeClient([other])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        self.assertEqual(
+            client.posts[0][1]["title"],
+            "Collect $19.77 from each customer for 2026-12",
+        )
+
+    def test_compact_date_uses_the_right_month(self):
+        self.add_customer("acme-widgets")
+        client = FakeClient()
+        code, out, err = self.run_main(client, date="20261201")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        self.assertEqual(
+            client.posts[0][1]["title"],
+            "Collect $19.77 from each customer for 2026-12",
+        )
+        self.assertIn("<!-- owner-dues:2026-12 -->", client.posts[0][1]["body"])
+
     def test_shipped_customer_reports_have_mail_bodies_with_due_line(self):
         import operations_check
 

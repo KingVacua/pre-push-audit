@@ -177,6 +177,8 @@ def refresh_index(customers_dir, changed_folder=None, now=None):
     try:
         with open(index_path, encoding="utf-8") as handle:
             old = json.load(handle)
+        if not isinstance(old, dict):
+            raise ValueError("customer index is not a JSON object")
         for item in old.get("customers") or []:
             if isinstance(item, dict) and item.get("folder"):
                 previous[str(item["folder"])] = item
@@ -233,7 +235,7 @@ def add_customer(request, customers_dir="customers", date=None, now=None):
     )
     when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
     try:
-        dt.date.fromisoformat(when)
+        when = dt.date.fromisoformat(when).isoformat()
     except ValueError as error:
         raise RequestError("Refused: date must be YYYY-MM-DD.") from error
     folder = customer_folder(customers_dir, repository)
