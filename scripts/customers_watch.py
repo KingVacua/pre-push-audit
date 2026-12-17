@@ -31,6 +31,7 @@ import os
 import re
 import sys
 
+import customer_cancel
 import customer_dispatch
 import customer_scan
 import customer_status
@@ -544,11 +545,27 @@ def watch_customers(customers_dir, client, date=None):
         for error in errors
         if not customer_status.is_example_folder(error.get("folder"))
     ]
+    customers = [
+        record["folder"]
+        for record in records
+        if not customer_status.is_example_folder(record["folder"])
+    ]
+    cancels, _cancel_findings = customer_cancel.scan_cancels(
+        customers_dir, customers
+    )
     lines = []
     outcomes = []
     failed = False
     for record in records:
         if customer_status.is_example_folder(record["folder"]):
+            continue
+        folder = record["folder"]
+        if customer_cancel.is_cancelled(cancels, folder, when[:7]):
+            stop_month = (cancels.get(folder) or {}).get("month") or ""
+            lines.append(
+                "%s: cancelled from %s. No report written for %s."
+                % (folder, stop_month, when[:7])
+            )
             continue
         try:
             outcome = watch_customer(record, customers_dir, client, when)
