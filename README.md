@@ -75,7 +75,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19, P33 and P34 |
 | `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
-| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43 and P44; this is the entry point |
+| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43, P44, P45 and P46; this is the entry point |
 | `scripts/knowledge_check.py` | CI knowledge base guard — rule P27: every K entry has all eight fields, a valid status, and a checker rule or manual reason; the P list has no gaps or duplicates |
 | `scripts/check_test_customers.py` | Test customer guard — rule P28: no test in `tests/` reads the live `customers/` folder or real customer data; use a temp folder or fixture and keep `EXAMPLE-` out of counts, status and strict checks |
 | `reports/no-automated-guard.md` | Causes with no automated check yet, newest first; written by `scripts/knowledge_check.py --write-report` |
@@ -94,6 +94,8 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_doc_commands.py` | Doc command guard — rule P42: `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist; placeholder examples check only script names and flags; findings name the doc file, line, missing item and reason (`--clones` checks contract checkouts) |
 | `scripts/check_workflow_yaml.py` | Workflow YAML guard — rule P43: a workflow must have a valid top level, an `on:` trigger and a non-empty `jobs:` mapping; a stray line at column 1 or a missing required property names the file, line and K-28 (`--clones` checks contract checkouts) |
 | `scripts/check_workflow_shell.py` | Workflow shell guard — rule P44: a step that runs under `sh` (a container job with no shell override, or an explicit `shell: sh`) must not use the bash-only `pipefail` option; findings name the file, line, job, step and K-29 (`--clones` checks contract checkouts) |
+| `scripts/check_workflow_git.py` | Workflow git guard — rule P45: a push step with `persist-credentials: false` in this repo or a `self-check.yml` writes the local auth header before the push and unsets it after; every `git commit` has `git add` earlier in its step; every commit, rebase or pull with `--rebase` has all four git identity env keys or local `git config user.name` and `user.email`; findings name the file, line, job, step and K-35, K-36 or K-37 (`--clones` checks contract checkouts) |
+| `scripts/check_self_check_guard.py` | Self-check guard — rule P46: every `self_check.py` copy picks the dispatch target from the workflow `file` field, not the display `name`, and this repo keeps the display-name regression test; every local `.github/self-check/*.py` script used by `self-check.yml` exists, and a workflow that stages `status` creates its folder (or the script does); findings name the file, line and K-34 or K-38 (`--clones` checks contract checkouts) |
 | `scripts/find_live_breaks.py` | Live-break guard — rule P40: reads `uptime/repos.txt`, compares failed runs on `main` with the current head of `main`, opens one issue per repo for a live break, and comments on and closes it when main is green again; `is_live_break(run, head_sha)` is the shared check function |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
 | `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
@@ -107,7 +109,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37, P38, P39, P41, P42, P43 and P44 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37, P38, P39, P41, P42, P43, P44, P45 and P46 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md` and `reports/achievements.md` in the run and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/live-breaks.yml` | Live-break sweep every 30 minutes and by hand with `dry_run` (`--dry-run`); opens and closes live-break issues with this repo's own token |
@@ -146,7 +148,7 @@ P1–P9 are in `scripts/check_workflows.py` and tested in `tests/test_check_work
 P11–P19, P33 and P34 are in `scripts/hardening_rules.py`.
 P20 is in `scripts/collect_rules.py` and tested in `tests/test_collect_rules.py`; it reads
 Python test files, not workflow YAML, so it sits in a file of its own.
-`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43 and P44.
+`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43, P44, P45 and P46.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
 P22 is in `scripts/check_self_check_drift.py`; it compares every repo's self-check template
@@ -297,7 +299,30 @@ override, or a step or job that sets `shell: sh`) uses a `set` command with
 non-container default bash steps and steps without pipefail. `--clones DIR` also
 checks every repository in the contract that has a readable checkout in DIR. A
 finding names the file, line, job, step and K-29.
-A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24, P25, P42, P43 or P44 finding, and the
+P45 is in `scripts/check_workflow_git.py`; it reads every `.github/workflows/*.yml`
+file and checks three git shapes. In this repo and in every `self-check.yml`, a
+step that runs `git push` after a checkout with `persist-credentials: false` must
+set `git config --local http.https://github.com/.extraheader` before the first
+push and unset it after the last push, and must not use `GIT_CONFIG_*` env for
+the push. Every step that runs `git commit` must run `git add` earlier in that
+step (after the previous commit if there is one). Every step that runs
+`git commit`, `git rebase` or `git pull --rebase` must have all four identity
+env keys (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`,
+`GIT_COMMITTER_EMAIL`) in workflow, job or step env, or set
+`git config user.name` and `git config user.email` earlier in the step.
+Comments and echoed lines are skipped. `--clones DIR` also checks every repository
+in the contract that has a readable checkout in DIR. A finding names the file,
+line, job, step and K-35, K-36 or K-37.
+P46 is in `scripts/check_self_check_guard.py`; it skips repositories without a
+self-check workflow or script. Every `self_check.py` copy must pick the dispatch
+target from the workflow `file` field, not the display `name`; in this repo
+`tests/test_self_check.py` must keep `test_a_display_name_with_a_space_never_reaches_the_url`.
+Every local `.github/self-check/*.py` script named by a repo's `self-check.yml`
+must exist. When `self-check.yml` stages `status`, an earlier `mkdir -p` or
+`os.makedirs(..., exist_ok=True)` in the script must create the folder.
+`--clones DIR` also checks every repository in the contract that has a readable
+checkout in DIR. A finding names the file, line and K-34 or K-38.
+A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24, P25, P42, P43, P44, P45 or P46 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
 `P1-P20` finding, and the step prints one when the run fails without a finding. The Monday
@@ -353,6 +378,8 @@ updates the issue.
 | P42 | `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist. Placeholder examples in fenced blocks check only script names and flags; output paths and run artifacts are skipped; findings name the doc file, line, missing item and reason (`check_doc_commands.py`). |
 | P43 | A workflow has a valid top level (no column-1 text that is not a `key:` pair, comment, blank line or document marker), an `on:` trigger and a non-empty `jobs:` mapping; a YAML syntax error or a missing required property names the file, line and K-28 (`check_workflow_yaml.py`). |
 | P44 | A step that runs under `sh` (container job default shell or explicit `shell: sh`) does not use the bash-only `pipefail` option with `set`; add `shell: bash` or remove pipefail. Comments, echoes, bash steps and steps without pipefail pass; findings name the file, line, job, step and K-29 (`check_workflow_shell.py`). |
+| P45 | In this repo and in every `self-check.yml`, a push step after a checkout with `persist-credentials: false` sets `git config --local http.https://github.com/.extraheader` before the first push and unsets it after the last push, without `GIT_CONFIG_*` env; every step with `git commit` has `git add` earlier in the same step; and every step with `git commit`, `git rebase` or `git pull --rebase` has all four git identity env keys or local `git config user.name` and `user.email` earlier in the step. Comments and echoes are skipped; findings name the file, line, job, step and K-35, K-36 or K-37 (`check_workflow_git.py`). |
+| P46 | Every `self_check.py` copy picks the dispatch target from the workflow `file` field, not the display `name`, and this repo keeps `test_a_display_name_with_a_space_never_reaches_the_url`; every local `.github/self-check/*.py` script named by `self-check.yml` exists; and a workflow that stages `status` has a folder creation step or a script that calls `os.makedirs(..., exist_ok=True)`. Repos without self-check are skipped; findings name the file, line and K-34 or K-38 (`check_self_check_guard.py`). |
 
 ## Repo contract and message channel
 

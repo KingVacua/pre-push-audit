@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Check the self-check workflow template and scripts (rule P46).
+
+This covers causes K-34 and K-38.
+
+- K-34: every `self_check.py` copy must pick the dispatch target from the
+  workflow `file` field, not the display `name`. In this repository,
+  `tests/test_self_check.py` must also keep the regression test that proves a
+  display name with a space never reaches the URL.
+- K-38: every local `.github/self-check/*.py` script used by a repository's
+  `self-check.yml` must exist. When `self-check.yml` stages `status`, some step
+  or the script must create the status folder before the first commit.
+
+Repositories without a `self-check.yml` or a self-check script are skipped.
+Plain Python 3, no third-party packages.
+
+Usage:
+    python3 scripts/check_self_check_guard.py <repo-root> [--repo-name owner/name]
+    python3 scripts/check_self_check_guard.py <repo-root> --clones clones
+
+With `--clones DIR` the script also checks every repository in the repo
+contract (`contract/contract.json` by default) that has a checkout in DIR.
+
+Output: one line per finding, then a count. Exit 1 when there are findings or
+the check itself fails, 0 when clean.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+RULE = "P46"
+CAUSE = "K-34 and K-38"
+CONTRACT = os.path.join("contract", "contract.json")
+
+SELF_WORKFLOW = os.path.join(".github", "workflows", "self-check.yml")
+SELF_SCRIPT = os.path.join(".github", "self-check", "self_check.py")
+CANONICAL_SCRIPT = os.path.join("scripts", "self_check.py")
+SELF_TEST = os.path.join("tests", "test_self_check.py")
+DISPATCH_TEST = "test_a_display_name_with_a_space_never_reaches_the_url"
+
+LOCAL_SCRIPT_RE = re.compile(r"\.github/self-check/[A-Za-z0-9_.-]+\.py")
+STATUS_STAGE_RE = re.compile(r"(?<![\w-])git\s+add\b[^\n]*\bstatus\b")
+MKDIR_STATUS_RE = re.compile(r"\bmkdir\s+-p\b[^\n]*(?:status|self_check_status|self_check_state|SELF_CHECK_(?:STATUS|STATE))", re.I)
+MAKEDIRS_RE = re.compile(r"os\.makedirs\([^\n]*exist_ok\s*=\s*True")
+DIRNAME_RE = re.compile(r"os\.path\.dirname")
+
+
+def label_of(rel, repo_name):
+    clean = rel.replace(os.sep, "/")
+    return "%s/%s" % (repo_name, clean) if repo_name else clean
+
+
+def finding_tuple(rel, line, message, repo_name):
+    return (label_of(rel, repo_name), int(line), RULE, message)
+
+
+def finding(rel, line, message, repo_name):
+    label, number, rule, text = finding_tuple(rel, line, message, repo_name)
+    return "%s:%d: %s %s" % (label, number, rule, text)
+
+
+def failed(error):
+    return (
+        "checker:1: %s the check itself failed (%s: %s). A run that fails is not a "
+        "clean run. Read the log and fix scripts/check_self_check_guard.py."
+        % (RULE, type(error).__name__, error)
+    )
+
+
+def _code_lines(text):
+    """Yield (line_number, line) for lines that are not YAML/shell comments."""
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        yield number, line
+
+
+def _dispatch_problem(source):
+    """Return (line, problem) when the dispatch target is not the workflow file."""
+    lines = source.splitlines()
+    for index, line in enumerate(lines):
+        if "/actions/workflows/" not in line or "dispatches" not in line:
+            continue
+        variable = None
+        match = re.search(r"%\s*\([^)]*,\s*([A-Za-z_]\w*)\s*\)", line)
+        if match:
+            variable = match.group(1)
+        search_from = max(0, index - 40)
+        if variable:
+            assignment = None
+            assign_re = re.compile(r"^\s*%s\s*=\s*(.+)$" % re.escape(variable))
+            for previous in range(search_from, index + 1):
+                found = assign_re.match(lines[previous])
+                if found:
+                    assignment = (previous, found.group(1))
+            if assignment is not None:
+                if re.search(r"[\"']file[\"']", assignment[1]):
+                    return None
+                return (
+                    assignment[0] + 1,
+                    "dispatch target `%s` is not taken from the workflow `file` field; "
+                    "use the workflow file name, not the display name (K-34)"
+                    % variable,
+                )
+        window = "\n".join(lines[search_from : index + 1])
+        if re.search(r"[\"']file[\"']", window):
+            return None
+        return (
+            index + 1,
+            "dispatch target is not taken from the workflow `file` field; use the "
+            "workflow file name, not the display name (K-34)",
+        )
+    return (
+        1,
+        "no workflow dispatch URL found in the script; the self-check dispatch must "
+        "use the workflow `file` field (K-34)",
+    )
+
+
+def _script_refs(root, workflow_text):
+    """Return (line, rel path) for every local self-check script reference."""
+    refs = []
+    seen = set()
+    for line_number, line in _code_lines(workflow_text):
+        for match in LOCAL_SCRIPT_RE.finditer(line):
+            rel = match.group(0)
+            if rel not in seen:
+                seen.add(rel)
+                refs.append((line_number, rel))
+    return refs
+
+
+def _script_creates_status_dir(root, refs):
+    paths = [rel for _line, rel in refs]
+    for rel in list(paths) + [SELF_SCRIPT, CANONICAL_SCRIPT]:
+        path = os.path.join(root, *rel.replace("/", os.sep).split("/"))
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as handle:
+                source = handle.read()
+        except OSError:
+            continue
+        if MAKEDIRS_RE.search(source) and DIRNAME_RE.search(source):
+            return True
+    return False
+
+
+def _check_repo(root, repo_name):
+    findings = []
+    workflow_path = os.path.join(root, SELF_WORKFLOW)
+    has_workflow = os.path.isfile(workflow_path)
+    has_script = os.path.isfile(os.path.join(root, SELF_SCRIPT))
+    has_canonical = os.path.isfile(os.path.join(root, CANONICAL_SCRIPT))
+    if not (has_workflow or has_script or has_canonical):
+        return findings
+
+    refs = []
+    workflow_text = ""
+    if has_workflow:
+        try:
+            with open(workflow_path, encoding="utf-8") as handle:
+                workflow_text = handle.read()
+        except OSError as error:
+            findings.append(
+                finding_tuple(
+                    SELF_WORKFLOW.replace(os.sep, "/"),
+                    1,
+                    "self-check workflow cannot be read (%s); its scripts cannot be "
+                    "checked (%s)." % (error.strerror or error, CAUSE),
+                    repo_name,
+                )
+            )
+            workflow_text = ""
+        if workflow_text:
+            refs = _script_refs(root, workflow_text)
+            for line_number, rel in refs:
+                if not os.path.isfile(os.path.join(root, *rel.replace("/", os.sep).split("/"))):
+                    findings.append(
+                        finding_tuple(
+                            SELF_WORKFLOW.replace(os.sep, "/"),
+                            line_number,
+                            "step runs `%s`, but that file does not exist in the "
+                            "repository (K-38)." % rel,
+                            repo_name,
+                        )
+                    )
+
+    for rel in (SELF_SCRIPT, CANONICAL_SCRIPT):
+        path = os.path.join(root, rel)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as handle:
+                source = handle.read()
+        except OSError as error:
+            findings.append(
+                finding_tuple(
+                    rel.replace(os.sep, "/"),
+                    1,
+                    "self-check script cannot be read (%s); its dispatch cannot be "
+                    "checked (%s)." % (error.strerror or error, CAUSE),
+                    repo_name,
+                )
+            )
+            continue
+        problem = _dispatch_problem(source)
+        if problem:
+            line, message = problem
+            findings.append(finding_tuple(rel.replace(os.sep, "/"), line, message, repo_name))
+
+    if has_canonical:
+        test_path = os.path.join(root, SELF_TEST)
+        test_text = ""
+        if os.path.isfile(test_path):
+            try:
+                with open(test_path, encoding="utf-8") as handle:
+                    test_text = handle.read()
+            except OSError:
+                test_text = ""
+        if not re.search(r"\bdef\s+%s\s*\(" % re.escape(DISPATCH_TEST), test_text):
+            findings.append(
+                finding_tuple(
+                    SELF_TEST.replace(os.sep, "/"),
+                    1,
+                    "test `%s` is missing; keep the regression test that proves a "
+                    "display name with a space never reaches the dispatch URL (K-34)."
+                    % DISPATCH_TEST,
+                    repo_name,
+                )
+            )
+
+    if has_workflow and workflow_text:
+        stage_line = None
+        for line_number, line in _code_lines(workflow_text):
+            if STATUS_STAGE_RE.search(line):
+                stage_line = line_number
+                break
+        if stage_line is not None:
+            workflow_creates = False
+            for _line_number, line in _code_lines(workflow_text):
+                if MKDIR_STATUS_RE.search(line):
+                    workflow_creates = True
+                    break
+            if not workflow_creates and not _script_creates_status_dir(root, refs):
+                findings.append(
+                    finding_tuple(
+                        SELF_WORKFLOW.replace(os.sep, "/"),
+                        stage_line,
+                        "step stages `status` but no earlier step creates the status "
+                        "folder and the self-check script does not create its parent "
+                        "folder; add `mkdir -p` for the status folder or call "
+                        "`os.makedirs(..., exist_ok=True)` in the script (K-38).",
+                        repo_name,
+                    )
+                )
+    return findings
+
+
+def check_findings(root, repo_name=""):
+    """Return every P46 finding in one checkout as tuples for check_all.py."""
+    root = os.path.abspath(root)
+    findings = _check_repo(root, repo_name)
+    unique, seen = [], set()
+    for item in findings:
+        key = (item[0], item[1], item[2], item[3])
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    unique.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+    return unique
+
+
+def check(root, repo_name=""):
+    """Return a list of finding lines in the format the checker uses."""
+    return [
+        "%s:%d: %s %s" % (label, line, rule, message)
+        for label, line, rule, message in check_findings(root, repo_name)
+        if rule == RULE
+    ]
+
+
+def contract_repos(path):
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    repos = data.get("repos") if isinstance(data, dict) else None
+    if not isinstance(repos, dict) or not repos:
+        raise ValueError("%s has no `repos` object with at least one repository." % path)
+    return sorted(str(name) for name in repos)
+
+
+def find_clone(clones, repo_name):
+    if not os.path.isdir(clones):
+        return None
+    short = repo_name.split("/", 1)[-1]
+    direct = os.path.join(clones, short)
+    if os.path.isdir(direct):
+        return direct
+    flat = repo_name.replace("/", "-")
+    for entry in sorted(os.listdir(clones)):
+        candidate = os.path.join(clones, entry)
+        if not os.path.isdir(candidate):
+            continue
+        if entry == flat or entry == repo_name:
+            return candidate
+    return None
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Check the self-check workflow template and scripts (%s)." % RULE
+    )
+    parser.add_argument("root", nargs="?", default=".", help="root of the repository to check")
+    parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")
+    parser.add_argument(
+        "--clones",
+        default=None,
+        help="also check every repo in the contract that has a checkout in this folder",
+    )
+    parser.add_argument(
+        "--contract",
+        default=None,
+        help="path to contract.json (default <root>/contract/contract.json)",
+    )
+    args = parser.parse_args(argv)
+
+    root = os.path.abspath(args.root)
+    repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
+    try:
+        findings = check_findings(root, repo_name)
+        if args.clones:
+            contract = args.contract or os.path.join(root, CONTRACT)
+            clones = os.path.abspath(args.clones)
+            root_real = os.path.realpath(root)
+            for listed in contract_repos(contract):
+                if listed == repo_name:
+                    continue
+                clone = find_clone(clones, listed)
+                if clone is None or os.path.realpath(clone) == root_real:
+                    continue
+                findings.extend(check_findings(clone, listed))
+    except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
+        traceback.print_exc()
+        findings = [failed(error)]
+    for label, line, rule, message in findings:
+        print("%s:%d: %s %s" % (label, line, rule, message))
+    print("%d findings" % len(findings))
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
