@@ -6,7 +6,7 @@ Times are America/Chicago. In winter (CST) they are as shown. In summer (CDT) ad
 
 ## What runs when
 
-The table lists 34 scheduled triggers across 26 scheduled workflow files. Seven self-check files each have a 15-minute heal trigger and a monthly keepalive trigger.
+The table lists 35 scheduled triggers across 27 scheduled workflow files. Seven self-check files each have a 15-minute heal trigger and a monthly keepalive trigger.
 
 | Repo | Scheduled thing | Local time (America/Chicago) | What it writes | If it does not run |
 | --- | --- | --- | --- | --- |
@@ -14,6 +14,7 @@ The table lists 34 scheduled triggers across 26 scheduled workflow files. Seven 
 | `KingVacua/pre-push-audit` | ecosystem report (`.github/workflows/ecosystem-report.yml`) | Tuesday at 04:43 | `status/ecosystem-report.md` and `status/ecosystem-report.json` (committed); repeat-failure issues; `reports/repeat-issues.log` in the run. | Report stays old; repeat-failure issues are not opened. |
 | `KingVacua/pre-push-audit` | customer-trial (`.github/workflows/customer-trial.yml`) | day 1 at 00:37 | No repo file; prints one line per repo. | No monthly comparison; a worse repo is not flagged until next month. |
 | `KingVacua/pre-push-audit` | customers-watch (`.github/workflows/customers-watch.yml`, `scripts/customers_watch.py`) | day 1 at 01:13 | `customers/<owner>-<repo>/reports/<YYYY-MM>.md`, `.json`, and `-mail.txt` (committed); writes only under that customer `reports/` folder. | No current-month customer report; `customer_status.py` and the weekly report show a missing-month notice. |
+| `KingVacua/pre-push-audit` | owner-dues (`.github/workflows/owner-dues.yml`, `scripts/owner_dues.py`) | day 1 at 01:45 (after customers-watch) | One GitHub issue for the month, assigned to KingVacua; no commit. | No monthly payment reminder issue; run `owner dues` by hand. |
 | `KingVacua/pre-push-audit` | schedule-reliability (`.github/workflows/schedule-reliability.yml`) | day 1 at 00:17 | Run summary only; no commit. | No monthly reliability table; the weekly report still shows the `## Schedules` section. |
 | `KingVacua/pre-push-audit` | learn-causes (`.github/workflows/learn-causes.yml`) | day 2 at 06:23 | `reports/learned/{date}.md` in the run and run summary; no commit. | No monthly learned-causes report; new failure groups are not listed. |
 | `KingVacua/pre-push-audit` | uptime (`.github/workflows/heartbeat.yml`) | every 15 min at :02, :17, :32, :47 | `status/health-report.json` (committed). | Combined report stays old; each repo still self-heals. |
