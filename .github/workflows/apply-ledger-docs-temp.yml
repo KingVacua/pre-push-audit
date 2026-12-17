@@ -19,6 +19,8 @@ jobs:
           python3 - <<'PY'
           import base64, io, lzma, tarfile
           from pathlib import Path
+          part3 = Path('.docs_parts/part3')
+          part3.write_text(part3.read_text(encoding='utf-8').replace('qaElhpH6LSb', 'qaElhPpH6LSb'), encoding='utf-8')
           parts = sorted(Path('.docs_parts').glob('part*'), key=lambda p: int(p.name[4:]))
           data = ''.join(''.join(p.read_text(encoding='utf-8').split()) for p in parts)
           raw = lzma.decompress(base64.b64decode(data))
