@@ -99,6 +99,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/cancel_customer.py` | Customer cancellation writer — run by hand with `--customer`, `--month`, `--date`, `--note`, optional `--dry-run` and `--undo`; refuses unknown or `EXAMPLE-` customers, bad month or date, missing fields, a stop month before the first recorded month, and an existing cancellation unless `--undo` is given; writes `customers/<owner>-<repo>/cancel.json` with no deletion, mail, issue, other repo or card data |
 | `scripts/customer_cancel.py` | Shared cancellation reader, shape checker and active-customer helper used by `cancel_customer`, `owner_dues`, `payment_ledger`, `money_summary`, `check_money_cycle` and `customers_watch`; checks the cancel file belongs to a real customer, has the right shape, valid month and date, and a stop month not before the first recorded month |
 | `scripts/cancel_rehearsal.py` | Temporary-folder cancellation scenarios shared by `month_rehearsal` and `customer_rehearsal`: cancelled after paying, cancelled while owing an earlier month, cancelled before the current dues run, a bad cancel file and an undo |
+| `scripts/customer_status.py` | Customer money status view — run by hand to print one plain block per real customer folder with repository, folder, first month seen, last report committed, last month paid and amount, month now due and amount, and a standing line (`paid up`, `due this month`, `behind since <month>`, `cancelled from <month>` or `not started`), then totals that match `money_summary`; `--json` gives the same facts in a stable shape, `--customer <folder>` shows one customer, `--reports` keeps the older overdue-report view; read-only and exits nonzero with a plain line naming the file on a broken ledger, cancel file or unreadable folder |
 | `scripts/money_summary.py` | Monthly money summary issue with per-customer paid or unpaid lines, total collected and total still due, plus earlier unpaid months and total owed per customer and by everyone; an unpaid current customer and an earlier unpaid debt line are not gaps |
 | `scripts/check_money_cycle.py` | Money watchdog issue for missing reports, mail bodies, dues issues and payment ledger findings, including paid-month dues and summary facts; checks every month named in an arrears line has a customer report and no ledger record and that arrears totals equal the count times the monthly price |
 | `scripts/new_customer_issue.py` | New-customer issue for Jermont: opens one issue assigned to KingVacua titled `New customer: <owner>/<repo>` with marker `new-customer:<folder>` when a new real customer folder is created; comments once when facts change, opens a new issue after a closed one, skips `EXAMPLE-`, uses an existing money or customer label only, and sends no mail or payment |
@@ -437,7 +438,7 @@ updates the issue.
 | P42 | `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist. Placeholder examples in fenced blocks check only script names and flags; output paths and run artifacts are skipped; findings name the doc file, line, missing item and reason (`check_doc_commands.py`). |
 | P43 | A workflow has a valid top level (no column-1 text that is not a `key:` pair, comment, blank line or document marker), an `on:` trigger and a non-empty `jobs:` mapping; a YAML syntax error or a missing required property names the file, line and K-28 (`check_workflow_yaml.py`). |
 | P44 | A step that runs under `sh` (container job default shell or explicit `shell: sh`) does not use the bash-only `pipefail` option with `set`; add `shell: bash` or remove pipefail. Comments, echoes, bash steps and steps without pipefail pass; findings name the file, line, job, step and K-29 (`check_workflow_shell.py`). |
-| P45 | In this repo and in every `self-check.yml`, a push step after a checkout with `persist-credentials: false` sets `git config --local http.https://github.com/.extraheader` before the first push and unsets it after the last push, without `GIT_CONFIG_*` env; every step with `git commit` has `git add` earlier in the same step; and every step with `git commit`, `git rebase` or `git pull --rebase` has all four git identity env keys or local `git config user.name` and `user.email` earlier in the step. Comments and echoes are skipped; findings name the file, line, job, step and K-35, K-36 or K-37 (`check_workflow_git.py`). |
+| P45 | In this repo and in every `self-check.yml`, a push step after a checkout with `persist-credentials: false` sets `git config --local http.https://github.com/.extraheader` before the first push and unsets it after the last push, without `GIT_CONFIG_*` env; every step with `git commit` has `git add` earlier in the same step; and every step with `git commit`, `git rebase` or `git pull --rebase` has all four git identity env keys or local `git config user.name` and `user.email` earlier in the step. Comments and echoed lines are skipped; findings name the file, line, job, step and K-35, K-36 or K-37 (`check_workflow_git.py`). |
 | P46 | Every `self_check.py` copy picks the dispatch target from the workflow `file` field, not the display `name`, and this repo keeps `test_a_display_name_with_a_space_never_reaches_the_url`; every local `.github/self-check/*.py` script named by `self-check.yml` exists; and a workflow that stages `status` has a folder creation step or a script that calls `os.makedirs(..., exist_ok=True)`. Repos without self-check are skipped; findings name the file, line and K-34 or K-38 (`check_self_check_guard.py`). |
 | P47 | Every VacuaInterval workflow file has one card in `ecosystem/registry.json` and every card names a real workflow; card fields and tier are valid; `may_call` and `called_by` match direct local `uses: ./.github/workflows/<file>` calls; a workflow with a write scope or `git push` has non-empty `writes`; and reviewed `WRITERS` in `ops/hosted-gate/checks/faults.py` equals workflows with `contents: write` or `git push`. Repos without the policy files are skipped; findings name the file, line and K-32 (`check_vacuainterval_registry.py`). |
 | P48 | A VacuaInterval privileged writer (`environment-secret`, `branch`, or a `main` GitHub API update from registry marks or workflow content) must run its privileged write job only on `workflow_dispatch` (read-only `push`/`pull_request` jobs are allowed only when every privileged job is dispatch-gated), use the `owner-only` tier, and carry a plain review note naming what it writes and which token or secret it uses; findings include the declared permissions block as evidence when it is narrower than the recorded writes and name the file, line, workflow and K-32 (`check_privileged_writers.py`). |
@@ -542,6 +543,32 @@ earlier months still may; a corrupt or misplaced cancel file is a finding.
 Both rehearsals and the money self-break tests cover a customer cancelled after
 paying, one cancelled while owing an earlier month, one cancelled before the
 current month's dues run, a bad cancel file and an undo.
+
+## Customer status
+
+To see where every customer stands, run:
+
+```bash
+python3 scripts/customer_status.py --month YYYY-MM
+```
+
+Omit `--month` to use the current UTC month. The command reads the same
+customer folders, README start dates, reports, payment ledger and cancel files
+as the other money scripts through the shared helpers in `owner_dues`,
+`money_summary`, `payment_ledger`, `customer_cancel` and `check_money_cycle`.
+It skips `EXAMPLE-` and dotfile folders and prints one plain block per real
+folder in folder name order: repository, folder, first month seen, last report
+committed, last month paid and amount, month now due and amount, and one
+standing line (`paid up`, `due this month`, `behind since <month>`, `cancelled
+from <month>`, or `not started`). The totals section lists customers, active,
+cancelled, paid current month, collected this month, due this month, and total
+behind from earlier months; they match `money_summary` for the same month. Add
+`--json` for the same facts in a stable shape or `--customer <folder>` to show
+one customer only; an unknown or `EXAMPLE-` folder is refused. The script only
+reads and prints: it never writes a file, opens or edits an issue, sends mail,
+touches GitHub or stores card data. It exits nonzero with a plain line naming
+the file only on a broken or corrupt ledger, cancel file or unreadable folder.
+`--reports` keeps the older report-freshness view.
 
 ## Repo contract and message channel
 
