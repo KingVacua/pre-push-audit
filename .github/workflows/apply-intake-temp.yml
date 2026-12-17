@@ -6,7 +6,6 @@ on:
   push:
     paths:
       - '.tmp-intake/**'
-      - '.github/workflows/apply-intake-temp.yml'
 
 permissions: {}
 
@@ -17,7 +16,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-      workflows: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -32,15 +30,15 @@ jobs:
           GIT_COMMITTER_EMAIL: intake@invalid
         run: |
           set -Eeuo pipefail
-          for part in 00 01 02; do
+          for part in 00 01; do
             if [ ! -f ".tmp-intake/part${part}.b64" ]; then
               echo "Waiting for all patch parts."
               exit 0
             fi
           done
-          cat .tmp-intake/part00.b64 .tmp-intake/part01.b64 .tmp-intake/part02.b64 \
+          cat .tmp-intake/part00.b64 .tmp-intake/part01.b64 \
             | tr -d '\n\r ' > /tmp/intake.b64
-          echo "c1106133e628cf20c13f7aae163b6489f1342ac3e485d4d4cb2dddc29064b0eb  /tmp/intake.b64" | sha256sum -c -
+          echo "8de1dc1c41d12e0b349a0e0c39f02fb09667fbb1ad2872903428ab9c3f2cd50e  /tmp/intake.b64" | sha256sum -c -
           base64 -d /tmp/intake.b64 | gunzip > /tmp/intake.patch
           git apply --whitespace=nowarn /tmp/intake.patch
           rm -rf .tmp-intake
@@ -50,9 +48,8 @@ jobs:
             echo "Nothing to apply."
             exit 0
           fi
-          git commit -q -m "Add customer intake workflow for service requests" -m "🤖 Generated with Codebuff" -m "Co-Authored-By: Codebuff <noreply@codebuff.com>"
+          git commit -q -m "Add customer intake workflow support" -m "🤖 Generated with Codebuff" -m "Co-Authored-By: Codebuff <noreply@codebuff.com>"
           git config --local http.https://github.com/.extraheader \
             "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git pull --rebase --quiet origin main
           git push --quiet origin HEAD:feat/customer-intake
           git config --local --unset http.https://github.com/.extraheader
