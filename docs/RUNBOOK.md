@@ -136,9 +136,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-18 - weekly audit passed a top-level option after the subcommand
 - What you see: weekly audit passed a top-level option after the subcommand (`unrecognized arguments: --contract contract/contract.json`).
-- Check first: 1) Open run 49744294406 (step `Calculate repository achievements`). 2) Check `scripts/achievements.py`, `tests/test_achievements.py`.
+- Check first: 1) Open run 49744294406 (step `Calculate repository achievements`). 2) Run `python3 scripts/check_workflow_arguments.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `scripts/achievements.py`, `tests/test_achievements.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/achievements.py`, `tests/test_achievements.py`, `.github/workflows/weekly-audit.yml`, `contract/contract.json` and 3 more in the entry
+- Fix in repo: `scripts/achievements.py`, `tests/test_achievements.py`, `scripts/check_workflow_arguments.py`, `.github/workflows/` and 5 more in the entry
 - Can it wait: ask Buffy
 
 ### K-19 - freshness lane failed on a registry baseline drift

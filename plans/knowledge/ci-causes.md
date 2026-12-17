@@ -330,13 +330,13 @@ Evidence: run 49744294406, job 153240133206, step `Calculate repository achievem
 
 Decision: the report commit must not trigger the weekly audit; `.github/workflows/weekly-audit.yml` has no `push` trigger (only `schedule` and `workflow_dispatch`), so no path filter and no bot skip were added.
 
-Fixed by: `scripts/achievements.py` now accepts `--contract` on the `report` subcommand with `default=argparse.SUPPRESS`, so both `--contract ... report ...` and the workflow form `report ... --contract ...` work. Added a regression test in `tests/test_achievements.py` that makes a git commit with the exact failing identity `ecosystem-report <ecosystem-report@invalid>` and runs the report with the exact workflow argument order.
+Fixed by: `scripts/achievements.py` now accepts `--contract` on the `report` subcommand with `default=argparse.SUPPRESS`, so both `--contract ... report ...` and the workflow form `report ... --contract ...` work. Added a regression test in `tests/test_achievements.py` that makes a git commit with the exact failing identity `ecosystem-report <ecosystem-report@invalid>` and runs the report with the exact workflow argument order. The guard is `scripts/check_workflow_arguments.py` (P38): it reads every `.github/workflows/*.yml` `run:` command that calls a script under `scripts/` with `python3`, reads that script's argparse parser, and fails with the file, line and command when argparse would reject an option, subcommand or positional.
 
 Did not work: blaming the bot commit or its author did not work; the failure was an `argparse` option order error.
 
-Guard: manual - no checker rule runs workflow commands in their exact argument order; the regression test covers the achievements command.
+Guard: P38
 
-Prevention (K-18): test every workflow command in the exact argument order the workflow uses. Put a shared parser option before its subcommand, or accept it on the subcommand with `default=argparse.SUPPRESS` when it also sits on the top-level parser. Reproduce the failing command before blaming a commit author: a deterministic exit 2 from `argparse` is a command bug, not a bot identity.
+Prevention (K-18): test every workflow command in the exact argument order the workflow uses. Put a shared parser option before its subcommand, or accept it on the subcommand with `default=argparse.SUPPRESS` when it also sits on the top-level parser. Reproduce the failing command before blaming a commit author: a deterministic exit 2 from `argparse` is a command bug, not a bot identity. Run `python3 scripts/check_workflow_arguments.py <repo-root> --repo-name KingVacua/<repo>` after changing a workflow command that calls a script; P38 fails a top-level option after its subcommand, an unknown option, a missing value or required argument, extra positionals, and an unknown subcommand.
 
 ## 2026-12-16 - freshness lane failed on a registry baseline drift (K-19) - VacuaInterval
 
