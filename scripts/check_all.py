@@ -3,9 +3,9 @@
 
 P1 to P9 live in `check_workflows.py`, P11 to P19 in `hardening_rules.py`,
 P20 in `collect_rules.py`, P25 in `check_workflow_state.py`, P26 in
-`check_schedule_freshness.py`, and P27 in `knowledge_check.py` (when the
-checkout has `plans/knowledge/ci-causes.md` and a P rule table). This file runs
-all of them and prints one list.
+`check_schedule_freshness.py`, P27 in `knowledge_check.py` (when the
+checkout has `plans/knowledge/ci-causes.md` and a P rule table), and P28 in
+`check_test_customers.py`. This file runs all of them and prints one list.
 
 Usage:
     python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name] [--skip-p25] [--skip-p26]
@@ -29,6 +29,7 @@ import sys
 import traceback
 
 import check_schedule_freshness
+import check_test_customers
 import check_workflow_state
 import check_workflows
 import collect_rules
@@ -54,6 +55,7 @@ def check_repo(
         check_workflows.check_repo(root, repo_name)
         + hardening_rules.check_repo(root, repo_name)
         + collect_rules.check_repo(root, repo_name)
+        + check_test_customers.check_repo(root, repo_name)
     )
     if include_state:
         findings += check_workflow_state.check_findings(root, repo_name)

@@ -138,7 +138,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: customer tests assumed the live folder held only the example.
 - Check first: 1) Open run 49821358993 (step `Test the checker`). 2) Run `python3 -m unittest discover -s tests -q`. 3) Check `test_customer_status.py`, `customer_status.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `test_customer_status.py`, `customer_status.py`, `scripts/customer_status.py`, `tests/test_customer_status.py` and 1 more in the entry
+- Fix in repo: `test_customer_status.py`, `customer_status.py`, `scripts/customer_status.py`, `tests/test_ecosystem_report.py` and 3 more in the entry
 - Can it wait: ask Buffy
 
 ## Secrets or settings only you can create

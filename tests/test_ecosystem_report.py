@@ -153,6 +153,8 @@ class EcosystemReportTest(unittest.TestCase):
         self.contract = os.path.join(self.tmp, "contract.json")
         self.out_md = os.path.join(self.tmp, "status", "ecosystem-report.md")
         self.out_json = os.path.join(self.tmp, "status", "ecosystem-report.json")
+        self.customers = os.path.join(self.tmp, "customers")
+        os.makedirs(self.customers)
 
     def write_contract(self, repos):
         with open(self.contract, "w", encoding="utf-8") as handle:
@@ -169,8 +171,7 @@ class EcosystemReportTest(unittest.TestCase):
             "--summary",
             "",
         ]
-        if customers_dir is not None:
-            args += ["--customers-dir", customers_dir]
+        args += ["--customers-dir", customers_dir or self.customers]
         out = io.StringIO()
         err = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
