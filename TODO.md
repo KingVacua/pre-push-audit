@@ -1,61 +1,57 @@
 # To-do list
 
 Project: the KingVacua GitHub repositories. 18 repos, branch main, owner KingVacua.
-Kept for Jermont Powell. Last update: 2026-12-16 05:43.
+Kept for Jermont Powell. Last update: 2026-12-17.
 
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 
-## Recent changes
+How to use: ask Perplexity for item 1, do it, then ask for item 2. Do one item at a time. Items are ordered most important first. Done items are at the bottom.
 
-Newest first. Ask a reader for this section to see what is new.
-
-- 2026-12-16 05:43: new rule P25. Every workflow in `.github/workflows` must declare a one-line purpose and a backed-up state: `live` (not only dispatch), `gated` (names its switch or secret in `# Gate:`), or `parked` (names what brings it back in `# Bring back:`). A visible exemption file `.github/workflow-state-exemptions.txt` lists a workflow and why. pre-push-audit's six workflows now declare `live`; the nightly P25 step is on pre-push-audit first while the other 17 repos get their state lines, and the Monday audit reports them in the meantime. 314 tests.
-- 2026-12-16 04:45: new rule P24. The nightly check now compares every action used in a repo's canonical `.github/workflows` files. An action that uses a moving ref, or more than one SHA across the workflows, fails the nightly check, even when the root `ci-audit.yml` does not use that action. 287 tests.
-- 2026-12-16 03:50: new rule P23. The nightly check now compares the action pins in the root `ci-audit.yml` template with the pins for the same action in each repo's canonical workflows. A template pin that can move, or that differs from a canonical workflow, fails the nightly check. 268 tests.
-- 2026-12-15 21:38: new achievement calculator. `scripts/achievements.py` reads `achievements/catalog.json`, gives each repo XP, a level and one next step, and leaves out achievements that do not apply to a repo. First run on 18 repos: 50% average, levels Builder to Standard. The weekly audit now appends the scoreboard to the issue and summary and keeps the issue open while a repo has an open achievement. 252 tests, 16 of them for the calculator.
-- 2026-12-14 20:14: fixed two workflows saving at the same time. In Orca and here, every job that commits to main now shares one place in line (`status-writers-main`), and a refused save re-syncs and tries once more before it fails out loud. Cause kept as K-10 in `plans/knowledge/ci-causes.md`. Both heartbeats green on main.
-- 2026-12-14 23:00: new rule P20. The checker now reads the tests of every one of the 18 repos and reports a test class or a test function that the runner would skip, such as a class whose name does not start with `Test` and that is no `unittest.TestCase`. Before this, a repo needed its own copy of the guard. It found nothing on the 18 repos today, so no repo needs a change. 150 tests.
-- 2026-12-14 22:20: no secret is needed for uptime or for Notion. Each repo with a schedule now heals itself: its own `self-check.yml` runs with its own token, re-runs or re-enables its own workflows, and writes its own `status/health.json`. The heartbeat here only reads those files and writes one report. The Notion step in VacuaInterval skips cleanly when the key is absent. The generator now writes exactly the workflow the job runs: the git identity comes from the environment, the status step stages the whole folder with `git add -A`, and each push takes the other commit first. A render therefore cannot undo a fix.
-- 2026-12-14 21:30: the `workflow checker` on main was red at the step `Check every repository`, because that step stopped on a missing `GH_TOKEN` secret before it checked anything. It now reads the 18 repositories from `contract/contract.json`, so no secret is needed. That let the check run for the first time: it found one real gap, `apollyon-core` had no workflow, and that repo now has `ci.yml`. 121 tests.
-- 2026-12-14 18:40: the repos now share one contract. `contract/contract.json` says what each repo must have, when to write it and who writes it. `status/contract-state.json` holds the open items and one short note per reader. First run: 18 repos, 2 ready, 17 open (16 keepalive files, 1 dependabot file). 110 tests.
-- 2026-12-14 12:45: the 24/7 layer is built. A heartbeat runs every 15 minutes and writes status/health.json. A weekly workflow audit runs on Mondays and opens an issue. The checker now holds 19 rules, with 84 tests.
-- 2026-12-14 12:28: vacua-site is ready to go live. Signup sends one confirmation email. The canon panel is built but off, because Canon has no approved character yet.
-- 2026-12-14 12:00: the hardening batch finished. 19 pull requests merged on 18 repos.
-- 2026-12-14 11:06: file created with the audit findings.
-
-Status: every repo has a workflow. Each repo with a schedule heals itself with its own token, so no secret is needed for that.
-
-## 1. Waiting on Jermont
-
-- [ ] Optional: add NOTION_TOKEN to VacuaInterval. Nothing waits on it. The file check runs without it, and the Notion compare turns on by itself once the key exists. The key needs one Notion integration that has access to his page, shared with the page in Notion.
-- [ ] Turn on branch protection or a ruleset for main. No repo has one. Several jobs write to main, and they now take one turn each (one shared group per repo), so protection is safe to add.
-- [ ] Decide what apollyon-core is for. It now has CI that checks its keepalive and dependabot files, so the checker is quiet. Add the test command to that job when code lands.
-- [ ] Go live with vacua-site: a Resend account and key, the Render blueprint click, then move the free database to a paid plan before sharing the link.
-- [ ] Give one canon character, a name and one line. The site panel and the game chapter both wait on this.
-
-## 2. Then
-
-- [ ] Add a check that a repository new on GitHub is in the contract. `scripts/repo_list.py` warns in the run log; nothing stops a new repo from waiting.
-- [ ] When a repo gains a `schedule:`, add it to `uptime/health-table.json` with a `self_check` plan, then run `python3 scripts/self_check.py render`. The other 14 repos have no schedule, so they need no self-check.
-- [ ] One playable chapter in RiftWardens, so the game and the book open together.
-- [ ] Fix the Orca README test count. It says 17 standard-library tests, the real count is 88.
-- [ ] Delete the stale branch chore/pin-actions-to-shas in 10 repos.
-
-## 3. Done
-
-- [x] Write the 17 missing contract files (16 keepalive files, this repo's included, and apollyon-core's dependabot file), one pull request per repo. 18 repos ready, 0 open.
-- [x] Audit all 18 repos: 172 findings, every one fixed or reported.
-- [x] Harden: permissions, secrets off the command line, fail-loud secret guards, concurrency, timeouts, wider scopes cut, 68 pins commented, schedules spaced, Dependabot in 17 repos.
-- [x] 24/7 layer: heartbeat every 15 minutes, self-heal once, monthly keepalive, maintenance window 02:00 to 03:00 America/Chicago, no two jobs on the same minute.
-- [x] Weekly workflow audit on Mondays, with an issue when it finds something.
-- [x] 20 workflow rules with 150 tests, run in the nightly check and the weekly audit.
-- [x] One repo contract with a state file every tool reads, a renderer with a manifest, 25 tests, and a protected-path guard for my-device and vacua-inbox.
-- [x] vacua-site: confirmation email, one canon panel, /healthz readiness, DEPLOY.md, 29 tests.
-- [x] Pin all actions to a full commit SHA (P10).
-- [x] Every repo runs a workflow check when a workflow file changes (P9).
-- [x] Two jobs no longer fight over main: one shared queue per repo, and a refused save retries once (K-10).
-
-## How this file is kept
-
-The assistant updates it after each batch of work and in the 08:00 note. Anyone may ask for a change to it.
+- [ ] 1. Set the contact address in `app/content.py`. Why: the contact page and security.txt show `contact@example.com` until this is real. Do: in `KingVacua/vacua-site`, edit `app/content.py` `contact.address` to your real email, remove the `TODO` comment, commit, and deploy.
+- [ ] 2. Set the site domain line in `app/content.py`. Why: the site, sitemap and mail links use `site.domain`. Do: set `site.domain` to `vacuainterval.com`, remove the `TODO` comment, commit, and deploy.
+- [ ] 3. Match the privacy page to the app. Why: the privacy page must say what the app really does. Do: open `/privacy`; make sure it says the email is kept, one confirmation mail is sent, the link removes the row, and there are no accounts or payments; if not, edit `app/content.py` under `privacy`, commit, and deploy.
+- [ ] 4. Apply the Render blueprint and create the database. Why: the site needs the web service and Postgres before it can start. Do: sign in to Render (or create an account), open https://dashboard.render.com/blueprints, click New Blueprint Instance, choose `KingVacua/vacua-site`, branch `main`, click Apply; wait for `vacua-waitlist` and `vacua-site`.
+- [ ] 5. Check `VACUA_SECRET_KEY` in Render. Why: the app stops at start without a 16+ character signing key. Do: Render → `vacua-site` → Environment; if missing, click Generate to make a key; save.
+- [ ] 6. Set `VACUA_BASE_URL` in Render. Why: mail and sitemap links need the public address. Do: Render → `vacua-site` → Environment → `VACUA_BASE_URL` = `https://vacuainterval.com` (or the onrender address until the domain is live); save.
+- [ ] 7. Create a Resend account and verify the sender. Why: the site sends confirmation mail through Resend. Do: sign up at https://resend.com, verify `vacuainterval.com` or a single sender address, paste that exact address into `VACUA_EMAIL_SENDER` in Render Environment; save.
+- [ ] 8. Create the Resend API key and set `RESEND_API_KEY`. Why: the app cannot send mail without the key. Do: Resend → API Keys → Create API Key; paste it into `RESEND_API_KEY` in Render Environment; save.
+- [ ] 9. Point `vacuainterval.com` to Render. Why: the public site and mail links should use the real domain. Do: Render → `vacua-site` → Settings → Custom Domains → add `vacuainterval.com`; add the DNS records at your registrar; wait for the domain to show verified.
+- [ ] 10. Move `vacua-waitlist` to a paid plan. Why: Render deletes a free Postgres database after about 30 days, including confirmed emails. Do: Render → `vacua-waitlist` → change plan to paid; in `render.yaml` change `plan: free` to the paid plan name; deploy.
+- [ ] 11. Run the mail check. Why: it proves the Resend sender and key work before launch. Do: set `VACUA_EMAIL_SENDER` and `RESEND_API_KEY` in your shell, run `python scripts/send_test_mail.py your-email@example.com`; expect `Accepted: yes`, a `Message id`, and `Status code: 200`.
+- [ ] 12. Make one real signup. Why: it proves the live form and mail path. Do: open `https://vacuainterval.com`, enter your own email, click Join the list; expect `Check your email.` and a removal link.
+- [ ] 13. Confirm the email. Why: it proves the confirmation link works. Do: open your inbox (check spam), open the mail, click the link once; expect `Your address is confirmed.`
+- [ ] 14. Remove the signup with the link. Why: it proves the removal link works. Do: return to the signup page and click the removal link; expect `You are off the list.`
+- [ ] 15. Set `VACUA_REQUEST_EMAIL` in Render. Why: service request notices should go to an inbox you read. Do: Render → `vacua-site` → Environment → `VACUA_REQUEST_EMAIL` = your inbox; save.
+- [ ] 16. Set `VACUA_EMAIL_LOG` in Render. Why: optional file path for the log mailer. Do: Render → `vacua-site` → Environment → `VACUA_EMAIL_LOG` = the file path you want; save.
+- [ ] 17. Open the owner page. Why: `/owner` shows the waitlist and service requests. Do: copy `VACUA_OWNER_TOKEN` from Render Environment; open `https://vacuainterval.com/owner?token=THE_TOKEN` once on your phone; then open `/owner` without the token.
+- [ ] 18. Set `VACUA_TRUSTED_PROXY` in Render. Why: the owner cookie needs the proxy header to be `Secure` behind Render. Do: Render → `vacua-site` → Environment → `VACUA_TRUSTED_PROXY` = `yes` (or the proxy address); save; open the token link once again.
+- [ ] 19. Run the live smoke check. Why: it checks health, signup, leave, 404, robots, sitemap and public words in one pass. Do: run `python scripts/smoke_live.py https://vacuainterval.com`; expect ten lines starting with `PASS`.
+- [ ] 20. Create the $19.77/month payment link. Why: the services page says you reply with a payment link, and no link exists yet. Do: in Stripe (or your provider), create a recurring payment link for $19.77 per month; copy the URL and keep it ready to send.
+- [ ] 21. Send the first monthly report and collect $19.77. Why: the report is ready in `customers/KingVacua-pre-push-audit/reports/2026-12.md`; sending and payment are manual. Do: send that report with its one-line summary, send the payment link, and note when the $19.77 arrives.
+- [ ] 22. In `VacuaInterval-Canon`, set Workflow permissions to Read and write. Why: the canon form workflow needs the GitHub token to comment on issues and open PRs. Do: repo Settings → Actions → General → Workflow permissions → Read and write permissions → Save.
+- [ ] 23. In `VacuaInterval-Canon`, tick "Allow GitHub Actions to create and approve pull requests". Why: the canon form workflow opens a draft PR; without this setting it cannot. Do: same page → tick the box → Save.
+- [ ] 24. Turn on Dependabot alerts in all 18 repos. Why: alerts are off in all 18; they warn about vulnerable dependencies. Do: each repo → Settings → Code security → Dependabot alerts → Enable.
+- [ ] 25. Turn on secret scanning and push protection in `automations`. Why: it is the one repo without it; it stops leaked keys. Do: repo Settings → Code security → Secret scanning → Enable; Push protection → Enable.
+- [ ] 26. Add a ruleset for `main` in all 18 repos. Why: no repo has branch protection; a ruleset blocks force pushes and deletion. Do: each repo → Settings → Rules → Rulesets → New branch ruleset → target `main` → tick Restrict deletions and Block force pushes → Save.
+- [ ] 27. Decide what `apollyon-core` is for. Why: it is an empty duplicate of `ApollyonCore`; the contract waits on this decision. Do: delete it, or keep it and add its test command to `.github/workflows/ci.yml` when code lands; record the choice in `contract/contract.json`.
+- [ ] 28. Optional: add `NOTION_TOKEN` to `VacuaInterval`. Why: nothing waits on it; the Notion compare turns on by itself once the key exists. Do: create a Notion integration with access to the page, share the page with it, and add the repository secret `NOTION_TOKEN` in `VacuaInterval`.
+- [ ] 29. Name the ten moves in `game/fight/moves.json`. Why: all ten names are `PLACEHOLDER: Move One`...`Move Ten` and show in the fight UI. Do: give the ten names and one-line descriptions (or edit each `name` and `line`); keep the ids and numbers; run `pytest -q` in `VacuaInterval-RiftWardens` and update the placeholder tests in the same change.
+- [ ] 30. Name the 12 skills in `game/rpg/skills.json`. Why: every skill name and hint is a placeholder; the sheet and chapter log show them. Do: give the 12 names and hints (or edit `name` and `hint`); keep the ids; keep the 3 fight skill names in `game/fight/skills.json` in step; run `pytest -q`.
+- [ ] 31. Name the 3 fight progress skills in `game/progress/skills.json`. Why: `Striking`, `Guarding` and `Enduring` are placeholders shown in the fight log and HUD. Do: give the 3 names (or edit `name`); keep the ids and the experience curve; run `pytest -q` and update the placeholder tests.
+- [ ] 32. Name the training partner in `game/fight/trainer.json`. Why: `PLACEHOLDER: Training Partner` is shown in the town and fight log. Do: give the name (or edit `name`); keep the id and rules; update the README lines that quote the placeholder; run `pytest -q`.
+- [ ] 33. Decide if the art sample is the right look. Why: `game/art/SAMPLE.md` asks whether to keep the town look before more world work. Do: open `game/shots/art-sample.png` and `game/shots/art-sample-2x.png`; reply yes, or no with the changes you want.
+- [ ] 34. Give the four role names and descriptions in `game/rpg/characters.json`. Why: all four roles are placeholders from Canon. Do: give the names and one-line descriptions (or edit `name` and `description`); keep the ids and stats; run `pytest -q`.
+- [ ] 35. Give the three item names and descriptions in `game/rpg/items.json`. Why: all three items are placeholders from Canon. Do: give the names and descriptions (or edit `name` and `description`); keep the ids and bonuses; run `pytest -q`.
+- [ ] 36. Fill the chapter 1 placeholders in `game/chapters/chapter_01.json`. Why: the title, beats, choices and discovery hints are placeholders; the chapter stays locked until issue 1 is released. Do: copy the text from `VacuaInterval-Canon` into the listed fields in `game/chapters/PLAYTEST.md`; remove the `PLACEHOLDER:` markers; set `text_status` to `canon`; also fill the trait and ritual names/hints in `game/rpg/traits.json` and `game/rpg/rituals.json`; run `pytest -q`.
+- [ ] 37. Give one canon character name and one line. Why: the site canon panel is off and the game chapter waits on Canon. Do: open a New canon entry issue in `VacuaInterval-Canon`, choose character, fill the name, summary, scope, playable class and one line; the workflow opens a draft PR; approve and merge it.
+- [ ] 38. Decide the place and event fields in `VacuaInterval-Canon`. Why: the place template has no field for place type or size, and the event template has Date, Order and Caused by. Do: reply with the fields you want (or say keep as is); the assistant updates `templates/place.md`, `templates/timeline-event.md`, the issue form and `scripts/entry_check.py` together.
+- [ ] 39. Give the first faction IDs and names. Why: `factions/` is empty and the book's issue template asks for character and faction IDs. Do: open a New canon entry issue in `VacuaInterval-Canon`, choose faction, fill the fields; the workflow assigns the next free `FCT-###` and opens a draft PR; approve and merge it.
+- [x] 40. Done: all 18 repos have a workflow and a shared contract. Why: baseline. Do: nothing.
+- [x] 41. Done: workflows hardened (pinned actions, least privilege, timeouts, concurrency, schedule spacing, Dependabot files). Why: baseline. Do: nothing.
+- [x] 42. Done: 24/7 layer built (heartbeat, self-check, weekly audit, monthly keepalive). Why: baseline. Do: nothing.
+- [x] 43. Done: 20+ workflow rules and the repo contract are in place. Why: baseline. Do: nothing.
+- [x] 44. Done: `vacua-site` code is ready (confirmation email, canon panel, `/healthz`, `DEPLOY.md`, tests). Why: owner launch steps are above. Do: nothing.
+- [x] 45. Done: K-19 freshness lane fix merged in `VacuaInterval` PR #85 (`e44d1b5`). Why: main is green. Do: nothing.
+- [x] 46. Done: K-20 customer test guard P28 merged in `pre-push-audit` PR #84 (`1747749`). Why: tests no longer read live customer data. Do: nothing.
+- [x] 47. Done: first monthly report generated for `KingVacua/pre-push-audit`. Why: the report file exists; sending is item 21. Do: nothing.
