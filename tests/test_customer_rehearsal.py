@@ -76,6 +76,7 @@ class CustomerRehearsalTest(unittest.TestCase):
             "customer_scan",
             "first_report",
             "customer_dispatch",
+            "arrears_history",
             "customers_watch",
             "owner_dues",
             "check_money_cycle",
@@ -95,6 +96,8 @@ class CustomerRehearsalTest(unittest.TestCase):
         self.assertIn("20261201", out)
         self.assertIn("covered unpaid month 2026-12", out)
         self.assertIn("covered paid month 2026-12", out)
+        self.assertIn("wrong arrears total was a finding", out)
+        self.assertIn("later-active customer owes nothing", out)
 
     def test_pass_path_for_2027_01(self):
         code, out, err = self.run_main(["--month", "2027-01"])

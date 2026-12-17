@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -157,6 +158,26 @@ class LedgerTestBase(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(data, handle, indent=2)
             handle.write("\n")
+
+    def write_report(self, folder, month, text="# Monthly report\n"):
+        reports = os.path.join(self.customers, folder, "reports")
+        os.makedirs(reports, exist_ok=True)
+        with open(
+            os.path.join(reports, month + ".md"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write(text)
+
+    def set_start_month(self, folder, month):
+        path = os.path.join(self.customers, folder, "README.md")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        text = re.sub(
+            r"(?m)^- Start date: .*$",
+            "- Start date: %s-01" % month,
+            text,
+        )
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
 
     def write_record(self, folder, month=MONTH, **overrides):
         data = payment_ledger.record_document(
@@ -516,6 +537,55 @@ class LedgerShapeTest(LedgerTestBase):
         self.assertTrue(any("misplaced" in item for item in findings), findings)
 
 
+class ArrearsTest(LedgerTestBase):
+    def test_customer_arrears_lists_earlier_unpaid_months_and_total(self):
+        self.add_customer("acme-widgets", month="2026-10")
+        self.write_report("acme-widgets", "2026-11")
+        self.write_report("acme-widgets", "2026-12")
+        result = payment_ledger.customer_arrears(
+            self.customers, "acme-widgets", "2026-12"
+        )
+        self.assertEqual(result["months"], ["2026-10", "2026-11"])
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(result["total_text"], "$39.54")
+        self.assertNotIn("2026-12", result["months"])
+
+    def test_customer_arrears_skips_a_paid_earlier_month(self):
+        self.add_customer("acme-widgets", month="2026-10")
+        self.write_report("acme-widgets", "2026-11")
+        self.write_report("acme-widgets", "2026-12")
+        self.write_record("acme-widgets", month="2026-10")
+        result = payment_ledger.customer_arrears(
+            self.customers, "acme-widgets", "2026-12"
+        )
+        self.assertEqual(result["months"], ["2026-11"])
+        self.assertEqual(result["total_text"], "$19.77")
+
+    def test_customer_arrears_excludes_months_before_start_date(self):
+        self.add_customer("late-start", month="2026-12")
+        self.write_report("late-start", "2026-10")
+        self.write_report("late-start", "2026-11")
+        result = payment_ledger.customer_arrears(
+            self.customers, "late-start", "2026-12"
+        )
+        self.assertEqual(result["months"], [])
+        self.assertEqual(result["total_text"], "$0.00")
+
+    def test_arrears_state_sums_every_customer(self):
+        self.add_customer("acme-widgets", month="2026-10")
+        self.write_report("acme-widgets", "2026-11")
+        self.write_report("acme-widgets", "2026-12")
+        self.add_customer("beta-tools", month="2026-12")
+        state = payment_ledger.arrears_state(
+            self.customers, "2026-12", ["acme-widgets", "beta-tools"]
+        )
+        self.assertEqual(state["total_text"], "$39.54")
+        self.assertEqual(state["total_months"], 2)
+        self.assertEqual(
+            [row["folder"] for row in state["debtors"]], ["acme-widgets"]
+        )
+
+
 class MoneyViewsTest(LedgerTestBase):
     def run_summary(self, client, month=MONTH):
         args = [
@@ -663,6 +733,166 @@ class MoneyViewsTest(LedgerTestBase):
         code, out, err = self.run_cycle(client)
         self.assertEqual(code, 1)
         self.assertIn("misplaced", (out + err).lower())
+
+    def test_money_summary_and_owner_dues_show_earlier_debt_lines(self):
+        self.add_customer("acme-widgets")
+        self.set_start_month("acme-widgets", "2026-10")
+        self.write_report("acme-widgets", "2026-10")
+        self.write_report("acme-widgets", "2026-11")
+        self.write_record("acme-widgets")
+        self.add_customer("beta-tools")
+        self.write_report("beta-tools", "2026-11")
+        client = FakeClient(
+            [due_issue(MONTH, ["acme-widgets", "beta-tools"])]
+        )
+        code, out, err = self.run_summary(client)
+        self.assertEqual(code, 0, err)
+        body = client.opened[0]["body"]
+        self.assertIn(
+            "- `acme-widgets`: paid for 2026-12 ($19.77 on 2026-12-05).",
+            body,
+        )
+        self.assertIn("- `beta-tools`: unpaid for 2026-12.", body)
+        self.assertIn(
+            "- `acme-widgets`: owes for earlier months 2026-10, "
+            "2026-11; total owed $39.54.",
+            body,
+        )
+        self.assertIn(
+            "- `beta-tools`: owes for earlier months none; total owed $0.00.",
+            body,
+        )
+        self.assertIn(
+            "Total owed from earlier months by everyone: $39.54.", body
+        )
+        self.assertIn("not counted as late", body)
+        self.assertNotIn("beta-tools`: owes for earlier months 2026-11", body)
+
+        due_body = owner_dues.render_body(
+            ["acme-widgets", "beta-tools"], MONTH, self.customers
+        )
+        self.assertIn("Amount due: $19.77 a month per customer.", due_body)
+        self.assertIn("Total due: $39.54 for 2026-12.", due_body)
+        self.assertIn(
+            "- `customers/acme-widgets/`: owes for earlier months 2026-10, "
+            "2026-11; total owed $39.54.",
+            due_body,
+        )
+        self.assertIn(
+            "Total owed from earlier months by everyone: $39.54.", due_body
+        )
+        self.assertNotIn("- `customers/beta-tools/`: owes", due_body)
+        self.assertIn("reports/2026-12-mail.txt", due_body)
+
+    def test_owner_dues_arrears_line_passes_check_money_cycle(self):
+        self.add_customer("acme-widgets")
+        self.set_start_month("acme-widgets", "2026-10")
+        self.write_report("acme-widgets", "2026-10")
+        self.write_report("acme-widgets", "2026-11")
+        client = FakeClient()
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = owner_dues.main(
+                [
+                    "--customers-dir",
+                    self.customers,
+                    "--repo",
+                    REPO,
+                    "--date",
+                    "2026-12-01",
+                ],
+                client=client,
+            )
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn(
+            "owes for earlier months 2026-10, 2026-11; total owed $39.54.",
+            client.issues[0]["body"],
+        )
+        code, out, err = self.run_cycle(client)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("is complete. No issue opened.", out)
+
+    def test_money_summary_flags_wrong_arrears_total_in_dues_issue(self):
+        self.add_customer("acme-widgets")
+        self.set_start_month("acme-widgets", "2026-10")
+        self.write_report("acme-widgets", "2026-10")
+        self.write_report("acme-widgets", "2026-11")
+        issue = due_issue(MONTH, ["acme-widgets"])
+        issue["body"] += (
+            "\n## Earlier unpaid months\n\n"
+            "- `customers/acme-widgets/`: owes for earlier months "
+            "2026-10, 2026-11; total owed $39.54.\n"
+            "Total owed from earlier months by everyone: $0.01.\n"
+        )
+        client = FakeClient([issue])
+        code, out, err = self.run_summary(client)
+        self.assertEqual(code, 1)
+        self.assertIn("wrong arrears total", (out + err).lower())
+
+    def test_check_money_cycle_flags_wrong_arrears_totals(self):
+        self.add_customer("acme-widgets")
+        self.set_start_month("acme-widgets", "2026-10")
+        self.write_report("acme-widgets", "2026-10")
+        self.write_report("acme-widgets", "2026-11")
+        cases = (
+            (
+                "overall",
+                "Total owed from earlier months by everyone: $0.01.",
+                "wrong arrears total",
+            ),
+            (
+                "customer",
+                "- `customers/acme-widgets/`: owes for earlier months "
+                "2026-10, 2026-11; total owed $19.77.\n"
+                "Total owed from earlier months by everyone: $39.54.",
+                "wrong total owed",
+            ),
+        )
+        for label, section, needle in cases:
+            with self.subTest(label=label):
+                issue = due_issue(MONTH, ["acme-widgets"])
+                if label == "overall":
+                    issue["body"] += (
+                        "\n- `customers/acme-widgets/`: owes for earlier "
+                        "months 2026-10, 2026-11; total owed $39.54.\n"
+                    )
+                issue["body"] += "\n" + section + "\n"
+                client = FakeClient([issue])
+                code, out, err = self.run_cycle(client)
+                self.assertEqual(code, 1)
+                self.assertIn(needle, (out + err).lower())
+
+    def test_check_money_cycle_checks_named_arrears_months(self):
+        self.add_customer("acme-widgets")
+        self.set_start_month("acme-widgets", "2026-10")
+        self.write_report("acme-widgets", "2026-11")
+        self.write_record("acme-widgets", month="2026-11")
+        issue = due_issue(MONTH, ["acme-widgets"])
+        issue["body"] += (
+            "\n- `customers/acme-widgets/`: owes for earlier months "
+            "2026-10, 2026-11; total owed $39.54.\n"
+            "Total owed from earlier months by everyone: $0.00.\n"
+        )
+        client = FakeClient([issue])
+        code, out, err = self.run_cycle(client)
+        self.assertEqual(code, 1)
+        text = (out + err).lower()
+        self.assertIn("no customer report", text)
+        self.assertIn("ledger record exists", text)
+
+    def test_check_money_cycle_rejects_current_month_as_arrears(self):
+        self.add_customer("acme-widgets")
+        issue = due_issue(MONTH, ["acme-widgets"])
+        issue["body"] += (
+            "\n- `customers/acme-widgets/`: owes for earlier months "
+            "2026-12; total owed $19.77.\n"
+            "Total owed from earlier months by everyone: $0.00.\n"
+        )
+        client = FakeClient([issue])
+        code, out, err = self.run_cycle(client)
+        self.assertEqual(code, 1)
+        self.assertIn("not before 2026-12", (out + err).lower())
 
 
 if __name__ == "__main__":

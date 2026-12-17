@@ -208,6 +208,18 @@ def good_mail(repository, month, price=MONTHLY_PRICE):
     )
 
 
+def customer_readme(repository, start_month="2026-12", price=MONTHLY_PRICE):
+    return (
+        "# %s\n\n"
+        "- Repository: https://github.com/%s\n"
+        "- Start date: %s-01\n"
+        "- Price: %s\n"
+        "- Day 1 findings: 0\n"
+        "- Last monthly report: 2026-12-01\n"
+        "- Fixed: 0\n"
+    ) % (repository, repository, start_month, price)
+
+
 def due_body(month, customers, count=None, total=None):
     amount = 19.77
     expected_count = len(customers) if count is None else count
@@ -330,6 +342,18 @@ class MoneyBreakTest(unittest.TestCase):
                         else good_mail(repository, month)
                     )
         return folder
+
+    def write_report(self, folder, month, text=None):
+        reports = os.path.join(self.customers_dir, folder, "reports")
+        os.makedirs(reports, exist_ok=True)
+        with open(
+            os.path.join(reports, month + ".md"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write(
+                text
+                if text is not None
+                else "# Monthly report for %s - %s\n" % (folder, month)
+            )
 
     def write_ledger(
         self,
@@ -594,6 +618,47 @@ class MoneyBreakTest(unittest.TestCase):
         self.assertEqual(len(result["posts"]), 1)
         self.assertIn("Mail body missing", result["posts"][0][1]["body"])
 
+    def test_owner_dues_shows_earlier_arrears_and_ignores_later_start(self):
+        acme = self.write_customer(
+            "acme/widgets",
+            readme=customer_readme("acme/widgets", "2026-10"),
+        )
+        self.write_report(acme, "2026-10")
+        self.write_report(acme, "2026-11")
+        beta = self.write_customer(
+            "beta/tools",
+            readme=customer_readme("beta/tools", "2026-12"),
+        )
+        self.write_report(beta, "2026-11")
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-12-01",
+            ],
+            client="issue",
+            issues=[],
+        )
+        self.assert_good(completed)
+        self.assertEqual(len(result["posts"]), 1)
+        body = result["posts"][0][1]["body"]
+        self.assertIn(
+            "- `customers/acme-widgets/`: owes for earlier months "
+            "2026-10, 2026-11; total owed $39.54.",
+            body,
+        )
+        self.assertIn(
+            "Total owed from earlier months by everyone: $39.54.", body
+        )
+        self.assertIn("not counted as late", body)
+        self.assertNotIn("- `customers/beta-tools/`: owes", body)
+        self.assertIn("Amount due: $19.77 a month per customer.", body)
+        self.assertIn("Total due: $39.54 for 2026-12.", body)
+
     # check_money_cycle
 
     def test_check_money_cycle_gap_fails(self):
@@ -696,6 +761,114 @@ class MoneyBreakTest(unittest.TestCase):
             issues=[issue],
         )
         self.assert_bad(completed, "total")
+
+    def test_money_summary_shows_paid_unpaid_and_arrears_lines(self):
+        acme = self.write_customer(
+            "acme/widgets",
+            readme=customer_readme("acme/widgets", "2026-10"),
+        )
+        self.write_report(acme, "2026-10")
+        self.write_report(acme, "2026-11")
+        self.write_ledger(acme, month="2026-12")
+        beta = self.write_customer(
+            "beta/tools",
+            readme=customer_readme("beta/tools", "2026-12"),
+        )
+        self.write_report(beta, "2026-11")
+        issue = due_issue("2026-12", ["acme-widgets", "beta-tools"])
+        completed, result = self.run_case(
+            "money_summary",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_good(completed)
+        self.assertEqual(len(result["posts"]), 1)
+        body = result["posts"][0][1]["body"]
+        self.assertIn(
+            "- `acme-widgets`: paid for 2026-12 ($19.77 on 2026-12-05).",
+            body,
+        )
+        self.assertIn("- `beta-tools`: unpaid for 2026-12.", body)
+        self.assertIn(
+            "- `acme-widgets`: owes for earlier months 2026-10, "
+            "2026-11; total owed $39.54.",
+            body,
+        )
+        self.assertIn(
+            "- `beta-tools`: owes for earlier months none; total owed $0.00.",
+            body,
+        )
+        self.assertIn(
+            "Total owed from earlier months by everyone: $39.54.", body
+        )
+        self.assertIn("not counted as late", body)
+        self.assertNotIn("beta-tools`: owes for earlier months 2026-11", body)
+
+    def test_money_summary_wrong_arrears_total_in_dues_issue_fails(self):
+        acme = self.write_customer(
+            "acme/widgets",
+            readme=customer_readme("acme/widgets", "2026-10"),
+        )
+        self.write_report(acme, "2026-10")
+        self.write_report(acme, "2026-11")
+        issue = due_issue("2026-12", ["acme-widgets"])
+        issue["body"] += (
+            "\n## Earlier unpaid months\n\n"
+            "- `customers/acme-widgets/`: owes for earlier months "
+            "2026-10, 2026-11; total owed $39.54.\n"
+            "Total owed from earlier months by everyone: $0.01.\n"
+        )
+        completed, _ = self.run_case(
+            "money_summary",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_bad(completed, "wrong arrears total", "arrears")
+
+    def test_check_money_cycle_wrong_arrears_total_fails(self):
+        acme = self.write_customer(
+            "acme/widgets",
+            readme=customer_readme("acme/widgets", "2026-10"),
+        )
+        self.write_report(acme, "2026-10")
+        self.write_report(acme, "2026-11")
+        issue = due_issue("2026-12", ["acme-widgets"])
+        issue["body"] += (
+            "\n## Earlier unpaid months\n\n"
+            "- `customers/acme-widgets/`: owes for earlier months "
+            "2026-10, 2026-11; total owed $39.54.\n"
+            "Total owed from earlier months by everyone: $0.01.\n"
+        )
+        completed, _ = self.run_case(
+            "check_money_cycle",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--month",
+                "2026-12",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_bad(completed, "wrong arrears total", "arrears")
 
     def test_money_summary_clean_month_passes(self):
         self.write_customer("acme/widgets")
