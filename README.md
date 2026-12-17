@@ -95,6 +95,9 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_doc_commands.py` | Doc command guard — rule P42: `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist; placeholder examples check only script names and flags; findings name the doc file, line, missing item and reason (`--clones` checks contract checkouts) |
 | `scripts/record_payment.py` | Payment ledger writer — run by hand with `--customer`, `--month`, `--amount`, `--date`, `--note`, optional `--replace` and `--dry-run`; refuses unknown or `EXAMPLE-` customers, bad month or date, wrong amount, duplicates without `--replace`, and missing fields; writes `customers/<owner>-<repo>/payments/<YYYY-MM>.json` with no card or bank data, no mail, no issue and no charge |
 | `scripts/payment_ledger.py` | Shared payment ledger reader, shape checker and arrears helper used by `record_payment`, `owner_dues`, `money_summary` and `check_money_cycle`; one place answers earlier unpaid months and total owed for a customer and reference month using `MONTHLY_PRICE` |
+| `scripts/cancel_customer.py` | Customer cancellation writer — run by hand with `--customer`, `--month`, `--date`, `--note`, optional `--dry-run` and `--undo`; refuses unknown or `EXAMPLE-` customers, bad month or date, missing fields, a stop month before the first recorded month, and an existing cancellation unless `--undo` is given; writes `customers/<owner>-<repo>/cancel.json` with no deletion, mail, issue, other repo or card data |
+| `scripts/customer_cancel.py` | Shared cancellation reader, shape checker and active-customer helper used by `cancel_customer`, `owner_dues`, `payment_ledger`, `money_summary`, `check_money_cycle` and `customers_watch`; checks the cancel file belongs to a real customer, has the right shape, valid month and date, and a stop month not before the first recorded month |
+| `scripts/cancel_rehearsal.py` | Temporary-folder cancellation scenarios shared by `month_rehearsal` and `customer_rehearsal`: cancelled after paying, cancelled while owing an earlier month, cancelled before the current dues run, a bad cancel file and an undo |
 | `scripts/money_summary.py` | Monthly money summary issue with per-customer paid or unpaid lines, total collected and total still due, plus earlier unpaid months and total owed per customer and by everyone; an unpaid current customer and an earlier unpaid debt line are not gaps |
 | `scripts/check_money_cycle.py` | Money watchdog issue for missing reports, mail bodies, dues issues and payment ledger findings, including paid-month dues and summary facts; checks every month named in an arrears line has a customer report and no ledger record and that arrears totals equal the count times the monthly price |
 | `scripts/new_customer_issue.py` | New-customer issue for Jermont: opens one issue assigned to KingVacua titled `New customer: <owner>/<repo>` with marker `new-customer:<folder>` when a new real customer folder is created; comments once when facts change, opens a new issue after a closed one, skips `EXAMPLE-`, uses an existing money or customer label only, and sends no mail or payment |
@@ -486,6 +489,55 @@ and summary facts; it also checks every month named in an arrears line has a cus
 report and no ledger record and that arrears totals equal the count times the monthly
 price. A mismatch or a corrupt or misplaced ledger file is a finding; an unpaid month
 stays a debt line, not a gap.
+
+## Customer cancellation
+
+A real customer may stop service with one small JSON file at
+`customers/<owner>-<repo>/cancel.json`. The shape is:
+
+```json
+{
+  "schema_version": 1,
+  "customer": "<folder>",
+  "month": "YYYY-MM",
+  "date": "YYYY-MM-DD",
+  "note": "plain reason"
+}
+```
+
+`month` is the stop month (the first month service stops). `date` is the day the
+cancellation was recorded, and `note` is free text only; the record never holds a
+card number, a bank number or anything like them. `EXAMPLE-` folders and dotfiles
+are skipped.
+
+When a customer cancels, run:
+
+```bash
+python3 scripts/cancel_customer.py --customer <folder> --month YYYY-MM --date YYYY-MM-DD --note "plain reason"
+```
+
+Add `--dry-run` to check without writing, or `--undo` to remove the cancellation
+and say so plainly. The script prints one plain line naming the customer and stop
+month. It refuses with a nonzero exit and a plain line for an unknown customer, an
+`EXAMPLE-` folder, a bad month or date, a missing field, a stop month before the
+customer's first recorded month, and a customer already cancelled unless `--undo`
+is given. Compact dates are normalized. It never deletes the customer folder, its
+reports, its payments or its issues, never sends mail, never touches another repo,
+and stores no card data.
+
+A cancellation applies to its stop month and later. A cancelled customer is not
+counted in `owner_dues`, `money_summary`, arrears or repeat unpaid reminders for
+the stop month and later; earlier months still show what was owed or paid up to
+the month before the stop month. `customers_watch` writes no new reports from the
+stop month onward and keeps earlier reports. `check_money_cycle` checks that a
+cancel file belongs to a real customer, has the right shape and valid month and
+date, is not before the first recorded month, and that no month at or after the
+stop month lists that customer as owing or as a customer in the dues issue, while
+earlier months still may; a corrupt or misplaced cancel file is a finding.
+
+Both rehearsals and the money self-break tests cover a customer cancelled after
+paying, one cancelled while owing an earlier month, one cancelled before the
+current month's dues run, a bad cancel file and an undo.
 
 ## Repo contract and message channel
 
