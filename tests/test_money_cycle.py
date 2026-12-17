@@ -93,13 +93,48 @@ class FakeClient:
         raise AssertionError("no issue #%s to update" % number)
 
 
-def due_issue(month, state="open", number=50):
+def dues_title(month):
+    return "Collect %s from each customer for %s" % (
+        check_money_cycle.MONTHLY_PRICE.replace(" a month", ""),
+        month,
+    )
+
+
+def due_issue(
+    month,
+    state="open",
+    number=50,
+    customers=None,
+    title=None,
+    assignees=None,
+    body=None,
+):
+    if customers is None:
+        customers = ["acme-widgets"]
+    if title is None:
+        title = dues_title(month)
+    if assignees is None:
+        assignees = [{"login": "KingVacua"}]
+    if body is None:
+        lines = [
+            "<!-- owner-dues:%s -->" % month,
+            "# %s" % title,
+            "",
+            "## Customers",
+            "",
+        ]
+        for folder in customers:
+            lines.append(
+                "- `customers/%s/` - %s."
+                % (folder, check_money_cycle.MONTHLY_PRICE)
+            )
+        body = "\n".join(lines) + "\n"
     return {
         "number": number,
-        "title": "Collect $19.77 from each customer for %s" % month,
-        "body": "<!-- owner-dues:%s -->\n# Collect $19.77 from each customer for %s\n"
-        % (month, month),
+        "title": title,
+        "body": body,
         "state": state,
+        "assignees": assignees,
         "html_url": "https://github.com/%s/issues/%d" % (REPO, number),
     }
 
@@ -209,7 +244,7 @@ class MoneyCycleTest(unittest.TestCase):
             )
             % check_money_cycle.MONTHLY_PRICE,
         )
-        client = FakeClient([due_issue(MONTH)])
+        client = FakeClient([due_issue(MONTH, customers=["KingVacua-pre-push-audit"])])
         code, out, err = self.run_main(client)
         self.assertEqual(code, 0, err)
         self.assertEqual(client.opened, [])
@@ -299,7 +334,7 @@ class MoneyCycleTest(unittest.TestCase):
                     "empty" if json_text == "" else "missing"
                 )
                 self.add_customer(name, json_text=json_text)
-                client = FakeClient([due_issue(MONTH)])
+                client = FakeClient([due_issue(MONTH, customers=[name])])
                 code, out, err = self.run_main(client)
                 self.assertEqual(code, 0, err)
                 self.assertEqual(len(client.opened), 1)
@@ -398,6 +433,71 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertIn("Collect $19.77 from each customer for 2026-12", body)
         self.assertNotIn("Report missing or empty", body)
         self.assertNotIn("Mail body missing or empty", body)
+
+    def test_good_dues_issue_passes(self):
+        self.add_customer("acme-widgets")
+        client = FakeClient([due_issue(MONTH)])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.opened, [])
+        self.assertIn("is complete. No issue opened.", out)
+
+    def test_wrong_dues_issue_title_fails(self):
+        self.add_customer("acme-widgets")
+        client = FakeClient(
+            [due_issue(MONTH, title="Collect $19.77 from each customer for 2026-11")]
+        )
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.opened), 1)
+        body = client.opened[0]["body"]
+        self.assertIn("Owner dues issue has wrong title", body)
+        self.assertIn("Collect $19.77 from each customer for 2026-12", body)
+
+    def test_wrong_or_missing_dues_assignee_fails(self):
+        for label, assignees in (
+            ("wrong", [{"login": "someone-else"}]),
+            ("none", []),
+        ):
+            with self.subTest(label=label):
+                name = "acme-widgets-%s" % label
+                self.add_customer(name)
+                client = FakeClient(
+                    [due_issue(MONTH, customers=[name], assignees=assignees)]
+                )
+                code, out, err = self.run_main(client)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(len(client.opened), 1)
+                body = client.opened[0]["body"]
+                self.assertIn(
+                    "Owner dues issue is not assigned to KingVacua.", body
+                )
+
+    def test_real_customer_missing_from_dues_body_fails(self):
+        self.add_customer("acme-widgets")
+        self.add_customer("beta-tools")
+        client = FakeClient([due_issue(MONTH, customers=["acme-widgets"])])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.opened), 1)
+        body = client.opened[0]["body"]
+        self.assertIn(
+            "Owner dues issue body is missing customer folder "
+            "customers/beta-tools/.",
+            body,
+        )
+        self.assertNotIn("missing customer folder customers/acme-widgets/.", body)
+
+    def test_example_folder_absent_from_dues_body_does_not_fail(self):
+        self.add_customer("acme-widgets")
+        self.add_customer(
+            "EXAMPLE-owner-repo", report_text=None, mail_text=None
+        )
+        client = FakeClient([due_issue(MONTH, customers=["acme-widgets"])])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.opened, [])
+        self.assertIn("is complete. No issue opened.", out)
 
     def test_second_run_opens_no_duplicate(self):
         self.add_customer("acme-widgets", mail_text=None)
@@ -583,6 +683,8 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertIn("day 1 at 06:15 and 12:15", operations)
         self.assertIn("report JSON", operations)
         self.assertIn("payment-link line", operations)
+        self.assertIn("wrong title", operations)
+        self.assertIn("customer list", operations)
         with open(
             os.path.join(ROOT, "docs", "SERVICE-RUNBOOK.md"), encoding="utf-8"
         ) as handle:
@@ -590,6 +692,8 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertIn("12:15 UTC and 18:15 UTC", runbook)
         self.assertIn(".json", runbook)
         self.assertIn("payment-link line", runbook)
+        self.assertIn("assigned to KingVacua", runbook)
+        self.assertIn("lists every real customer folder", runbook)
 
 
 if __name__ == "__main__":
