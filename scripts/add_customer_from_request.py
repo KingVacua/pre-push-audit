@@ -47,6 +47,162 @@ class RequestError(RuntimeError):
     """The service request or address cannot be used."""
 
 
+TEST_DIR_NAMES = ("test", "tests", "__tests__", "spec", "specs")
+TEST_FILE_PREFIXES = ("test_",)
+TEST_FILE_SUFFIXES = (
+    "_test.py",
+    "_test.go",
+    ".test.py",
+    ".spec.py",
+    ".test.js",
+    ".test.ts",
+    ".spec.js",
+    ".spec.ts",
+    ".bats",
+)
+TEST_CONFIG_NAMES = (
+    "pytest.ini",
+    "tox.ini",
+    "jest.config.js",
+    "jest.config.ts",
+    "vitest.config.ts",
+)
+
+
+def _one_line(value):
+    return " ".join(str(value or "").split())
+
+
+def _reason(error):
+    return _one_line(error) or type(error).__name__
+
+
+def _index_entries(customers_dir):
+    path = os.path.join(customers_dir, INDEX_FILE)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError, TypeError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    entries = data.get("customers")
+    return entries if isinstance(entries, list) else []
+
+
+def is_indexed(customers_dir, repository):
+    """True when the customer index already has an entry for this repository."""
+    folder = customer_scan.report_slug(repository)
+    for item in _index_entries(customers_dir):
+        if not isinstance(item, dict):
+            continue
+        if item.get("repository") == repository:
+            return True
+        if item.get("folder") == folder:
+            return True
+    return False
+
+
+def _workflow_files(client, repository):
+    try:
+        listing = client.get(
+            "/repos/%s/contents/.github/workflows" % repository
+        )
+    except Exception:  # noqa: BLE001 - a missing workflow folder means no workflows
+        return []
+    if not isinstance(listing, list):
+        return []
+    files = []
+    for item in listing:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") not in (None, "file"):
+            continue
+        path = str(item.get("path") or item.get("name") or "")
+        if path.endswith((".yml", ".yaml")):
+            files.append(path)
+    return files
+
+
+def _repository_paths(client, repository):
+    paths = []
+    try:
+        data = client.get("/repos/%s/git/trees/HEAD?recursive=1" % repository)
+    except Exception:  # noqa: BLE001 - fall back to the root listing below
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("tree"), list):
+        paths = [
+            str(item.get("path") or "")
+            for item in data["tree"]
+            if isinstance(item, dict)
+        ]
+    if paths:
+        return paths
+    try:
+        listing = client.get("/repos/%s/contents" % repository)
+    except Exception:  # noqa: BLE001 - missing listing means no tests found
+        listing = None
+    if isinstance(listing, list):
+        paths = [
+            str(item.get("path") or item.get("name") or "")
+            for item in listing
+            if isinstance(item, dict)
+        ]
+    return paths
+
+
+def _has_test_suite(paths):
+    for raw in paths:
+        path = str(raw or "").replace("\\", "/").strip("/").lower()
+        if not path:
+            continue
+        parts = path.split("/")
+        if any(part in TEST_DIR_NAMES for part in parts):
+            return True
+        name = parts[-1]
+        if name.startswith(TEST_FILE_PREFIXES):
+            return True
+        if name.endswith(TEST_FILE_SUFFIXES):
+            return True
+        if name in TEST_CONFIG_NAMES:
+            return True
+    return False
+
+
+def validate_repository(client, repository):
+    """Refuse a repository with no public Actions workflows or no test suite."""
+    if client is None:
+        raise RequestError("Refused: repository check needs a GitHub client.")
+    try:
+        meta = client.get("/repos/%s" % repository)
+    except Exception as error:  # noqa: BLE001 - one clear refusal line
+        raise RequestError(
+            "Refused: %s was not found or is not public." % repository
+        ) from error
+    if not isinstance(meta, dict):
+        raise RequestError(
+            "Refused: %s was not found or is not public." % repository
+        )
+    if meta.get("private") is True:
+        raise RequestError(
+            "Refused: %s is private. The service reads public repositories only."
+            % repository
+        )
+    if meta.get("has_actions") is False or meta.get("actions_enabled") is False:
+        raise RequestError(
+            "Refused: %s has no Actions enabled." % repository
+        )
+    if not _workflow_files(client, repository):
+        raise RequestError(
+            "Refused: %s has no Actions workflows." % repository
+        )
+    if not _has_test_suite(_repository_paths(client, repository)):
+        raise RequestError(
+            "Refused: %s has no test suite." % repository
+        )
+    return meta
+
+
 def clean_repository_address(value):
     """Return `owner/repo` from a GitHub address or an `owner/repo` value."""
     text = str(value or "").strip()
@@ -226,7 +382,15 @@ def refresh_index(customers_dir, changed_folder=None, now=None):
     return index_path
 
 
-def add_customer(request, customers_dir="customers", date=None, now=None):
+def add_customer(
+    request,
+    customers_dir="customers",
+    date=None,
+    now=None,
+    client=None,
+    validate_repository_check=False,
+    refuse_existing=False,
+):
     """Create or keep one customer folder from one service request."""
     if not isinstance(request, dict):
         raise RequestError("Refused: the service request must be a JSON object.")
@@ -239,6 +403,13 @@ def add_customer(request, customers_dir="customers", date=None, now=None):
     except ValueError as error:
         raise RequestError("Refused: date must be YYYY-MM-DD.") from error
     folder = customer_folder(customers_dir, repository)
+    if refuse_existing and is_indexed(customers_dir, repository):
+        raise RequestError(
+            "Refused: %s already has customer folder %s in the index."
+            % (repository, customer_scan.report_slug(repository))
+        )
+    if validate_repository_check or client is not None:
+        validate_repository(client, repository)
     existed = os.path.isdir(folder)
     os.makedirs(folder, exist_ok=True)
     readme = os.path.join(folder, "README.md")
@@ -269,7 +440,7 @@ def _write_github_output(outcome):
             handle.write("%s=%s\n" % (key, value))
 
 
-def main(argv=None):
+def main(argv=None, client=None):
     parser = argparse.ArgumentParser(
         description="Create a customer folder from one stored service request."
     )
@@ -299,6 +470,16 @@ def main(argv=None):
         default=None,
         help="start date as YYYY-MM-DD (default: today in UTC)",
     )
+    parser.add_argument(
+        "--validate-repository",
+        action="store_true",
+        help="check the repository is public, has Actions workflows, and has a test suite before creating the folder",
+    )
+    parser.add_argument(
+        "--refuse-existing",
+        action="store_true",
+        help="refuse a repository that already has a folder in the index",
+    )
     args = parser.parse_args(argv)
 
     if args.request_path and args.request_option:
@@ -321,7 +502,18 @@ def main(argv=None):
             raise RequestError(
                 "Refused: give one stored service request with --request, or --repository."
             )
-        outcome = add_customer(request, args.customers_dir, date=when)
+        if args.validate_repository and client is None:
+            import customer_dispatch
+
+            client = customer_dispatch.Client()
+        outcome = add_customer(
+            request,
+            args.customers_dir,
+            date=when,
+            client=client,
+            validate_repository_check=args.validate_repository,
+            refuse_existing=args.refuse_existing,
+        )
     except RequestError as error:
         print(str(error), file=sys.stderr)
         return 2

@@ -40,6 +40,7 @@ import customer_status
 
 API = "https://api.github.com"
 PRICE_LINE = "$19.77 per month"
+MAIL_PRICE_LINE = "$19.77 a month"
 MODES = ("report-only", "report-and-commit")
 USER_AGENT = "kingvacua-customer-dispatch"
 LAST_REPORT_LINE = re.compile(r"(?m)^- Last monthly report:.*$")
@@ -340,6 +341,20 @@ def repo_from_record(record):
     return parse_repository(text.strip("/"))
 
 
+def monthly_mail_text(repo, date, report_md):
+    """Ready-to-send mail body for one dated monthly report."""
+    month = str(date)[:7]
+    slug = customer_scan.report_slug(repo)
+    report_path = "customers/%s/reports/%s" % (slug, os.path.basename(report_md))
+    return (
+        "Hello,\n\n"
+        "Your monthly report for %s for %s is ready. Read it at %s.\n\n"
+        "Amount due for %s: %s.\n\n"
+        "The owner will follow up with a payment link.\n\n"
+        "Thank you.\n"
+    ) % (repo, month, report_path, month, MAIL_PRICE_LINE)
+
+
 def monthly_pass(customers_dir, client, today, commit=False, runner=subprocess.run):
     """Scan every real customer folder once and write each dated report."""
     date = today.isoformat() if hasattr(today, "isoformat") else str(today)
@@ -386,12 +401,25 @@ def monthly_pass(customers_dir, client, today, commit=False, runner=subprocess.r
             lines.append("%s: %s" % (record["folder"], error))
             failed = True
             continue
+        report_md = outcome["written"]["report_md"]
+        mail_path = os.path.splitext(report_md)[0] + "-mail.txt"
+        try:
+            with open(mail_path, "w", encoding="utf-8") as handle:
+                handle.write(monthly_mail_text(repo, date, report_md))
+        except OSError as error:
+            lines.append(
+                "%s: could not write the monthly mail body: %s"
+                % (record["folder"], _reason(error))
+            )
+            failed = True
+            continue
         lines.append(summary_line(outcome))
         changed_paths.extend(
             [
-                outcome["written"]["report_md"],
+                report_md,
                 outcome["written"]["report_json"],
                 outcome["written"]["readme"],
+                mail_path,
             ]
         )
     if commit and changed_paths:

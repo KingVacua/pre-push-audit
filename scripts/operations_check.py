@@ -7,7 +7,7 @@ Fails when:
 - the customers-watch, money-watchdog, money-summary or live-breaks workflow or
   script is missing from OPERATIONS.md or SERVICE-RUNBOOK.md, or the workflow
   does not call its script;
-- the month rehearsal script is missing from SERVICE-RUNBOOK.md;
+- the month or customer rehearsal script is missing from SERVICE-RUNBOOK.md;
 - a customer monthly report has no matching `-mail.txt` body, or the body
   does not hold the amount due line with the price from `MONTHLY_PRICE` (K-26).
 
@@ -50,6 +50,7 @@ MONEY_SUMMARY_SCRIPT = "scripts/money_summary.py"
 LIVE_BREAKS_WORKFLOW = ".github/workflows/live-breaks.yml"
 LIVE_BREAKS_SCRIPT = "scripts/find_live_breaks.py"
 MONTH_REHEARSAL_SCRIPT = "scripts/month_rehearsal.py"
+CUSTOMER_REHEARSAL_SCRIPT = "scripts/customer_rehearsal.py"
 WORKFLOW_DIR = ".github/workflows"
 BACKTICK = re.compile(r"`([^`\n]+)`")
 WORKFLOW_PATH = re.compile(
@@ -376,6 +377,25 @@ def check(root, operations_text=None, operations_label=DEFAULT_OPERATIONS):
                     findings.append(
                         "%s:1: required month rehearsal path `%s` is missing from the service runbook."
                         % (runbook_label, MONTH_REHEARSAL_SCRIPT)
+                    )
+
+    customer_rehearsal_script = os.path.join(root, CUSTOMER_REHEARSAL_SCRIPT)
+    if os.path.isfile(customer_rehearsal_script):
+        runbook_path = os.path.join(root, SERVICE_RUNBOOK)
+        if os.path.isfile(runbook_path):
+            runbook_label = SERVICE_RUNBOOK.replace(os.sep, "/")
+            try:
+                with open(runbook_path, encoding="utf-8") as handle:
+                    customer_rehearsal_runbook = handle.read()
+            except OSError as error:
+                findings.append(
+                    "%s:1: cannot read service runbook: %s" % (runbook_label, error)
+                )
+            else:
+                if CUSTOMER_REHEARSAL_SCRIPT not in customer_rehearsal_runbook:
+                    findings.append(
+                        "%s:1: required customer rehearsal path `%s` is missing from the service runbook."
+                        % (runbook_label, CUSTOMER_REHEARSAL_SCRIPT)
                     )
 
     findings.extend(check_customer_mail(root))
