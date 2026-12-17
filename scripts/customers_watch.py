@@ -482,7 +482,7 @@ def watch_customer(record, customers_dir, client, date):
 def watch_customers(customers_dir, client, date=None):
     """Write one monthly report for every real customer folder."""
     when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
-    dt.date.fromisoformat(when)
+    when = dt.date.fromisoformat(when).isoformat()
     if not os.path.isdir(customers_dir):
         return {
             "lines": [],
@@ -509,6 +509,11 @@ def watch_customers(customers_dir, client, date=None):
             ],
             "failed": True,
         }
+    errors = [
+        error
+        for error in errors
+        if not customer_status.is_example_folder(error.get("folder"))
+    ]
     lines = []
     outcomes = []
     failed = False
@@ -552,7 +557,7 @@ def main(argv=None, client=None, date=None):
 
     try:
         when = date or args.date or dt.datetime.now(dt.timezone.utc).date().isoformat()
-        dt.date.fromisoformat(when)
+        when = dt.date.fromisoformat(when).isoformat()
     except ValueError as error:
         print("customers watch: date must be YYYY-MM-DD: %s" % error, file=sys.stderr)
         return 2

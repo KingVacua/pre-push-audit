@@ -340,6 +340,50 @@ class CustomerDispatchTest(unittest.TestCase):
         self.assertEqual(client.calls, [])
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "EXAMPLE-owner-repo", "reports")))
 
+    def test_monthly_pass_skips_a_broken_example_customer(self):
+        self.write_customer("acme-one", "acme/one")
+        os.makedirs(os.path.join(self.tmp.name, "EXAMPLE-broken"))
+        client = FakeClient({"acme/one": {"workflows": {"ci.yml": CLEAN}}})
+        code, out, err = self.run_main(
+            [
+                "--monthly",
+                "--customers-dir",
+                self.tmp.name,
+                "--date",
+                "2026-12-16",
+            ],
+            client,
+            runner=NoCommitRunner(),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("EXAMPLE-broken", err)
+        self.assertTrue(
+            os.path.isfile(
+                os.path.join(
+                    self.tmp.name,
+                    "acme-one",
+                    "reports",
+                    "acme-one-2026-12-16.md",
+                )
+            )
+        )
+
+    def test_monthly_pass_missing_customers_folder_fails(self):
+        missing = os.path.join(self.tmp.name, "missing")
+        code, out, err = self.run_main(
+            [
+                "--monthly",
+                "--customers-dir",
+                missing,
+                "--date",
+                "2026-12-16",
+            ],
+            FakeClient({}),
+            runner=NoCommitRunner(),
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("customer folder does not exist", err)
+
     def test_existing_report_file_is_not_overwritten(self):
         self.write_customer("acme-widgets", "acme/widgets", last="2026-11-01")
         reports = os.path.join(self.tmp.name, "acme-widgets", "reports")

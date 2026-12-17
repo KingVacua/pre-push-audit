@@ -228,6 +228,32 @@ class CustomerOnboardTest(unittest.TestCase):
         self.assertEqual(index["customers"][0]["repository"], "acme/widgets")
         self.assertEqual(index["customers"][0]["state"], "waiting for a first report")
 
+    def test_corrupt_index_of_wrong_type_is_rebuilt(self):
+        with open(os.path.join(self.customers, "index.json"), "w", encoding="utf-8") as handle:
+            handle.write("[]\n")
+        path = self.write_request({"repository": "acme/widgets"})
+        code, out, err = self.run_add(
+            "--request", path, "--customers-dir", self.customers, "--date", "2026-12-16"
+        )
+        self.assertEqual(code, 0, err)
+        with open(os.path.join(self.customers, "index.json"), encoding="utf-8") as handle:
+            index = json.load(handle)
+        self.assertEqual(
+            [item["folder"] for item in index["customers"]], ["acme-widgets"]
+        )
+
+    def test_compact_date_is_written_in_full(self):
+        path = self.write_request({"repository": "acme/widgets"})
+        code, out, err = self.run_add(
+            "--request", path, "--customers-dir", self.customers, "--date", "20261201"
+        )
+        self.assertEqual(code, 0, err)
+        with open(
+            os.path.join(self.customers, "acme-widgets", "README.md"), encoding="utf-8"
+        ) as handle:
+            readme = handle.read()
+        self.assertIn("- Start date: 2026-12-01", readme)
+
     def test_bad_request_refuses_without_creating_a_folder(self):
         path = self.write_request({"repository": "https://gitlab.com/acme/widgets"})
         code, out, err = self.run_add("--request", path, "--customers-dir", self.customers)

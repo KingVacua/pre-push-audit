@@ -159,6 +159,17 @@ class CustomerStatusTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("OVERDUE: 33 days", out)
 
+    def test_dotfile_report_is_not_a_monthly_report(self):
+        self.write_customer("acme-dotfile", readme("acme/dotfile", last="none"))
+        reports = os.path.join(self.tmp.name, "acme-dotfile", "reports")
+        os.makedirs(reports)
+        with open(os.path.join(reports, ".2026-12.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Hidden report\n")
+        code, out, err = self.run_main("--strict", today=dt.date(2026, 12, 16))
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "")
+        self.assertIn("NO REPORT FOR 2026-12", out)
+
     def test_missing_field_fails_with_folder_name(self):
         text = readme("acme/missing-price").replace("- Price: $19.77 per month\n", "")
         self.write_customer("acme-missing-price", text)

@@ -177,7 +177,7 @@ def find_marker_issue(issues, marker):
     for issue in issues:
         if not isinstance(issue, dict):
             continue
-        if marker in str(issue.get("body") or ""):
+        if owner_dues.body_has_marker(issue.get("body"), marker):
             return issue
     return None
 

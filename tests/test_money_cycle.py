@@ -647,6 +647,43 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertNotIn("Traceback", err)
         self.assertEqual(client.posts, [])
 
+    def test_summary_issue_that_quotes_dues_marker_is_not_taken_for_dues_issue(self):
+        self.add_customer("acme-widgets", mail_text=None)
+        summary = {
+            "number": 103,
+            "title": "Money summary for 2026-12",
+            "body": (
+                "<!-- money-summary:2026-12 -->\n"
+                "- `acme-widgets`: report pass; mail body pass; dues issue fail: "
+                "Owner dues issue missing: expected an issue with marker "
+                "owner-dues:2026-12 and title \"Collect $19.77 from each "
+                "customer for 2026-12\". Dues issue state: missing."
+            ),
+            "state": "open",
+            "assignees": [],
+        }
+        client = FakeClient([summary])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.opened), 1)
+        body = client.opened[0]["body"]
+        self.assertIn("Owner dues issue missing:", body)
+        self.assertIn("owner-dues:2026-12", body)
+        self.assertNotIn("Owner dues issue has wrong title", body)
+        self.assertNotIn("Owner dues issue is not assigned", body)
+
+    def test_marker_does_not_match_a_longer_month(self):
+        for body in (
+            "<!-- money-watchdog:2026-120 -->",
+            "<!-- money-watchdog:2026-12-01 -->",
+        ):
+            with self.subTest(body=body):
+                self.assertIsNone(
+                    check_money_cycle.find_marker_issue(
+                        [{"body": body}], "money-watchdog:2026-12"
+                    )
+                )
+
     def test_workflow_and_docs_name_money_watchdog(self):
         workflow_path = os.path.join(
             ROOT, ".github", "workflows", "money-watchdog.yml"
