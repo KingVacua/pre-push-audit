@@ -278,6 +278,34 @@ class RepeatIssuesTest(unittest.TestCase):
         self.assertIn("No known cause in ci-causes.md matches this failure.", body)
         self.assertIn("Add the cause to ci-causes.md as a new K entry.", body)
 
+    def test_quota_run_is_skipped_and_does_not_count_as_a_repeat(self):
+        failed = [
+            run(102, sha="2222222000000000", created="2026-12-15T10:00:00Z"),
+            run(101, sha="1111111000000000", created="2026-12-14T10:00:00Z"),
+        ]
+        client = FakeClient(
+            {
+                REPO: repo_data(
+                    failed=failed,
+                    jobs={
+                        "102": [{"id": 201, "conclusion": "failure"}],
+                        "101": [{"id": 200, "conclusion": "failure"}],
+                    },
+                    logs={
+                        "201": "Error: HTTP 403: API rate limit exceeded",
+                        "200": "Error: real failure",
+                    },
+                )
+            }
+        )
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.posts, [])
+        log = self.read_log()
+        self.assertIn("Skipped %s ci run 102" % REPO, log)
+        self.assertIn("quota", log)
+        self.assertIn("no workflow failed 2 or more times", log)
+
     def test_closed_issue_is_not_reopened(self):
         title = "Repeat failure: ci on main"
         client = FakeClient(

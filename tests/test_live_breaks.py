@@ -63,6 +63,7 @@ class FakeClient:
         issues=None,
         bad_runs=None,
         errors=None,
+        logs=None,
     ):
         self.runs = runs or {}
         self.heads = heads or {}
@@ -70,6 +71,7 @@ class FakeClient:
         self.issues = list(issues or [])
         self.bad_runs = set(bad_runs or [])
         self.errors = dict(errors or {})
+        self.logs = dict(logs or {})
         self.posts = []
         self.patches = []
         self.job_requests = []
@@ -102,6 +104,18 @@ class FakeClient:
         if rest == "/issues":
             return list(self.issues)
         raise flb.ApiError("unexpected GET path %s" % path)
+
+    def download(self, path):
+        repo, rest = self._repo_and_rest(path)
+        if repo in self.errors:
+            raise flb.ApiError(self.errors[repo])
+        match = re.match(r"^/actions/jobs/([^/]+)/logs$", rest)
+        if not match:
+            raise flb.ApiError("unexpected download path %s" % path)
+        job_id = match.group(1)
+        if job_id not in self.logs:
+            raise flb.ApiError("HTTP 404 on GET %s" % path)
+        return self.logs[job_id].encode("utf-8")
 
     def post(self, path, payload):
         repo, rest = self._repo_and_rest(path)
@@ -321,6 +335,77 @@ class LiveBreaksTest(unittest.TestCase):
         self.assertEqual(client.writes, [])
         self.assertIn("Dry run:", out)
         self.assertIn("would open issue", out)
+
+    def test_rate_limit_failure_is_skipped_as_quota_and_opens_nothing(self):
+        client = FakeClient(
+            runs={REPO: [run_data(run_id=555, conclusion="failure")]},
+            heads={REPO: HEAD},
+            jobs={
+                (REPO, "555"): {
+                    "jobs": [
+                        {"id": 9, "name": "checks", "conclusion": "failure"}
+                    ]
+                }
+            },
+            logs={
+                "9": "Run canon\n"
+                "Error: HTTP 403: API rate limit exceeded\n"
+                "Process completed with exit code 1.\n"
+            },
+        )
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.writes, [])
+        self.assertIn("Skipped %s run 555" % REPO, out)
+        self.assertIn("quota", out)
+        self.assertIn("not a code break", out)
+        self.assertNotIn("opened issue", out)
+
+    def test_quota_failure_then_green_run_is_recovered_like_any_other(self):
+        marker_body = (
+            "<!-- live-break:%s -->\n"
+            "<!-- live-break-run:555 -->\n"
+            "Run: %s\n" % (REPO, RUN_URL)
+        )
+        client = FakeClient(
+            runs={
+                REPO: [
+                    run_data(run_id=777, conclusion="success", name="CI"),
+                    run_data(run_id=555, conclusion="failure", name="CI"),
+                ]
+            },
+            heads={REPO: HEAD},
+            issues=[issue_data(number=7, state="open", body=marker_body)],
+        )
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        self.assertEqual(len(client.patches), 1)
+        self.assertEqual(client.issues[0]["state"], "closed")
+        self.assertIn("closed issue #7", out)
+
+    def test_self_break_test_failure_mentioning_api_still_opens_live_break(self):
+        client = FakeClient(
+            runs={REPO: [run_data(run_id=555, conclusion="failure")]},
+            heads={REPO: HEAD},
+            jobs={
+                (REPO, "555"): {
+                    "jobs": [
+                        {"id": 9, "name": "tests", "conclusion": "failure"}
+                    ]
+                }
+            },
+            logs={
+                "9": "FAILED tests/test_api.py::test_quota - "
+                "AssertionError: HTTP 403 rate limit exceeded\n"
+                "1 failed, 0 passed\n"
+            },
+        )
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        self.assertIn("opened issue", out)
+        self.assertNotIn("Skipped", out)
 
     def test_is_live_break_counts_only_failed_runs_on_current_head(self):
         for conclusion in ("failure", "timed_out", "startup_failure"):

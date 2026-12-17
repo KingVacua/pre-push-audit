@@ -15,6 +15,8 @@ when they already exist in that repository and a missing label is named in the
 body. It never creates a label, reopens a closed issue, or comments on an
 issue.
 
+Failed runs whose failure line is only a GitHub API rate-limit message are
+skipped as quota with one plain line and do not count toward a repeat failure.
 A repository that cannot be read is skipped with one plain line. The command
 exits 0 unless it cannot write its own log file.
 
@@ -37,6 +39,7 @@ import urllib.request
 import zipfile
 
 import ecosystem_report
+import quota_failure
 
 API = ecosystem_report.API
 BRANCH = ecosystem_report.BRANCH
@@ -422,6 +425,19 @@ def list_labels(client, repo):
     return labels
 
 
+def split_quota_runs(client, repo, runs):
+    """Split failed runs into real failures and API quota failures."""
+    real = []
+    quota = []
+    for run in runs:
+        is_quota, _line = quota_failure.classify_run(client, repo, run)
+        if is_quota:
+            quota.append(run)
+        else:
+            real.append(run)
+    return real, quota
+
+
 def group_failed_runs(runs):
     """Group failed runs by workflow name."""
     groups = collections.defaultdict(list)
@@ -593,7 +609,19 @@ def main(argv=None, client=None, now=None):
             except Exception as error:  # noqa: BLE001 - skip one unreadable repo
                 note("Skipped %s: %s" % (repo, reason(error)))
                 continue
-            groups = group_failed_runs(runs)
+            real_runs, quota_runs = split_quota_runs(client, repo, runs)
+            for run in quota_runs:
+                note(
+                    quota_failure.quota_skip_line(
+                        "%s %s run %s"
+                        % (
+                            repo,
+                            str(run.get("name") or run.get("path") or "unknown"),
+                            run.get("id"),
+                        )
+                    )
+                )
+            groups = group_failed_runs(real_runs)
             eligible = [
                 (workflow, group)
                 for workflow, group in sorted(groups.items())

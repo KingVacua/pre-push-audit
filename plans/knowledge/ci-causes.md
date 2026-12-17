@@ -570,13 +570,13 @@ Cause (K-30): the canon check fetched the public canon archive through an unauth
 
 Evidence: run 49729381196, workflow `ci`, job `checks`, step `Canon reference checks`, commit 2c19d19d565a7cadaa3420131ef0b12a5f638c83, 2026-12-16T05:47:59Z; log line `Error: canon source cannot be reached: HTTP 403`. Commit ee773125e27cbff2ec88c3668273751b1b8429c0 (`Fetch canon archive directly to avoid GitHub API rate limit`, PR #16 merge 9f8c6a1ba01d31d2848c84f3671d1bf0d6b174ab) changed the fetch to a direct archive download at 05:50:40Z.
 
-Fixed by: commit ee773125e27cbff2ec88c3668273751b1b8429c0 and PR #16 fetch the canon archive directly instead of using the rate-limited API.
+Fixed by: commit ee773125e27cbff2ec88c3668273751b1b8429c0 and PR #16 fetch the canon archive directly instead of using the rate-limited API. Added `scripts/quota_failure.py` (the shared K-30 classifier) and wired it into `find_live_breaks.py`, `learn_causes.py`, `open_repeat_issues.py` and `ecosystem_report.py`: a failed log is marked quota only when its failure line is a GitHub rate-limit message (HTTP 403 or 429 with a rate limit, secondary rate limit, or `API rate limit exceeded`), while test/build failures and logs without that failure line stay real. Live-break and repeat-failure detection skip quota runs with one plain line; the weekly and learned-causes reports list a separate quota count. Tests cover each message, test/build exclusions, a live-break skip, report separation and a self-break case.
 
 Did not work: retrying at the same time or increasing the timeout did not work; the shared API quota still returned 403.
 
-Guard: manual - waits on a live tokenless fetch from a shared runner; the public API quota depends on the runner IP, not the repository.
+Guard: manual - the shared classifier now marks quota failures and keeps them out of live-break and repeat detection and separate in reports, but only a real token or a runner with its own quota removes the public API limit entirely; a live tokenless fetch from a shared runner still depends on the runner IP.
 
-Prevention (K-30): fetch public canon source from `github.com/<owner>/<repo>/archive/...` or a raw URL, not an unauthenticated `api.github.com` contents endpoint. If a token is needed, read it from env and never log it. On HTTP 403, check the rate-limit headers and wait or fall back; do not report the source as missing. Run the canon check from a runner with no token before merging.
+Prevention (K-30): fetch public canon source from `github.com/<owner>/<repo>/archive/...` or a raw URL, not an unauthenticated `api.github.com` contents endpoint. If a token is needed, read it from env and never log it. On HTTP 403, check the rate-limit headers and wait or fall back; do not report the source as missing. Run the canon check from a runner with no token before merging. The failed-run readers use `scripts/quota_failure.py`; do not mark a test or build error that mentions the API as quota, and do not use it to excuse a failure that does not show a rate-limit failure line. The classifier makes a quota failure harmless in live-break and repeat reports; it does not remove the limit. Only a real token or a runner with its own quota removes the limit entirely.
 
 ## 2026-12-17 - writer workflow used cancel-in-progress true (K-31) - VacuaInterval-GraphicNovel, vacua-prompt-library
 

@@ -234,6 +234,27 @@ class LearnCausesTest(unittest.TestCase):
         self.assertIn("| new | Run tests :: error missing config <path> | 2 |", text)
         self.assertEqual(text.count("### new:"), 1)
 
+    def test_quota_failure_is_counted_separately_from_causes(self):
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": {
+                    "runs": [run_item(101), run_item(102)],
+                    "logs": {
+                        "101": "Error: HTTP 403: API rate limit exceeded\n",
+                        "102": "Error: unknown widget exploded\n",
+                    },
+                }
+            }
+        )
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        text = self.report()
+        self.assertIn("Read 1 failing run(s).", text)
+        self.assertIn("API quota failures skipped: 1.", text)
+        self.assertIn("| new | Run tests :: error unknown widget exploded | 1 |", text)
+        self.assertEqual(text.count("### new:"), 1)
+        self.assertNotIn("rate limit", text.split("### new:", 1)[1].lower())
+
     def test_rate_limit_prints_its_line_and_still_writes_the_table(self):
         with open(self.contract_path, "w", encoding="utf-8") as handle:
             json.dump(
