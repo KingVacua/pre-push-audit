@@ -11,8 +11,11 @@ same skip rules as `owner_dues.py`: dotfiles and the made-up `EXAMPLE-` folder
 are skipped. For the month it checks:
 
 1. `customers/<folder>/reports/<YYYY-MM>.md` exists and is not empty;
-2. `customers/<folder>/reports/<YYYY-MM>-mail.txt` exists and is not empty;
-3. an owner dues issue for the month exists, open or closed, found through the
+2. `customers/<folder>/reports/<YYYY-MM>.json` exists and is not empty;
+3. `customers/<folder>/reports/<YYYY-MM>-mail.txt` exists and is not empty,
+   and holds the amount line for the month, the customer repository name, and
+   the payment-link line;
+4. an owner dues issue for the month exists, open or closed, found through the
    GitHub issues API by the `owner-dues:<month>` marker.
 
 Any gap is reported in one issue titled `Money cycle gap for <YYYY-MM>` with
@@ -41,6 +44,7 @@ import urllib.parse
 import urllib.request
 
 import owner_dues
+from customers_watch import MONTHLY_PRICE
 
 API = "https://api.github.com"
 DEFAULT_OWNER = "KingVacua"
@@ -48,6 +52,10 @@ DEFAULT_REPO = "KingVacua/pre-push-audit"
 MONTH = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
 MARKER = "money-watchdog:%s"
 TITLE = "Money cycle gap for %s"
+PAYMENT_LINK_LINE = "The owner will follow up with a payment link."
+REPOSITORY_LINE = re.compile(
+    r"(?im)^\s*(?:[-*]\s*)?Repository\s*:\s*(\S+)"
+)
 
 
 class ApiError(Exception):
@@ -97,6 +105,43 @@ def non_empty_file(path):
         return os.path.isfile(path) and os.path.getsize(path) > 0
     except OSError:
         return False
+
+
+def repository_from_readme(folder_path):
+    """Return the repository name from a customer README, or an empty string."""
+    path = os.path.join(folder_path, "README.md")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return ""
+    match = REPOSITORY_LINE.search(text)
+    if not match:
+        return ""
+    value = match.group(1).strip().rstrip("/")
+    for prefix in ("https://github.com/", "http://github.com/"):
+        if value.startswith(prefix):
+            value = value[len(prefix):]
+            break
+    if value.endswith(".git"):
+        value = value[:-4]
+    return value
+
+
+def customer_repository(customers_dir, folder):
+    """Return the customer repository name for one customer folder."""
+    repository = repository_from_readme(os.path.join(customers_dir, folder))
+    if repository:
+        return repository
+    if "-" in folder:
+        owner, name = folder.split("-", 1)
+        return "%s/%s" % (owner, name)
+    return folder
+
+
+def due_line(month):
+    """Return the exact amount line the mail body must hold for one month."""
+    return "Amount due for %s: %s." % (month, MONTHLY_PRICE)
 
 
 def find_marker_issue(issues, marker):
@@ -162,12 +207,42 @@ def find_gaps(customers_dir, month, customers, dues_issue_present):
             gaps.append(
                 "Report missing or empty: %s/%s.md." % (reports, month)
             )
+        json_path = os.path.join(customers_dir, folder, "reports", month + ".json")
+        if not non_empty_file(json_path):
+            gaps.append(
+                "Report JSON missing or empty: %s/%s.json." % (reports, month)
+            )
         mail_path = os.path.join(
             customers_dir, folder, "reports", month + "-mail.txt"
         )
         if not non_empty_file(mail_path):
             gaps.append(
                 "Mail body missing or empty: %s/%s-mail.txt." % (reports, month)
+            )
+            continue
+        try:
+            with open(mail_path, encoding="utf-8") as handle:
+                mail_text = handle.read()
+        except OSError:
+            gaps.append(
+                "Mail body cannot be read: %s/%s-mail.txt." % (reports, month)
+            )
+            continue
+        repository = customer_repository(customers_dir, folder)
+        if due_line(month) not in mail_text:
+            gaps.append(
+                "Mail body missing amount line for %s: %s/%s-mail.txt."
+                % (month, reports, month)
+            )
+        if repository not in mail_text:
+            gaps.append(
+                "Mail body missing customer repo name %s: %s/%s-mail.txt."
+                % (repository, reports, month)
+            )
+        if PAYMENT_LINK_LINE not in mail_text:
+            gaps.append(
+                "Mail body missing payment-link line: %s/%s-mail.txt."
+                % (reports, month)
             )
     if customers and not dues_issue_present:
         gaps.append(

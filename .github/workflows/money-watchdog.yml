@@ -3,9 +3,11 @@
 # Runs by hand and on day 1 of each month at 12:15 UTC and 18:15 UTC, after
 # customers-watch and owner-dues. The second run gives a late schedule a second
 # check. Lists every real customer folder except EXAMPLE-, checks
-# customers/<folder>/reports/<YYYY-MM>.md and -mail.txt exist and are not empty,
-# and checks an owner-dues issue for the month exists, open or closed, found by
-# its owner-dues:<month> marker. Any gap is reported in one issue titled
+# customers/<folder>/reports/<YYYY-MM>.md, .json and -mail.txt exist and are not
+# empty, checks the mail body holds the amount line for the month, the customer
+# repository name and the payment-link line, and checks an owner-dues issue for
+# the month exists, open or closed, found by its owner-dues:<month> marker. Any
+# gap is reported in one issue titled
 # "Money cycle gap for <YYYY-MM>" with marker money-watchdog:<month>. Repeat
 # runs open no second issue. When the gap list changes, the run updates the
 # issue body and adds one short comment. When the gaps are the same, it does
