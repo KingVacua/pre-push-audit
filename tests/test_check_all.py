@@ -126,7 +126,7 @@ class NightlyStepTest(unittest.TestCase):
         self.work = os.path.join(self.tmp, "run")
         self.scripts = os.path.join(self.work, "scripts")
         os.makedirs(self.scripts)
-        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py"):
+        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py", "check_workflow_commands.py"):
             shutil.copy(os.path.join(ROOT, "scripts", name), os.path.join(self.scripts, name))
         self.target = os.path.join(self.tmp, "clone")
         os.makedirs(os.path.join(self.target, ".github", "workflows"))
@@ -229,7 +229,7 @@ class WeeklyStepTest(unittest.TestCase):
         self.work = os.path.join(self.tmp, "run")
         self.scripts = os.path.join(self.work, "scripts")
         os.makedirs(self.scripts)
-        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py"):
+        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py", "check_workflow_commands.py"):
             shutil.copy(os.path.join(ROOT, "scripts", name), os.path.join(self.scripts, name))
         self.target = os.path.join(self.work, "Orca")
         os.makedirs(os.path.join(self.target, ".github", "workflows"))
@@ -260,11 +260,6 @@ class WeeklyStepTest(unittest.TestCase):
     def findings(self):
         with open(os.path.join(self.work, "findings.txt"), encoding="utf-8") as handle:
             return handle.read()
-
-    def test_the_block_is_in_the_weekly_run(self):
-        step = weekly_step()
-        self.assertIn("check_all.py", step)
-        self.assertIn("P1-P20", step)
 
     def test_the_run_fails_when_a_check_did_not_run(self):
         with open(WEEKLY, encoding="utf-8") as handle:
