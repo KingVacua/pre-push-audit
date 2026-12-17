@@ -554,11 +554,11 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(len(client.opened), 1)
         with open(
-            os.path.join(self.customers, "acme-widgets", "reports", MONTH + "-mail.txt"),
+            os.path.join(self.customers, "acme-widgets", "reports", MONTH + ".md"),
             "w",
             encoding="utf-8",
         ) as handle:
-            handle.write(good_mail("acme-widgets"))
+            handle.write("# Monthly report\n")
         code, out, err = self.run_main(client)
         self.assertEqual(code, 0, err)
         self.assertEqual(len(client.opened), 1)
@@ -566,15 +566,17 @@ class MoneyCycleTest(unittest.TestCase):
         comment = client.comments[0]["body"]
         self.assertNotIn("\n", comment)
         self.assertIn("changed", comment)
+        self.assertIn("acme-widgets/reports/2026-12-mail.txt", comment)
         self.assertNotIn("Report missing or empty", comment)
         self.assertEqual(len(client.patches), 1)
         new_body = client.patches[0][1]["body"]
         self.assertIn("<!-- money-watchdog:2026-12 -->", new_body)
-        self.assertNotIn("Mail body missing or empty", new_body)
         self.assertIn(
-            "Report missing or empty: customers/acme-widgets/reports/2026-12.md.",
+            "Mail body missing or empty: "
+            "customers/acme-widgets/reports/2026-12-mail.txt.",
             new_body,
         )
+        self.assertNotIn("Report missing or empty", new_body)
         self.assertEqual(client.issues[-1]["body"], new_body)
 
     def test_closed_gap_issue_is_not_reopened_or_commented(self):
