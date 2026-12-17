@@ -7,9 +7,11 @@
 # existing script checks are the only gate. A repeat request for a repository
 # that already has a customer folder is a plain no-op. It runs
 # scripts/first_report.py, prints the first report in the run summary, and
-# commits the customer folder, first report, index and state to main. It never
-# sends mail, takes payment or opens a pull request. Nothing under customers/ is
-# printed except the repository name, customer folder and first report.
+# commits the customer folder, first report, index and state to main, and opens
+# one GitHub issue for Jermont when a new real customer folder is created. It
+# never sends mail, takes payment or opens a pull request. Nothing under
+# customers/ is printed except the repository name, customer folder and first
+# report.
 name: customer intake
 
 on:
@@ -57,6 +59,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write   # commit the customer folder, first report and state
+      issues: write     # open or comment on the new-customer issue
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -166,3 +169,20 @@ jobs:
           git pull --rebase --quiet origin main
           git push --quiet origin HEAD:main
           git config --local --unset http.https://github.com/.extraheader
+
+      - name: Open the new customer issue
+        if: steps.customer.outputs.skip != 'true' && steps.customer.outputs.created == 'true' && steps.report.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ steps.customer.outputs.repository }}
+          FOLDER: ${{ steps.customer.outputs.folder }}
+          REPORT_PATH: ${{ steps.report.outputs.report_path }}
+          REQUEST_PATH: request.json
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/new_customer_issue.py \
+            --request "$REQUEST_PATH" \
+            --repository "$REPOSITORY" \
+            --folder "$FOLDER" \
+            --report-path "$REPORT_PATH" \
+            --repo "$GITHUB_REPOSITORY"
