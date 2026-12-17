@@ -52,7 +52,7 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-4 - red runs on old commits look like live breaks
 - What you see: red runs on old commits look like live breaks.
-- Check first: 1) Compare the failed run's head SHA with the current head of main; if they differ, the red run is old and there is nothing to fix. The sweep that does this runs outside the repo (Buffy), and P26 reads the newest run per workflow.
+- Check first: 1) Compare the failed run's head SHA with the newest commit on main; if they differ, the red run is old and there is nothing to fix. The sweep that does this runs outside the repo (Buffy), and P26 reads the newest run per workflow.
 - Fix in GitHub web page: ask Buffy
 - Fix in repo: ask Buffy
 - Can it wait: ask Buffy
