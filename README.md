@@ -121,6 +121,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/live-breaks.yml` | Live-break sweep every 30 minutes and by hand with `dry_run` (`--dry-run`); opens and closes live-break issues with this repo's own token |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
+| `.github/workflows/customer-intake.yml` | Event-driven customer onboarding — runs on `repository_dispatch` with type `service-request` (or manual `workflow_dispatch` with the same fields), writes the request to a file for `scripts/add_customer_from_request.py --request`, runs `scripts/first_report.py`, prints the first report in the run summary, and commits the customer folder, first report, index and state to `main`; a repeat request for the same repository is a plain no-op; it sends no mail, takes no payment and opens no PR. Firing the dispatch needs a token the site holds; that part is not done yet. |
 
 Each repository with a `schedule:` workflow heals itself: its own
 `.github/workflows/self-check.yml` runs with its own `GITHUB_TOKEN`, re-runs or
@@ -128,6 +129,8 @@ re-enables its own workflows, and writes its own `status/health.json`. The
 heartbeat here only reads those files from the public raw URL. If a repository
 is made private, its status file cannot be read without a token: add `GH_TOKEN`
 to the heartbeat then, and the report names that repository until you do.
+
+`.github/workflows/customer-intake.yml` is event-driven, not scheduled: it has no `schedule:` trigger, so it is not one of the 22 scheduled workflows below. Firing its `repository_dispatch` needs a token the site holds; that part is not done yet.
 
 Scheduled workflows depend on GitHub's best-effort scheduler. Today 22 do:
 Orca (`heartbeat.yml`, `self-check.yml`); Stocks-Financial (`self-check.yml`);
