@@ -145,6 +145,72 @@ class OperationsCheckTest(unittest.TestCase):
             result.stdout,
         )
 
+    def add_money_watchdog(self):
+        self.write(
+            ".github/workflows/money-watchdog.yml",
+            "name: money watchdog\n"
+            "on:\n"
+            "  schedule:\n"
+            "    - cron: '15 12 1 * *'\n"
+            "  workflow_dispatch:\n"
+            "jobs:\n"
+            "  watch:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - run: python3 scripts/check_money_cycle.py --customers-dir customers\n",
+        )
+        self.write("scripts/check_money_cycle.py", "# watchdog\n")
+        self.write(
+            "docs/SERVICE-RUNBOOK.md",
+            "Run `.github/workflows/money-watchdog.yml` or `scripts/check_money_cycle.py`.\n",
+        )
+        self.write(
+            "docs/OPERATIONS.md",
+            self.read("docs/OPERATIONS.md")
+            + "- `.github/workflows/money-watchdog.yml` `scripts/check_money_cycle.py`\n",
+        )
+
+    def test_money_watchdog_paths_must_be_documented(self):
+        self.add_money_watchdog()
+        clean = self.run_script()
+        self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
+        self.write(
+            "docs/OPERATIONS.md",
+            self.read("docs/OPERATIONS.md").replace("`scripts/check_money_cycle.py`", ""),
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "required money-watchdog path `scripts/check_money_cycle.py` is missing from the operations page",
+            result.stdout,
+        )
+
+    def test_money_watchdog_workflow_must_call_the_watchdog_script(self):
+        self.add_money_watchdog()
+        self.write(
+            ".github/workflows/money-watchdog.yml",
+            self.read(".github/workflows/money-watchdog.yml").replace(
+                "scripts/check_money_cycle.py", "scripts/other.py"
+            ),
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not call `scripts/check_money_cycle.py`", result.stdout)
+
+    def test_service_runbook_must_name_the_money_watchdog_paths(self):
+        self.add_money_watchdog()
+        self.write("docs/SERVICE-RUNBOOK.md", "Money watchdog only.\n")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "required money-watchdog path `.github/workflows/money-watchdog.yml` is missing from the service runbook",
+            result.stdout,
+        )
+        self.assertIn(
+            "required money-watchdog path `scripts/check_money_cycle.py` is missing from the service runbook",
+            result.stdout,
+        )
+
     def add_customer_report(self, month, mail_text=None):
         reports = os.path.join(self.customers, "acme-widgets", "reports")
         os.makedirs(reports, exist_ok=True)

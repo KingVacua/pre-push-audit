@@ -4,6 +4,8 @@
 Fails when:
 - OPERATIONS.md names a workflow, a status file or a script that does not exist;
 - a scheduled workflow in this repository is missing from OPERATIONS.md;
+- the customers-watch or money-watchdog workflow or script is missing from
+  OPERATIONS.md or SERVICE-RUNBOOK.md, or the workflow does not call its script;
 - a customer monthly report has no matching `-mail.txt` body, or the body
   does not hold the amount due line with the price from `MONTHLY_PRICE` (K-26).
 
@@ -39,6 +41,8 @@ CUSTOMER_MAIL_AMOUNT = (
 )
 CUSTOMERS_WATCH_WORKFLOW = ".github/workflows/customers-watch.yml"
 CUSTOMERS_WATCH_SCRIPT = "scripts/customers_watch.py"
+MONEY_WATCHDOG_WORKFLOW = ".github/workflows/money-watchdog.yml"
+MONEY_WATCHDOG_SCRIPT = "scripts/check_money_cycle.py"
 WORKFLOW_DIR = ".github/workflows"
 BACKTICK = re.compile(r"`([^`\n]+)`")
 WORKFLOW_PATH = re.compile(
@@ -195,6 +199,56 @@ def check(root, operations_text=None, operations_label=DEFAULT_OPERATIONS):
                     if rel not in runbook_text:
                         findings.append(
                             "%s:1: required customers-watch path `%s` is missing from the service runbook."
+                            % (runbook_label, rel)
+                        )
+
+    watchdog_workflow = os.path.join(root, MONEY_WATCHDOG_WORKFLOW)
+    watchdog_script = os.path.join(root, MONEY_WATCHDOG_SCRIPT)
+    if os.path.isfile(watchdog_workflow) or os.path.isfile(watchdog_script):
+        for rel, path in (
+            (MONEY_WATCHDOG_WORKFLOW, watchdog_workflow),
+            (MONEY_WATCHDOG_SCRIPT, watchdog_script),
+        ):
+            if not os.path.isfile(path):
+                add(1, "required money-watchdog file `%s` does not exist." % rel)
+            if rel not in operations_text:
+                add(
+                    1,
+                    "required money-watchdog path `%s` is missing from the operations page."
+                    % rel,
+                )
+        if os.path.isfile(watchdog_workflow):
+            try:
+                with open(watchdog_workflow, encoding="utf-8") as handle:
+                    watchdog_text = handle.read()
+            except OSError as error:
+                add(
+                    1,
+                    "cannot read workflow `%s`: %s"
+                    % (MONEY_WATCHDOG_WORKFLOW, error),
+                )
+            else:
+                if MONEY_WATCHDOG_SCRIPT not in watchdog_text:
+                    add(
+                        1,
+                        "workflow `%s` does not call `%s`."
+                        % (MONEY_WATCHDOG_WORKFLOW, MONEY_WATCHDOG_SCRIPT),
+                    )
+        runbook_path = os.path.join(root, SERVICE_RUNBOOK)
+        if os.path.isfile(runbook_path):
+            runbook_label = SERVICE_RUNBOOK.replace(os.sep, "/")
+            try:
+                with open(runbook_path, encoding="utf-8") as handle:
+                    watchdog_runbook = handle.read()
+            except OSError as error:
+                findings.append(
+                    "%s:1: cannot read service runbook: %s" % (runbook_label, error)
+                )
+            else:
+                for rel in (MONEY_WATCHDOG_WORKFLOW, MONEY_WATCHDOG_SCRIPT):
+                    if rel not in watchdog_runbook:
+                        findings.append(
+                            "%s:1: required money-watchdog path `%s` is missing from the service runbook."
                             % (runbook_label, rel)
                         )
 

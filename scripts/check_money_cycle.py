@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Check the monthly money cycle and open one issue for any gap.
+
+Usage:
+    python3 scripts/check_money_cycle.py --customers-dir customers --repo KingVacua/pre-push-audit
+    python3 scripts/check_money_cycle.py --customers-dir customers --repo KingVacua/pre-push-audit --month 2026-12
+    python3 scripts/check_money_cycle.py --customers-dir customers --repo KingVacua/pre-push-audit --dry-run
+
+The script lists every real customer folder under `--customers-dir`, using the
+same skip rules as `owner_dues.py`: dotfiles and the made-up `EXAMPLE-` folder
+are skipped. For the month it checks:
+
+1. `customers/<folder>/reports/<YYYY-MM>.md` exists and is not empty;
+2. `customers/<folder>/reports/<YYYY-MM>-mail.txt` exists and is not empty;
+3. an owner dues issue for the month exists, open or closed, found through the
+   GitHub issues API by the `owner-dues:<month>` marker.
+
+Any gap is reported in one issue titled `Money cycle gap for <YYYY-MM>` with
+the marker `money-watchdog:<month>` and one line per gap. If that marker issue
+already exists, the script opens no second issue and adds no comment unless the
+gap list changed; then it adds one comment line. When there are no gaps, it
+opens nothing. The script sends no mail, takes no money, and writes no
+repository files.
+
+Plain Python 3, no third-party packages.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import owner_dues
+
+API = "https://api.github.com"
+DEFAULT_REPO = "KingVacua/pre-push-audit"
+MONTH = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
+MARKER = "money-watchdog:%s"
+TITLE = "Money cycle gap for %s"
+
+
+class ApiError(Exception):
+    """One short plain error from the GitHub API."""
+
+
+def _one_line(value):
+    return " ".join(str(value or "").split())
+
+
+def _reason(error):
+    text = _one_line(error)
+    return text or type(error).__name__
+
+
+def query(params):
+    """Build a deterministic query string."""
+    return urllib.parse.urlencode(sorted(params.items()))
+
+
+def parse_month(value):
+    """Return a checked `YYYY-MM` month."""
+    text = str(value or "").strip()
+    if not MONTH.match(text):
+        raise ValueError("month must be YYYY-MM: %s" % value)
+    return text
+
+
+def current_month():
+    """The current month in UTC as YYYY-MM."""
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m")
+
+
+def issue_title(month):
+    """The plain issue title for one month."""
+    return TITLE % month
+
+
+def issue_marker(month):
+    """The hidden marker for the money watchdog issue of one month."""
+    return MARKER % month
+
+
+def non_empty_file(path):
+    """True when the file exists and is not empty."""
+    try:
+        return os.path.isfile(path) and os.path.getsize(path) > 0
+    except OSError:
+        return False
+
+
+def find_marker_issue(issues, marker):
+    """Return the first issue whose body holds the marker, or None."""
+    for issue in issues:
+        if not isinstance(issue, dict):
+            continue
+        if marker in str(issue.get("body") or ""):
+            return issue
+    return None
+
+
+def body_gaps(body):
+    """Return the bullet gap lines stored in a money watchdog issue body."""
+    gaps = []
+    for raw in str(body or "").splitlines():
+        line = raw.strip()
+        if line.startswith("- "):
+            gaps.append(line[2:].strip())
+    return gaps
+
+
+def list_issues(client, repo):
+    """Return all issues in a repository, without pull requests."""
+    issues = []
+    page = 1
+    while page <= 20:
+        data = client.get(
+            "/repos/%s/issues?%s"
+            % (
+                repo,
+                query(
+                    {
+                        "direction": "desc",
+                        "page": page,
+                        "per_page": 100,
+                        "sort": "created",
+                        "state": "all",
+                    }
+                ),
+            )
+        )
+        if not isinstance(data, list):
+            raise ApiError("the issues response for %s is not a list" % repo)
+        issues.extend(
+            item
+            for item in data
+            if isinstance(item, dict) and "pull_request" not in item
+        )
+        if len(data) < 100:
+            break
+        page += 1
+    return issues
+
+
+def find_gaps(customers_dir, month, customers, dues_issue_present):
+    """Return one plain line per gap for the month."""
+    gaps = []
+    for folder in customers:
+        reports = "customers/%s/reports" % folder
+        report_path = os.path.join(customers_dir, folder, "reports", month + ".md")
+        if not non_empty_file(report_path):
+            gaps.append(
+                "Report missing or empty: %s/%s.md." % (reports, month)
+            )
+        mail_path = os.path.join(
+            customers_dir, folder, "reports", month + "-mail.txt"
+        )
+        if not non_empty_file(mail_path):
+            gaps.append(
+                "Mail body missing or empty: %s/%s-mail.txt." % (reports, month)
+            )
+    if customers and not dues_issue_present:
+        gaps.append(
+            "Owner dues issue missing: expected an issue with marker %s and "
+            'title "%s".' % (owner_dues.MARKER % month, owner_dues.issue_title(month))
+        )
+    return gaps
+
+
+def render_body(month, gaps):
+    """Build the money watchdog issue body in plain words."""
+    lines = [
+        "<!-- %s -->" % issue_marker(month),
+        "# %s" % issue_title(month),
+        "",
+        "The monthly money cycle for %s has %d %s:"
+        % (month, len(gaps), "gap" if len(gaps) == 1 else "gaps"),
+        "",
+    ]
+    for gap in gaps:
+        lines.append("- %s" % gap)
+    lines.extend(
+        [
+            "",
+            "The watchdog sends no mail and takes no money.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+class Client:
+    """Small GitHub API client for listing, opening and commenting on issues."""
+
+    def __init__(self, token, base=API):
+        self.token = token
+        self.base = base
+
+    def request(self, method, path, payload=None):
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "kingvacua-money-watchdog",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        data = None
+        if payload is not None:
+            data = json.dumps(payload).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(
+            self.base + path, data=data, headers=headers, method=method
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                body = response.read()
+        except urllib.error.HTTPError as error:
+            raise ApiError("HTTP %d on %s %s" % (error.code, method, path)) from error
+        except Exception as error:  # noqa: BLE001 - one plain error line
+            raise ApiError("%s: %s" % (type(error).__name__, error)) from error
+        try:
+            return json.loads(body) if body else {}
+        except ValueError as error:
+            raise ApiError("invalid JSON response on %s %s" % (method, path)) from error
+
+    def get(self, path):
+        return self.request("GET", path)
+
+    def post(self, path, payload):
+        return self.request("POST", path, payload=payload)
+
+
+def check_month(customers_dir, repo, month, client, dry_run=False):
+    """Check one month and open or update at most one watchdog issue."""
+    month = parse_month(month)
+    customers = owner_dues.list_customers(customers_dir)
+    if not customers:
+        return {
+            "month": month,
+            "customers": [],
+            "gaps": [],
+            "action": "none",
+            "line": "No customer folders. No issue opened.",
+        }
+
+    issues = list_issues(client, repo)
+    dues_marker = owner_dues.MARKER % month
+    dues_issue = find_marker_issue(issues, dues_marker)
+    gaps = find_gaps(customers_dir, month, customers, dues_issue is not None)
+    title = issue_title(month)
+    marker = issue_marker(month)
+    existing = find_marker_issue(issues, marker)
+
+    if not gaps:
+        return {
+            "month": month,
+            "customers": customers,
+            "gaps": [],
+            "action": "none",
+            "line": "Money cycle for %s is complete. No issue opened." % month,
+        }
+
+    body = render_body(month, gaps)
+    if existing is None:
+        if dry_run:
+            return {
+                "month": month,
+                "customers": customers,
+                "gaps": gaps,
+                "action": "dry-run-open",
+                "line": 'Dry run: would open issue "%s" for %s with %d %s.'
+                % (title, month, len(gaps), "gap" if len(gaps) == 1 else "gaps"),
+            }
+        created = client.post(
+            "/repos/%s/issues" % repo, {"title": title, "body": body}
+        )
+        if not isinstance(created, dict):
+            raise ApiError("the new issue response is not an object")
+        number = created.get("number")
+        url = created.get("html_url") or ""
+        label = "#%s" % number if number else "an issue"
+        return {
+            "month": month,
+            "customers": customers,
+            "gaps": gaps,
+            "action": "opened",
+            "issue": created,
+            "line": "Opened issue %s for %s with %d %s%s"
+            % (
+                label,
+                month,
+                len(gaps),
+                "gap" if len(gaps) == 1 else "gaps",
+                (": " + url) if url else ".",
+            ),
+        }
+
+    number = existing.get("number")
+    label = "#%s" % number if number else "an issue"
+    old_gaps = body_gaps(existing.get("body"))
+    if old_gaps == gaps:
+        return {
+            "month": month,
+            "customers": customers,
+            "gaps": gaps,
+            "action": "none",
+            "issue": existing,
+            "line": "Issue %s for %s already lists the same gaps; nothing added."
+            % (label, month),
+        }
+    if dry_run:
+        return {
+            "month": month,
+            "customers": customers,
+            "gaps": gaps,
+            "action": "dry-run-comment",
+            "issue": existing,
+            "line": "Dry run: would comment one line on issue %s for %s because "
+            "the gap list changed (%d %s)."
+            % (label, month, len(gaps), "gap" if len(gaps) == 1 else "gaps"),
+        }
+    if not number:
+        raise ApiError("the money watchdog issue has no number for a comment")
+    comment = "Money cycle gap for %s changed. %s" % (month, " ".join(gaps))
+    client.post(
+        "/repos/%s/issues/%s/comments" % (repo, number), {"body": comment}
+    )
+    return {
+        "month": month,
+        "customers": customers,
+        "gaps": gaps,
+        "action": "commented",
+        "issue": existing,
+        "line": "Commented one line on issue %s for %s because the gap list changed."
+        % (label, month),
+    }
+
+
+def main(argv=None, client=None, month=None):
+    parser = argparse.ArgumentParser(
+        description="Check the monthly money cycle and open one issue for any gap."
+    )
+    parser.add_argument(
+        "--customers-dir",
+        default="customers",
+        help="customer folder root (default: customers)",
+    )
+    parser.add_argument(
+        "--repo",
+        default=os.environ.get("GITHUB_REPOSITORY", DEFAULT_REPO),
+        help="repository as owner/name (default: GITHUB_REPOSITORY or %s)" % DEFAULT_REPO,
+    )
+    parser.add_argument(
+        "--month",
+        default=None,
+        help="month as YYYY-MM (default: current month in UTC)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print what it would do and write nothing",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        chosen = parse_month(month or args.month or current_month())
+    except ValueError as error:
+        print("money cycle: %s" % error, file=sys.stderr)
+        return 2
+
+    if client is None:
+        token = os.environ.get("GH_TOKEN", "").strip() or os.environ.get(
+            "GITHUB_TOKEN", ""
+        ).strip()
+        if not token:
+            print(
+                "::error title=GH_TOKEN not set::GH_TOKEN is not set. "
+                "The money watchdog script needs this repository's own token.",
+                file=sys.stderr,
+            )
+            return 1
+        client = Client(token)
+
+    try:
+        outcome = check_month(
+            args.customers_dir,
+            args.repo,
+            chosen,
+            client,
+            dry_run=args.dry_run,
+        )
+    except Exception as error:  # noqa: BLE001 - one plain error line
+        print("money cycle: %s" % _reason(error), file=sys.stderr)
+        return 1
+    print(outcome["line"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
