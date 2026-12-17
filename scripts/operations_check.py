@@ -4,9 +4,9 @@
 Fails when:
 - OPERATIONS.md names a workflow, a status file or a script that does not exist;
 - a scheduled workflow in this repository is missing from OPERATIONS.md;
-- the customers-watch, money-watchdog or money-summary workflow or script is
-  missing from OPERATIONS.md or SERVICE-RUNBOOK.md, or the workflow does not call
-  its script;
+- the customers-watch, money-watchdog, money-summary or live-breaks workflow or
+  script is missing from OPERATIONS.md or SERVICE-RUNBOOK.md, or the workflow
+  does not call its script;
 - a customer monthly report has no matching `-mail.txt` body, or the body
   does not hold the amount due line with the price from `MONTHLY_PRICE` (K-26).
 
@@ -46,6 +46,8 @@ MONEY_WATCHDOG_WORKFLOW = ".github/workflows/money-watchdog.yml"
 MONEY_WATCHDOG_SCRIPT = "scripts/check_money_cycle.py"
 MONEY_SUMMARY_WORKFLOW = ".github/workflows/money-summary.yml"
 MONEY_SUMMARY_SCRIPT = "scripts/money_summary.py"
+LIVE_BREAKS_WORKFLOW = ".github/workflows/live-breaks.yml"
+LIVE_BREAKS_SCRIPT = "scripts/find_live_breaks.py"
 WORKFLOW_DIR = ".github/workflows"
 BACKTICK = re.compile(r"`([^`\n]+)`")
 WORKFLOW_PATH = re.compile(
@@ -302,6 +304,56 @@ def check(root, operations_text=None, operations_label=DEFAULT_OPERATIONS):
                     if rel not in summary_runbook:
                         findings.append(
                             "%s:1: required money-summary path `%s` is missing from the service runbook."
+                            % (runbook_label, rel)
+                        )
+
+    live_workflow = os.path.join(root, LIVE_BREAKS_WORKFLOW)
+    live_script = os.path.join(root, LIVE_BREAKS_SCRIPT)
+    if os.path.isfile(live_workflow) or os.path.isfile(live_script):
+        for rel, path in (
+            (LIVE_BREAKS_WORKFLOW, live_workflow),
+            (LIVE_BREAKS_SCRIPT, live_script),
+        ):
+            if not os.path.isfile(path):
+                add(1, "required live-breaks file `%s` does not exist." % rel)
+            if rel not in operations_text:
+                add(
+                    1,
+                    "required live-breaks path `%s` is missing from the operations page."
+                    % rel,
+                )
+        if os.path.isfile(live_workflow):
+            try:
+                with open(live_workflow, encoding="utf-8") as handle:
+                    live_text = handle.read()
+            except OSError as error:
+                add(
+                    1,
+                    "cannot read workflow `%s`: %s"
+                    % (LIVE_BREAKS_WORKFLOW, error),
+                )
+            else:
+                if LIVE_BREAKS_SCRIPT not in live_text:
+                    add(
+                        1,
+                        "workflow `%s` does not call `%s`."
+                        % (LIVE_BREAKS_WORKFLOW, LIVE_BREAKS_SCRIPT),
+                    )
+        runbook_path = os.path.join(root, SERVICE_RUNBOOK)
+        if os.path.isfile(runbook_path):
+            runbook_label = SERVICE_RUNBOOK.replace(os.sep, "/")
+            try:
+                with open(runbook_path, encoding="utf-8") as handle:
+                    live_runbook = handle.read()
+            except OSError as error:
+                findings.append(
+                    "%s:1: cannot read service runbook: %s" % (runbook_label, error)
+                )
+            else:
+                for rel in (LIVE_BREAKS_WORKFLOW, LIVE_BREAKS_SCRIPT):
+                    if rel not in live_runbook:
+                        findings.append(
+                            "%s:1: required live-breaks path `%s` is missing from the service runbook."
                             % (runbook_label, rel)
                         )
 

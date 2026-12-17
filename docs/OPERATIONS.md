@@ -6,7 +6,7 @@ Times are America/Chicago. In winter (CST) they are as shown. In summer (CDT) ad
 
 ## What runs when
 
-The table lists 38 scheduled triggers across 29 scheduled workflow files. Seven self-check files each have a 15-minute heal trigger and a monthly keepalive trigger.
+The table lists 39 scheduled triggers across 30 scheduled workflow files. Seven self-check files each have a 15-minute heal trigger and a monthly keepalive trigger.
 
 | Repo | Scheduled thing | Local time (America/Chicago) | What it writes | If it does not run |
 | --- | --- | --- | --- | --- |
@@ -21,6 +21,7 @@ The table lists 38 scheduled triggers across 29 scheduled workflow files. Seven 
 | `KingVacua/pre-push-audit` | learn-causes (`.github/workflows/learn-causes.yml`) | day 2 at 06:23 | `reports/learned/{date}.md` in the run and run summary; no commit. | No monthly learned-causes report; new failure groups are not listed. |
 | `KingVacua/pre-push-audit` | uptime (`.github/workflows/heartbeat.yml`) | every 15 min at :02, :17, :32, :47 | `status/health-report.json` (committed). | Combined report stays old; each repo still self-heals. |
 | `KingVacua/pre-push-audit` | self-check (`.github/workflows/self-check.yml`) | every 15 min at :09, :24, :39, :54 | `status/health.json` and `status/heal.json` (committed); heals this repo's own workflows. | No self-heal; P26 reports stale after 2 periods; weekly report lists late. |
+| `KingVacua/pre-push-audit` | live breaks (`.github/workflows/live-breaks.yml`, `scripts/find_live_breaks.py`) | every 30 min at :04, :34 UTC (22:04, 22:34 America/Chicago) | One GitHub issue per repo with a live failed run on the main head, titled `Live break: <owner>/<repo> <workflow name>` with marker `live-break:<owner>/<repo>`; adds one comment and closes it when the repo's main head is green; no commit. | Live breaks are not reported and open live-break issues stay open; run `live breaks` by hand. |
 | `KingVacua/pre-push-audit` | keepalive (inside `.github/workflows/self-check.yml`) | last day of month at 22:07 | `.github/keepalive.md` (committed). | GitHub can disable the schedule after 60 days without activity. |
 | `KingVacua/pre-push-audit` | weekly-audit (`.github/workflows/weekly-audit.yml`) | Monday at 03:11 | Run reports and `status/contract-state.json` in the run; updates one issue named `Weekly workflow audit`. | Weekly issue and reports stay old; open needs are not refreshed. |
 | `KingVacua/Orca` | Apollyon heartbeat (heartbeat.yml) | every 6 hours at 00:13, 06:13, 12:13, 18:13 | Orca's status/heartbeat.json (committed). | Snapshot stays old; self-check dispatches after 2 missed periods. |
