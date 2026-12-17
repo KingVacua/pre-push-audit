@@ -12,8 +12,9 @@ and a matching `.json` file with the scan data.
 
 Each report compares the findings with the previous monthly report: findings
 fixed, findings still open, findings new, the worst finding, and one plain line
-for the customer. It also updates `Last monthly report` in the customer README.
-The script never sends mail and never takes payment.
+for the customer. The script writes only under
+`customers/<owner>-<repo>/reports/`. It never sends mail and never takes
+payment.
 
 Plain Python 3, no third-party packages.
 """
@@ -402,7 +403,7 @@ def render_markdown(report):
 
 
 def watch_customer(record, customers_dir, client, date):
-    """Scan one customer and write its monthly report and README date."""
+    """Scan one customer and write its monthly report."""
     repository = customer_dispatch.repo_from_record(record)
     folder = os.path.join(customers_dir, record["folder"])
     month = date[:7]
@@ -421,14 +422,6 @@ def watch_customer(record, customers_dir, client, date):
     with open(json_path, "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
         handle.write("\n")
-
-    readme_path = os.path.join(folder, "README.md")
-    with open(readme_path, encoding="utf-8") as handle:
-        readme = handle.read()
-    new_readme = customer_dispatch.update_readme(readme, date)
-    if new_readme != readme:
-        with open(readme_path, "w", encoding="utf-8") as handle:
-            handle.write(new_readme)
 
     return {
         "folder": record["folder"],
@@ -460,7 +453,32 @@ def watch_customers(customers_dir, client, date=None):
     """Write one monthly report for every real customer folder."""
     when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
     dt.date.fromisoformat(when)
-    records, errors = customer_status.load_customers(customers_dir)
+    if not os.path.isdir(customers_dir):
+        return {
+            "lines": [],
+            "outcomes": [],
+            "errors": [
+                {
+                    "folder": customers_dir,
+                    "message": "customer folder does not exist or is not a directory",
+                }
+            ],
+            "failed": True,
+        }
+    try:
+        records, errors = customer_status.load_customers(customers_dir)
+    except OSError as error:
+        return {
+            "lines": [],
+            "outcomes": [],
+            "errors": [
+                {
+                    "folder": customers_dir,
+                    "message": "cannot read customer folder: %s" % _reason(error),
+                }
+            ],
+            "failed": True,
+        }
     lines = []
     outcomes = []
     failed = False

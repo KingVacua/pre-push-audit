@@ -165,6 +165,11 @@ def _read_customer(folder, path):
         return None, errors
     folder_path = os.path.dirname(path)
     report_months = monthly_report_months(folder_path)
+    last_report = fields["Last monthly report"]
+    if report_months:
+        latest_month = report_months[-1]
+        if last_report is None or last_report.strftime("%Y-%m") < latest_month:
+            last_report = dt.date.fromisoformat(latest_month + "-01")
     return (
         {
             "folder": folder,
@@ -173,7 +178,7 @@ def _read_customer(folder, path):
             "price": fields["Price"],
             "day_1_findings": fields["Day 1 findings"],
             "fixes": fixes,
-            "last_report": fields["Last monthly report"],
+            "last_report": last_report,
             "reports_dir_exists": report_months is not None,
             "report_months": report_months or [],
         },
@@ -204,7 +209,17 @@ def load_customers(customers_dir=CUSTOMERS_DIR):
     errors = []
     if not os.path.isdir(customers_dir):
         return records, errors
-    for name in sorted(os.listdir(customers_dir)):
+    try:
+        names = sorted(os.listdir(customers_dir))
+    except OSError as error:
+        return records, [
+            {
+                "folder": customers_dir,
+                "field": "",
+                "message": "cannot read customer folder: %s" % error,
+            }
+        ]
+    for name in names:
         if name.startswith("."):
             continue
         folder_path = os.path.join(customers_dir, name)
