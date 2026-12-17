@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-17T16:56:27Z",
+  "changed_at": "2026-12-17T18:06:05Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -142,13 +142,13 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-17T12:50:06Z",
+      "checked_at": "2026-12-17T18:05:52Z",
       "maintenance": false,
       "newest": {
         "workflow": "uptime",
-        "sha": "630aeac",
+        "sha": "11bff8a",
         "conclusion": "pending",
-        "started_at": "2026-12-17T12:50:03Z"
+        "started_at": "2026-12-17T18:05:48Z"
       },
       "failed": [],
       "late": [
@@ -179,26 +179,8 @@
         {
           "workflow": "live breaks",
           "file": "live-breaks.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "money summary",
-          "file": "money-summary.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "money watchdog",
-          "file": "money-watchdog.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "money watchdog",
-          "file": "money-watchdog.yml",
-          "last": null,
-          "reason": "no run on main"
+          "last": "2026-12-17T13:42:56Z",
+          "reason": "quiet for 262 minutes"
         },
         {
           "workflow": "owner dues",
@@ -219,16 +201,7 @@
           "reason": "no run on main"
         }
       ],
-      "healed": [
-        {
-          "workflow": "money summary",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "money watchdog",
-          "action": "dispatch"
-        }
-      ],
+      "healed": [],
       "skipped": []
     },
     {
