@@ -75,7 +75,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19, P33 and P34 |
 | `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
-| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43, P44, P45, P46 and P47; this is the entry point |
+| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47 and P48; this is the entry point |
 | `scripts/knowledge_check.py` | CI knowledge base guard — rule P27: every K entry has all eight fields, a valid status, and a checker rule or manual reason; the P list has no gaps or duplicates |
 | `scripts/check_test_customers.py` | Test customer guard — rule P28: no test in `tests/` reads the live `customers/` folder or real customer data; use a temp folder or fixture and keep `EXAMPLE-` out of counts, status and strict checks |
 | `reports/no-automated-guard.md` | Causes with no automated check yet, newest first; written by `scripts/knowledge_check.py --write-report` |
@@ -101,6 +101,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflow_git.py` | Workflow git guard — rule P45: a push step with `persist-credentials: false` in this repo or a `self-check.yml` writes the local auth header before the push and unsets it after; every `git commit` has `git add` earlier in its step; every commit, rebase or pull with `--rebase` has all four git identity env keys or local `git config user.name` and `user.email`; findings name the file, line, job, step and K-35, K-36 or K-37 (`--clones` checks contract checkouts) |
 | `scripts/check_self_check_guard.py` | Self-check guard — rule P46: every `self_check.py` copy picks the dispatch target from the workflow `file` field, not the display `name`, and this repo keeps the display-name regression test; every local `.github/self-check/*.py` script used by `self-check.yml` exists, and a workflow that stages `status` creates its folder (or the script does); findings name the file, line and K-34 or K-38 (`--clones` checks contract checkouts) |
 | `scripts/check_vacuainterval_registry.py` | VacuaInterval registry guard — rule P47: every VacuaInterval workflow file has one card in `ecosystem/registry.json` and every card names a real workflow; card fields and tier are valid; `may_call` and `called_by` match direct local reusable calls; a workflow with a write scope or `git push` records non-empty `writes`; reviewed `WRITERS` in `ops/hosted-gate/checks/faults.py` equals the workflows with `contents: write` or `git push`; findings name the file, line and K-32 (`--clones` checks contract checkouts) |
+| `scripts/check_privileged_writers.py` | VacuaInterval privileged-writer guard — rule P48: a workflow that writes the `environment-secret`, a `branch`, or `main` through the GitHub API must run its privileged write job only on `workflow_dispatch`, have an `owner-only` registry tier, and carry a plain review note naming what it writes and which token or secret it uses; narrower declared permissions appear in the finding as evidence; findings name the file, line, workflow and K-32 (`--clones` checks contract checkouts) |
 | `scripts/find_live_breaks.py` | Live-break guard — rule P40: reads `uptime/repos.txt`, compares failed runs on `main` with the current head of `main`, opens one issue per repo for a live break, and comments on and closes it when main is green again; `is_live_break(run, head_sha)` is the shared check function |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
 | `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
@@ -114,7 +115,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37, P38, P39, P41, P42, P43, P44, P45, P46 and P47 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
+| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47 and P48 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md` and `reports/achievements.md` in the run and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/live-breaks.yml` | Live-break sweep every 30 minutes and by hand with `dry_run` (`--dry-run`); opens and closes live-break issues with this repo's own token |
@@ -153,7 +154,7 @@ P1–P9 are in `scripts/check_workflows.py` and tested in `tests/test_check_work
 P11–P19, P33 and P34 are in `scripts/hardening_rules.py`.
 P20 is in `scripts/collect_rules.py` and tested in `tests/test_collect_rules.py`; it reads
 Python test files, not workflow YAML, so it sits in a file of its own.
-`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43, P44, P45, P46 and P47.
+`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47 and P48.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
 P22 is in `scripts/check_self_check_drift.py`; it compares every repo's self-check template
@@ -343,7 +344,23 @@ every repository in the contract that has a readable checkout in DIR. A finding
 names the file, line and K-32. Manual review remains for the meaning of each
 read/write tag, API or secret-backed writes not visible in the permissions
 block, and the tier choice.
-A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24, P25, P42, P43, P44, P45, P46 or P47 finding, and the
+P48 is in `scripts/check_privileged_writers.py`; it skips repositories that
+have neither `ecosystem/registry.json` nor `ops/hosted-gate/checks/faults.py`.
+A workflow is a privileged writer when its registry writes include an
+environment secret (`environment-secret`), a branch write (`branch`), or a
+`main`/ref write through the GitHub API, or when its file contains a secret
+write or a GitHub API update to `main` (even without registry marks). For each
+one, the privileged write job must run only on `workflow_dispatch`. Read-only
+`push` or `pull_request` check jobs may remain only when every job that can
+perform a privileged write has `if: github.event_name == 'workflow_dispatch'`;
+schedule, `workflow_run` and other triggers fail. The registry tier must be
+`owner-only`. The workflow must carry a plain review note, in the registry card
+`note` field or a `# Review note:` comment, naming what it writes and which
+token or secret it uses. When the declared permissions block is narrower than
+the recorded writes, the finding includes that permissions block as evidence.
+`--clones DIR` also checks every repository in the contract that has a readable
+checkout in DIR. A finding names the file, line, workflow and K-32.
+A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24, P25, P42, P43, P44, P45, P46, P47 or P48 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
 `P1-P20` finding, and the step prints one when the run fails without a finding. The Monday
@@ -402,6 +419,7 @@ updates the issue.
 | P45 | In this repo and in every `self-check.yml`, a push step after a checkout with `persist-credentials: false` sets `git config --local http.https://github.com/.extraheader` before the first push and unsets it after the last push, without `GIT_CONFIG_*` env; every step with `git commit` has `git add` earlier in the same step; and every step with `git commit`, `git rebase` or `git pull --rebase` has all four git identity env keys or local `git config user.name` and `user.email` earlier in the step. Comments and echoes are skipped; findings name the file, line, job, step and K-35, K-36 or K-37 (`check_workflow_git.py`). |
 | P46 | Every `self_check.py` copy picks the dispatch target from the workflow `file` field, not the display `name`, and this repo keeps `test_a_display_name_with_a_space_never_reaches_the_url`; every local `.github/self-check/*.py` script named by `self-check.yml` exists; and a workflow that stages `status` has a folder creation step or a script that calls `os.makedirs(..., exist_ok=True)`. Repos without self-check are skipped; findings name the file, line and K-34 or K-38 (`check_self_check_guard.py`). |
 | P47 | Every VacuaInterval workflow file has one card in `ecosystem/registry.json` and every card names a real workflow; card fields and tier are valid; `may_call` and `called_by` match direct local `uses: ./.github/workflows/<file>` calls; a workflow with a write scope or `git push` has non-empty `writes`; and reviewed `WRITERS` in `ops/hosted-gate/checks/faults.py` equals workflows with `contents: write` or `git push`. Repos without the policy files are skipped; findings name the file, line and K-32 (`check_vacuainterval_registry.py`). |
+| P48 | A VacuaInterval privileged writer (`environment-secret`, `branch`, or a `main` GitHub API update from registry marks or workflow content) must run its privileged write job only on `workflow_dispatch` (read-only `push`/`pull_request` jobs are allowed only when every privileged job is dispatch-gated), use the `owner-only` tier, and carry a plain review note naming what it writes and which token or secret it uses; findings include the declared permissions block as evidence when it is narrower than the recorded writes and name the file, line, workflow and K-32 (`check_privileged_writers.py`). |
 
 ## Payment ledger
 

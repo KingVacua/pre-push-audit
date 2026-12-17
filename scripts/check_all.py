@@ -9,8 +9,9 @@ checkout has `plans/knowledge/ci-causes.md` and a P rule table), P28 in
 `check_workflow_permissions.py`, P38 in `check_workflow_arguments.py`,
 P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_doc_commands.py`, P43 in `check_workflow_yaml.py`, P44 in `check_workflow_shell.py`, P45 in `check_workflow_git.py`, P46 in
-`check_self_check_guard.py`, and P47 in `check_vacuainterval_registry.py`.
-This file runs all of them and prints one list.
+`check_self_check_guard.py`, P47 in `check_vacuainterval_registry.py`, and P48
+in `check_privileged_writers.py`. This file runs all of them and prints one
+list.
 
 Usage:
     python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name] [--skip-p25] [--skip-p26]
@@ -34,6 +35,7 @@ import sys
 import traceback
 
 import check_doc_commands
+import check_privileged_writers
 import check_self_check_guard
 import check_gate_tools
 import check_schedule_freshness
@@ -83,6 +85,7 @@ def check_repo(
         + check_workflow_git.check_findings(root, repo_name)
         + check_self_check_guard.check_findings(root, repo_name)
         + check_vacuainterval_registry.check_findings(root, repo_name)
+        + check_privileged_writers.check_findings(root, repo_name)
     )
     if include_state:
         findings += check_workflow_state.check_findings(root, repo_name)
