@@ -419,13 +419,15 @@ def render_mail(report):
     """Render one short ready-to-send mail body for a monthly report."""
     month = report["month"]
     repository = report["repository"]
+    folder = customer_scan.report_slug(repository)
+    report_path = "customers/%s/reports/%s.md" % (folder, month)
     return (
         "Hello,\n\n"
-        "Your monthly report for %s for %s is ready. Read it in %s.md.\n\n"
+        "Your monthly report for %s for %s is ready. Read it in %s.\n\n"
         "Amount due for %s: %s.\n\n"
         "The owner will follow up with a payment link.\n\n"
         "Thank you.\n"
-    ) % (repository, month, month, month, MONTHLY_PRICE)
+    ) % (repository, month, report_path, month, MONTHLY_PRICE)
 
 
 def watch_customer(record, customers_dir, client, date):
