@@ -437,3 +437,23 @@ Did not work: leaving the payment ask to hand-written mail let a report go out w
 Guard: P31
 
 Prevention (K-23): keep `MONTHLY_PRICE` as the one price constant in `scripts/customers_watch.py`, keep the Payment line in the Markdown report and the amount due in the `-mail.txt` body, and run `python3 -m unittest discover -s tests -q` after changing the report writer. Never drop the payment line or send mail from the workflow.
+
+## 2026-12-17 - monthly payment reminder had no owner issue (K-24) - pre-push-audit
+
+Seen: 2026-12-17
+
+Symptom: the monthly reports carried the payment ask, but nothing reminded the owner each month to collect.
+
+Status: closed.
+
+Cause (K-24): after K-23, `scripts/customers_watch.py` wrote the Payment line and mail body, but no workflow opened a monthly owner reminder. The owner had to remember to check every customer folder and collect the $19.77 payment by hand.
+
+Evidence: at commit `ea65320`, `.github/workflows/customers-watch.yml` wrote reports and mail bodies only, `docs/SERVICE-RUNBOOK.md` told the owner to send mail and collect payment by hand, and no workflow opened a monthly issue assigned to KingVacua.
+
+Fixed by: added `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml`. The workflow runs by hand and on day 1 at 07:45 UTC, after customers-watch. It lists every real customer folder except `EXAMPLE-`, opens one issue for the month assigned to KingVacua, and lists each folder, the amount due from `MONTHLY_PRICE`, the total due, and the mail body path to send with the payment link. If the issue already exists, it opens no second one. It sends no mail and takes no money. Updated `docs/SERVICE-RUNBOOK.md`, `docs/OPERATIONS.md`, `README.md`, and the generated runbook.
+
+Did not work: relying on the owner to remember the monthly collection left no tracked reminder and no total due.
+
+Guard: P32
+
+Prevention (K-24): keep `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` on day 1 after customers-watch, keep one issue per month assigned to KingVacua, and keep the amount due from `MONTHLY_PRICE`. Run `python3 -m unittest discover -s tests -q` after changing the reminder. Never open a second issue for the same month, send mail, or take money.
