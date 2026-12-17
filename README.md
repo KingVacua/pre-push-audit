@@ -75,11 +75,12 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflows.py` | Workflow checker — rules P1–P9 |
 | `scripts/hardening_rules.py` | Workflow checker — rules P11–P19, P33 and P34 |
 | `scripts/collect_rules.py` | Workflow checker — rule P20: a test the runner would skip |
-| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47 and P48; this is the entry point |
+| `scripts/check_all.py` | Runs every rule set, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47, P48 and P49; this is the entry point |
 | `scripts/knowledge_check.py` | CI knowledge base guard — rule P27: every K entry has all eight fields, a valid status, and a checker rule or manual reason; the P list has no gaps or duplicates |
 | `scripts/check_test_customers.py` | Test customer guard — rule P28: no test in `tests/` reads the live `customers/` folder or real customer data; use a temp folder or fixture and keep `EXAMPLE-` out of counts, status and strict checks |
 | `reports/no-automated-guard.md` | Causes with no automated check yet, newest first; written by `scripts/knowledge_check.py --write-report` |
 | `reports/cause-discovery-2026-12-17.md` | Cause discovery pass for the 14 days ending 2026-12-17: every failed main run, failing job/step, key log line and cause |
+| `reports/red-runs-2026-12-17.md` | Red runs outside the main head for the 7 days ending 2026-12-17: every failed/timed_out branch/event run, grouped by repo, workflow, failure line and cause; billing and quota runs dropped |
 | `reports/guard-breaks-2026-12-17.md` | Guard break audit: every P rule and wired checker with the break test that makes it fail and the damage it simulates; `tests/test_guard_breaks.py` fails when a rule or wired checker has no passing break row or its test is missing |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
@@ -103,6 +104,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflow_git.py` | Workflow git guard — rule P45: a push step with `persist-credentials: false` in this repo or a `self-check.yml` writes the local auth header before the push and unsets it after; every `git commit` has `git add` earlier in its step; every commit, rebase or pull with `--rebase` has all four git identity env keys or local `git config user.name` and `user.email`; findings name the file, line, job, step and K-35, K-36 or K-37 (`--clones` checks contract checkouts) |
 | `scripts/check_self_check_guard.py` | Self-check guard — rule P46: every `self_check.py` copy picks the dispatch target from the workflow `file` field, not the display `name`, and this repo keeps the display-name regression test; every local `.github/self-check/*.py` script used by `self-check.yml` exists, and a workflow that stages `status` creates its folder (or the script does); findings name the file, line and K-34 or K-38 (`--clones` checks contract checkouts) |
 | `scripts/check_vacuainterval_registry.py` | VacuaInterval registry guard — rule P47: every VacuaInterval workflow file has one card in `ecosystem/registry.json` and every card names a real workflow; card fields and tier are valid; `may_call` and `called_by` match direct local reusable calls; a workflow with a write scope or `git push` records non-empty `writes`; reviewed `WRITERS` in `ops/hosted-gate/checks/faults.py` equals the workflows with `contents: write` or `git push`; findings name the file, line and K-32 (`--clones` checks contract checkouts) |
+| `scripts/check_roles_bot.py` | Dependabot role actor guard — rule P49: repositories with a role check and Dependabot config must list `dependabot[bot]` with a role that grants `*`; findings name the file and K-39 (`--clones` checks contract checkouts) |
 | `scripts/check_privileged_writers.py` | VacuaInterval privileged-writer guard — rule P48: a workflow that writes the `environment-secret`, a `branch`, or `main` through the GitHub API must run its privileged write job only on `workflow_dispatch`, have an `owner-only` registry tier, and carry a plain review note naming what it writes and which token or secret it uses; narrower declared permissions appear in the finding as evidence; findings name the file, line, workflow and K-32 (`--clones` checks contract checkouts) |
 | `scripts/quota_failure.py` | Shared K-30 quota classifier: marks a failed job log as a GitHub API rate-limit failure only when its failure line matches 403 or 429 with a rate limit, a secondary rate limit, or `API rate limit exceeded`; test and build failures that mention the API stay real. Used by the failed-run readers |
 | `scripts/find_live_breaks.py` | Live-break guard — rule P40: reads `uptime/repos.txt`, compares failed runs on `main` with the current head of `main`, skips API rate-limit (quota) failures with one plain line, opens one issue per repo for a live break, and comments on and closes it when main is green again; `is_live_break(run, head_sha)` is the shared check function |
@@ -160,7 +162,7 @@ P1–P9 are in `scripts/check_workflows.py` and tested in `tests/test_check_work
 P11–P19, P33 and P34 are in `scripts/hardening_rules.py`.
 P20 is in `scripts/collect_rules.py` and tested in `tests/test_collect_rules.py`; it reads
 Python test files, not workflow YAML, so it sits in a file of its own.
-`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47 and P48.
+`scripts/check_all.py` runs all rule sets, including P25, P26, P27, P28, P33, P34, P35, P36, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47, P48 and P49.
 P10 is in `scripts/check_hook_drift.py` and P21 in `scripts/check_checker_drift.py`;
 both compare one file with the canonical copy in this repo, and the nightly run calls them.
 P22 is in `scripts/check_self_check_drift.py`; it compares every repo's self-check template
@@ -375,7 +377,8 @@ token or secret it uses. When the declared permissions block is narrower than
 the recorded writes, the finding includes that permissions block as evidence.
 `--clones DIR` also checks every repository in the contract that has a readable
 checkout in DIR. A finding names the file, line, workflow and K-32.
-A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24, P25, P42, P43, P44, P45, P46, P47 or P48 finding, and the
+P49 is in `scripts/check_roles_bot.py`; it skips repositories that do not have both `roles_check.py` and `.github/dependabot.yml` (or `.github/dependabot.yaml`). When a repository has both, `roles.json` must list the GitHub Actions bot actor `dependabot[bot]` as a member whose role has `*` so Dependabot pull requests that update `.github/workflows` action pins pass the role check instead of failing every run with `roles.json: member 'dependabot[bot]' is not listed (missing role)` (K-39). `--clones DIR` also checks every repository in the contract that has a readable checkout in DIR. A finding names the file, line and K-39.
+A run of these drift checks that stops with an error prints a P10, P21, P22, P23, P24, P25, P42, P43, P44, P45, P46, P47, P48 or P49 finding, and the
 nightly step prints one too, so a broken run fails the nightly run and never looks clean.
 The nightly run treats an error in P1–P20 the same way: a crash in `check_all.py` prints a
 `P1-P20` finding, and the step prints one when the run fails without a finding. The Monday
@@ -435,6 +438,7 @@ updates the issue.
 | P46 | Every `self_check.py` copy picks the dispatch target from the workflow `file` field, not the display `name`, and this repo keeps `test_a_display_name_with_a_space_never_reaches_the_url`; every local `.github/self-check/*.py` script named by `self-check.yml` exists; and a workflow that stages `status` has a folder creation step or a script that calls `os.makedirs(..., exist_ok=True)`. Repos without self-check are skipped; findings name the file, line and K-34 or K-38 (`check_self_check_guard.py`). |
 | P47 | Every VacuaInterval workflow file has one card in `ecosystem/registry.json` and every card names a real workflow; card fields and tier are valid; `may_call` and `called_by` match direct local `uses: ./.github/workflows/<file>` calls; a workflow with a write scope or `git push` has non-empty `writes`; and reviewed `WRITERS` in `ops/hosted-gate/checks/faults.py` equals workflows with `contents: write` or `git push`. Repos without the policy files are skipped; findings name the file, line and K-32 (`check_vacuainterval_registry.py`). |
 | P48 | A VacuaInterval privileged writer (`environment-secret`, `branch`, or a `main` GitHub API update from registry marks or workflow content) must run its privileged write job only on `workflow_dispatch` (read-only `push`/`pull_request` jobs are allowed only when every privileged job is dispatch-gated), use the `owner-only` tier, and carry a plain review note naming what it writes and which token or secret it uses; findings include the declared permissions block as evidence when it is narrower than the recorded writes and name the file, line, workflow and K-32 (`check_privileged_writers.py`). |
+| P49 | A repository with `roles_check.py` and `.github/dependabot.yml` lists `dependabot[bot]` in `roles.json` with a role that grants `*` so Dependabot workflow action-pin pull requests pass the role check; findings name the file, line and K-39 (`check_roles_bot.py`). |
 
 ## Payment ledger
 
