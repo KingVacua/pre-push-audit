@@ -17,10 +17,13 @@ are skipped. For the month it checks:
 
 Any gap is reported in one issue titled `Money cycle gap for <YYYY-MM>` with
 the marker `money-watchdog:<month>`, assigned to KingVacua, and one line per
-gap. If that marker issue already exists, the script opens no second issue and
-adds no comment unless the gap list changed; then it adds one comment line.
-When there are no gaps, it opens nothing. The script sends no mail, takes no
-money, and writes no repository files.
+gap. If that marker issue already exists and is open, the script opens no
+second issue. When the gap list changes, it updates the issue body and adds one
+short comment. When the gaps are the same, it does nothing. When the month has
+no gaps and the marker issue is open, it adds one short comment naming what was
+fixed and closes the issue. A closed marker issue is not reopened or commented
+on. When there are no gaps and no issue, it opens nothing. The script sends no
+mail, takes no money, and writes no repository files.
 
 Plain Python 3, no third-party packages.
 """
@@ -197,7 +200,7 @@ def render_body(month, gaps):
 
 
 class Client:
-    """Small GitHub API client for listing, opening and commenting on issues."""
+    """Small GitHub API client for listing, opening, updating and commenting on issues."""
 
     def __init__(self, token, base=API):
         self.token = token
@@ -236,11 +239,29 @@ class Client:
     def post(self, path, payload):
         return self.request("POST", path, payload=payload)
 
+    def patch(self, path, payload):
+        return self.request("PATCH", path, payload=payload)
+
+
+def close_comment(month, old_gaps):
+    """Build the one-line comment for a month that is now clean."""
+    if old_gaps:
+        return "Money cycle for %s is now clean. Fixed: %s" % (
+            month,
+            " ".join(old_gaps),
+        )
+    return "Money cycle for %s is now clean. All gaps are fixed." % month
+
+
+def update_comment(month, gaps):
+    """Build the one-line comment for a changed gap list."""
+    return "Money cycle gap for %s changed. %s" % (month, " ".join(gaps))
+
 
 def check_month(
     customers_dir, repo, month, client, dry_run=False, owner=DEFAULT_OWNER
 ):
-    """Check one month and open or update at most one watchdog issue."""
+    """Check one month and open, update or close at most one watchdog issue."""
     month = parse_month(month)
     owner = str(owner or DEFAULT_OWNER).strip() or DEFAULT_OWNER
     customers = owner_dues.list_customers(customers_dir)
@@ -261,13 +282,56 @@ def check_month(
     marker = issue_marker(month)
     existing = find_marker_issue(issues, marker)
 
+    if existing is not None and str(existing.get("state") or "open").lower() == "closed":
+        number = existing.get("number")
+        label = "#%s" % number if number else "an issue"
+        return {
+            "month": month,
+            "customers": customers,
+            "gaps": gaps,
+            "action": "none",
+            "issue": existing,
+            "line": "Issue %s for %s is closed; nothing done." % (label, month),
+        }
+
     if not gaps:
+        if existing is None:
+            return {
+                "month": month,
+                "customers": customers,
+                "gaps": [],
+                "action": "none",
+                "line": "Money cycle for %s is complete. No issue opened." % month,
+            }
+        number = existing.get("number")
+        label = "#%s" % number if number else "an issue"
+        old_gaps = body_gaps(existing.get("body"))
+        comment = close_comment(month, old_gaps)
+        if dry_run:
+            return {
+                "month": month,
+                "customers": customers,
+                "gaps": [],
+                "action": "dry-run-close",
+                "issue": existing,
+                "line": "Dry run: would close issue %s for %s and add one comment."
+                % (label, month),
+            }
+        if not number:
+            raise ApiError("the money watchdog issue has no number to close")
+        client.post(
+            "/repos/%s/issues/%s/comments" % (repo, number), {"body": comment}
+        )
+        client.patch(
+            "/repos/%s/issues/%s" % (repo, number), {"state": "closed"}
+        )
         return {
             "month": month,
             "customers": customers,
             "gaps": [],
-            "action": "none",
-            "line": "Money cycle for %s is complete. No issue opened." % month,
+            "action": "closed",
+            "issue": existing,
+            "line": "Closed issue %s for %s; the month is now clean." % (label, month),
         }
 
     body = render_body(month, gaps)
@@ -319,20 +383,23 @@ def check_month(
             "line": "Issue %s for %s already lists the same gaps; nothing added."
             % (label, month),
         }
+    comment = update_comment(month, gaps)
     if dry_run:
         return {
             "month": month,
             "customers": customers,
             "gaps": gaps,
-            "action": "dry-run-comment",
+            "action": "dry-run-update",
             "issue": existing,
-            "line": "Dry run: would comment one line on issue %s for %s because "
-            "the gap list changed (%d %s)."
+            "line": "Dry run: would update issue %s for %s and add one comment "
+            "because the gap list changed (%d %s)."
             % (label, month, len(gaps), "gap" if len(gaps) == 1 else "gaps"),
         }
     if not number:
-        raise ApiError("the money watchdog issue has no number for a comment")
-    comment = "Money cycle gap for %s changed. %s" % (month, " ".join(gaps))
+        raise ApiError("the money watchdog issue has no number to update")
+    client.patch(
+        "/repos/%s/issues/%s" % (repo, number), {"body": body}
+    )
     client.post(
         "/repos/%s/issues/%s/comments" % (repo, number), {"body": comment}
     )
@@ -340,9 +407,9 @@ def check_month(
         "month": month,
         "customers": customers,
         "gaps": gaps,
-        "action": "commented",
+        "action": "updated",
         "issue": existing,
-        "line": "Commented one line on issue %s for %s because the gap list changed."
+        "line": "Updated issue %s for %s and added one comment because the gap list changed."
         % (label, month),
     }
 

@@ -27,6 +27,7 @@ class FakeClient:
         self.get_response = get_response
         self.get_calls = []
         self.posts = []
+        self.patches = []
         self.opened = []
         self.comments = []
 
@@ -62,6 +63,19 @@ class FakeClient:
         self.issues.append(issue)
         return issue
 
+    def patch(self, path, payload):
+        parsed = urllib.parse.urlsplit(path)
+        parts = [part for part in parsed.path.split("/") if part]
+        if len(parts) != 5 or parts[0] != "repos" or parts[3] != "issues":
+            raise AssertionError("unexpected PATCH path: %s" % path)
+        self.patches.append((path, payload))
+        number = int(parts[4])
+        for issue in self.issues:
+            if issue.get("number") == number:
+                issue.update(payload)
+                return issue
+        raise AssertionError("no issue #%s to update" % number)
+
 
 def due_issue(month, state="open", number=50):
     return {
@@ -70,6 +84,17 @@ def due_issue(month, state="open", number=50):
         "body": "<!-- owner-dues:%s -->\n# Collect $19.77 from each customer for %s\n"
         % (month, month),
         "state": state,
+        "html_url": "https://github.com/%s/issues/%d" % (REPO, number),
+    }
+
+
+def gap_issue(month, gaps, state="open", number=100):
+    return {
+        "number": number,
+        "title": check_money_cycle.issue_title(month),
+        "body": check_money_cycle.render_body(month, gaps),
+        "state": state,
+        "assignees": ["KingVacua"],
         "html_url": "https://github.com/%s/issues/%d" % (REPO, number),
     }
 
@@ -130,6 +155,36 @@ class MoneyCycleTest(unittest.TestCase):
                 self.assertEqual(client.opened, [])
                 self.assertEqual(client.comments, [])
                 self.assertIn("is complete. No issue opened.", out)
+
+    def test_clean_month_with_no_issue_opens_nothing(self):
+        self.add_customer("acme-widgets")
+        client = FakeClient([due_issue(MONTH)])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.opened, [])
+        self.assertEqual(client.comments, [])
+        self.assertEqual(client.patches, [])
+        self.assertIn("is complete. No issue opened.", out)
+
+    def test_clean_month_closes_open_gap_issue_with_comment(self):
+        self.add_customer("acme-widgets")
+        old_gap = (
+            "Mail body missing or empty: "
+            "customers/acme-widgets/reports/2026-12-mail.txt."
+        )
+        client = FakeClient([due_issue(MONTH), gap_issue(MONTH, [old_gap])])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.opened, [])
+        self.assertEqual(len(client.comments), 1)
+        comment = client.comments[0]["body"]
+        self.assertNotIn("\n", comment)
+        self.assertIn("now clean", comment)
+        self.assertIn(old_gap, comment)
+        self.assertEqual(len(client.patches), 1)
+        self.assertEqual(client.patches[0][1], {"state": "closed"})
+        self.assertEqual(client.issues[1]["state"], "closed")
+        self.assertIn("Closed issue #100", out)
 
     def test_missing_mail_body_opens_one_issue_naming_the_path(self):
         self.add_customer("acme-widgets", mail_text=None)
@@ -213,6 +268,19 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertIn("already lists the same gaps; nothing added", second_out)
         self.assertNotEqual(first_out, second_out)
 
+    def test_same_gaps_does_nothing(self):
+        self.add_customer("acme-widgets", mail_text=None)
+        client = FakeClient([due_issue(MONTH)])
+        first_code, first_out, first_err = self.run_main(client)
+        self.assertEqual(first_code, 0, first_err)
+        self.assertEqual(len(client.opened), 1)
+        second_code, second_out, second_err = self.run_main(client)
+        self.assertEqual(second_code, 0, second_err)
+        self.assertEqual(len(client.opened), 1)
+        self.assertEqual(client.comments, [])
+        self.assertEqual(client.patches, [])
+        self.assertIn("already lists the same gaps; nothing added", second_out)
+
     def test_changed_gap_comments_one_line_on_the_existing_issue(self):
         self.add_customer("acme-widgets", report_text=None, mail_text=None)
         client = FakeClient([due_issue(MONTH)])
@@ -234,6 +302,68 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertIn("changed", comment)
         self.assertIn("acme-widgets/reports/2026-12-mail.txt", comment)
         self.assertNotIn("Report missing or empty", comment)
+
+    def test_changed_gaps_update_body_and_comment(self):
+        self.add_customer("acme-widgets", report_text=None, mail_text=None)
+        client = FakeClient([due_issue(MONTH)])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.opened), 1)
+        with open(
+            os.path.join(self.customers, "acme-widgets", "reports", MONTH + ".md"),
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            handle.write("# Monthly report\n")
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.opened), 1)
+        self.assertEqual(len(client.comments), 1)
+        comment = client.comments[0]["body"]
+        self.assertNotIn("\n", comment)
+        self.assertIn("changed", comment)
+        self.assertIn("acme-widgets/reports/2026-12-mail.txt", comment)
+        self.assertNotIn("Report missing or empty", comment)
+        self.assertEqual(len(client.patches), 1)
+        new_body = client.patches[0][1]["body"]
+        self.assertIn("<!-- money-watchdog:2026-12 -->", new_body)
+        self.assertIn(
+            "Mail body missing or empty: "
+            "customers/acme-widgets/reports/2026-12-mail.txt.",
+            new_body,
+        )
+        self.assertNotIn("Report missing or empty", new_body)
+        self.assertEqual(client.issues[-1]["body"], new_body)
+
+    def test_closed_gap_issue_is_not_reopened_or_commented(self):
+        self.add_customer("acme-widgets", mail_text=None)
+        old_gap = (
+            "Mail body missing or empty: "
+            "customers/acme-widgets/reports/2026-12-mail.txt."
+        )
+        client = FakeClient(
+            [due_issue(MONTH), gap_issue(MONTH, [old_gap], state="closed")]
+        )
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.opened, [])
+        self.assertEqual(client.comments, [])
+        self.assertEqual(client.patches, [])
+        self.assertIn("is closed; nothing done", out)
+        with open(
+            os.path.join(
+                self.customers, "acme-widgets", "reports", MONTH + "-mail.txt"
+            ),
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            handle.write("Amount due for 2026-12: $19.77 a month.\n")
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.opened, [])
+        self.assertEqual(client.comments, [])
+        self.assertEqual(client.patches, [])
+        self.assertIn("is closed; nothing done", out)
 
     def test_example_folder_is_skipped(self):
         self.add_customer(
@@ -281,6 +411,7 @@ class MoneyCycleTest(unittest.TestCase):
             workflow = handle.read()
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("cron: '15 12 1 * *'", workflow)
+        self.assertIn("cron: '15 18 1 * *'", workflow)
         self.assertIn("python3 scripts/check_money_cycle.py", workflow)
         self.assertIn("--owner KingVacua", workflow)
         self.assertIn("group: money-watchdog", workflow)
@@ -296,6 +427,19 @@ class MoneyCycleTest(unittest.TestCase):
                 text = handle.read()
             self.assertIn(".github/workflows/money-watchdog.yml", text)
             self.assertIn("scripts/check_money_cycle.py", text)
+        with open(
+            os.path.join(ROOT, "docs", "OPERATIONS.md"), encoding="utf-8"
+        ) as handle:
+            operations = handle.read()
+        self.assertIn(
+            "37 scheduled triggers across 28 scheduled workflow files", operations
+        )
+        self.assertIn("day 1 at 06:15 and 12:15", operations)
+        with open(
+            os.path.join(ROOT, "docs", "SERVICE-RUNBOOK.md"), encoding="utf-8"
+        ) as handle:
+            runbook = handle.read()
+        self.assertIn("12:15 UTC and 18:15 UTC", runbook)
 
 
 if __name__ == "__main__":
