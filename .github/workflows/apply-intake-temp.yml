@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - '.tmp-intake/**'
+      - '.github/workflows/apply-intake-temp.yml'
 
 permissions: {}
 
@@ -16,6 +17,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      workflows: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -51,5 +53,6 @@ jobs:
           git commit -q -m "Add customer intake workflow for service requests" -m "🤖 Generated with Codebuff" -m "Co-Authored-By: Codebuff <noreply@codebuff.com>"
           git config --local http.https://github.com/.extraheader \
             "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git pull --rebase --quiet origin main
           git push --quiet origin HEAD:feat/customer-intake
           git config --local --unset http.https://github.com/.extraheader
