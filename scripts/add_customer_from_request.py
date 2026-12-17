@@ -33,6 +33,8 @@ import urllib.parse
 import customer_scan
 
 PRICE_LINE = "$19.77 per month"
+MAX_NOTE_LENGTH = 2000
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 STATE_FILE = "state.txt"
 INDEX_FILE = "index.json"
 WAITING = "waiting for a first report"
@@ -306,6 +308,12 @@ def load_request(path):
         raise RequestError("Refused: the service request must be a JSON object.")
     repository = data.get("repository") or data.get("repo") or ""
     cleaned = clean_repository_address(repository)
+    slug = customer_scan.report_slug(cleaned)
+    if slug.upper().startswith(EXAMPLE_PREFIX):
+        raise RequestError(
+            "Refused: customer folder %s starts with EXAMPLE- and is reserved for the example customer."
+            % slug
+        )
     return {
         "name": str(data.get("name") or "").strip(),
         "email": str(data.get("email") or "").strip().lower(),
@@ -397,6 +405,14 @@ def add_customer(
     repository = clean_repository_address(
         request.get("repository") or request.get("repo") or ""
     )
+    email = str(request.get("email") or "").strip()
+    if email and not EMAIL_RE.fullmatch(email):
+        raise RequestError("Refused: email must be one plain address.")
+    note = str(request.get("note") or "").strip()
+    if len(note) > MAX_NOTE_LENGTH:
+        raise RequestError(
+            "Refused: note is longer than %d characters." % MAX_NOTE_LENGTH
+        )
     when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
     try:
         when = dt.date.fromisoformat(when).isoformat()

@@ -1,0 +1,168 @@
+# Purpose: Start customer onboarding from one service request and write its first report.
+# State: live
+# Event-driven only: repository_dispatch with type service-request, or manual
+# workflow_dispatch with the same request fields for testing. It takes the
+# untrusted dispatch payload, writes the allowed request fields to request.json,
+# and passes that file to scripts/add_customer_from_request.py --request. The
+# existing script checks are the only gate. A repeat request for a repository
+# that already has a customer folder is a plain no-op. It runs
+# scripts/first_report.py, prints the first report in the run summary, and
+# commits the customer folder, first report, index and state to main. It never
+# sends mail, takes payment or opens a pull request. Nothing under customers/ is
+# printed except the repository name, customer folder and first report.
+name: customer intake
+
+on:
+  repository_dispatch:
+    types: [service-request]
+  workflow_dispatch:
+    inputs:
+      name:
+        description: 'Customer name'
+        required: false
+        type: string
+      email:
+        description: 'Customer email'
+        required: false
+        type: string
+      repository:
+        description: 'Repository as owner/repo or GitHub URL'
+        required: true
+        type: string
+      note:
+        description: 'Request note'
+        required: false
+        type: string
+      site_reference_id:
+        description: 'Optional site reference id'
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: customer-intake
+  cancel-in-progress: false
+
+env:
+  GIT_AUTHOR_NAME: customer-intake
+  GIT_AUTHOR_EMAIL: customer-intake@invalid
+  GIT_COMMITTER_NAME: customer-intake
+  GIT_COMMITTER_EMAIL: customer-intake@invalid
+
+jobs:
+  intake:
+    name: Onboard one service request
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # commit the customer folder, first report and state
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the service request file
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CLIENT_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_EMAIL: ${{ inputs.email }}
+          INPUT_REPOSITORY: ${{ inputs.repository }}
+          INPUT_NOTE: ${{ inputs.note }}
+          INPUT_SITE_REFERENCE_ID: ${{ inputs.site_reference_id }}
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+
+          if os.environ.get("EVENT_NAME") == "repository_dispatch":
+              try:
+                  payload = json.loads(os.environ.get("CLIENT_PAYLOAD") or "{}")
+              except ValueError:
+                  payload = {}
+          else:
+              payload = {
+                  "name": os.environ.get("INPUT_NAME", ""),
+                  "email": os.environ.get("INPUT_EMAIL", ""),
+                  "repository": os.environ.get("INPUT_REPOSITORY", ""),
+                  "note": os.environ.get("INPUT_NOTE", ""),
+                  "site_reference_id": os.environ.get("INPUT_SITE_REFERENCE_ID", ""),
+              }
+          if not isinstance(payload, dict):
+              payload = {}
+          request = {}
+          for key in ("name", "email", "repository", "note", "site_reference_id"):
+              if key in payload and payload[key] is not None:
+                  request[key] = payload[key]
+          with open("request.json", "w", encoding="utf-8") as handle:
+              json.dump(request, handle)
+          PY
+
+      - name: Add the customer folder
+        id: customer
+        env:
+          REQUEST_PATH: request.json
+        run: |
+          set -Eeuo pipefail
+          refusal_file="$(mktemp)"
+          trap 'rm -f "$refusal_file"' EXIT
+          set +e
+          python3 scripts/add_customer_from_request.py \
+            --request "$REQUEST_PATH" \
+            --customers-dir customers \
+            --refuse-existing 2>"$refusal_file"
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            exit 0
+          fi
+          if [ "$code" -eq 2 ] && grep -qE '^Refused: .+ already has customer folder .+ in the index\.$' "$refusal_file"; then
+            detail="$(cat "$refusal_file")"
+            echo "Already onboarded: ${detail#Refused: } Nothing to do."
+            printf 'skip=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cat "$refusal_file" >&2
+          exit "$code"
+
+      - name: Write the first report
+        id: report
+        if: steps.customer.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ steps.customer.outputs.repository }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/first_report.py \
+            --repository "$REPOSITORY" \
+            --customers-dir customers
+
+      - name: Print the first report in the run summary
+        if: always() && steps.report.outcome == 'success'
+        env:
+          REPORT_PATH: ${{ steps.report.outputs.report_path }}
+        run: |
+          set -Eeuo pipefail
+          cat "$REPORT_PATH" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit the customer folder and state
+        if: steps.customer.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ steps.customer.outputs.repository }}
+        run: |
+          set -Eeuo pipefail
+          git add -- customers
+          if git diff --cached --quiet; then
+            echo "No customer change to commit."
+            exit 0
+          fi
+          git commit -q -m "customer-intake: add first report for ${REPOSITORY}"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git pull --rebase --quiet origin main
+          git push --quiet origin HEAD:main
+          git config --local --unset http.https://github.com/.extraheader
