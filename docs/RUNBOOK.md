@@ -264,7 +264,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: Dependabot PR role check failed because the bot actor was not listed.
 - Check first: 1) Open run 49753602331. 2) Run `python3 scripts/check_roles_bot.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `roles.json`, `scripts/check_all.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `roles.json`, `scripts/check_roles_bot.py`, `scripts/check_all.py`, `.github/workflows/check-workflows.yml` and 4 more in the entry
+- Fix in repo: `roles.json`, `scripts/check_all.py`, `scripts/check_roles_bot.py`, `.github/workflows/check-workflows.yml` and 4 more in the entry
 - Can it wait: ask Buffy
 
 ## Secrets or settings only you can create
