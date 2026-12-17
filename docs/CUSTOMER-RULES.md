@@ -1,6 +1,6 @@
 # Customer scan rules
 
-Date: 2026-12-16
+Date: 2026-12-17
 
 This page lists every rule the workflow report uses. Each finding shows its
 level, file, line, plain reason, and what to do.
@@ -90,6 +90,23 @@ A workflow whose only trigger is `workflow_call` is called by another
 workflow. It gets the permissions of the job that calls it, or the repository
 default if the caller sets none. Declaring only the permissions it needs at
 the top or on each job keeps the limit clear.
+
+## Monthly report and payment
+
+Each new monthly report has a plain `Payment:` line. It names the monthly
+price, the month the payment covers, and that the owner will send a payment
+link. The price is `$19.77 a month`.
+
+Next to each new report, the script writes a ready-to-send mail body at
+`customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt`. The message says the
+report is ready, gives the amount due for that month, and says the owner will
+follow up with a payment link.
+
+The workflow does not send mail and does not take money. The owner sends the
+mail body and the payment link by hand.
+
+Existing reports are not rewritten. Only new monthly reports get the Payment
+line and the mail body.
 
 ## Files that cannot be read
 

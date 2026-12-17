@@ -1,18 +1,18 @@
 # Service runbook
 
-Price: $19.77 per month for each repository.
+Price: $19.77 a month for each repository.
 
 Customer folder: `customers/<owner>-<repo>/`. Copy `customers/README.md` to
 `customers/<owner>-<repo>/README.md` and fill it in.
 
 - Onboard a customer: run `python3 scripts/add_customer_from_request.py --repository <owner>/<repo> --customers-dir customers && python3 scripts/first_report.py --repository <owner>/<repo> --customers-dir customers`, or run the `customer onboard` workflow with the repository address.
 - Read before sending: open `customers/<owner>-<repo>/FIRST-REPORT.md` and check its state; when the state says `needs access`, do not send a report.
-- Sending and payment stay with the owner: this service never sends mail and never takes money; send the report and collect the $19.77 monthly payment by hand.
+- Sending and payment stay with the owner: this service never sends mail and never takes money. Each new monthly report has a Payment line and a ready-to-send mail body at `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt`; the owner sends the mail body, sends the payment link, and collects the $19.77 payment by hand.
 
 ## Run from the GitHub app
 
 - Run from the app: open Actions and choose `customer scan` for one repository or `customer monthly` for every customer; click Run workflow, fill the inputs when asked, and tap Run workflow.
-- Monthly reports: open Actions and choose `customers watch` (`.github/workflows/customers-watch.yml`; it runs by hand and on day 1) or run `python3 scripts/customers_watch.py --customers-dir customers` to write only under `customers/<owner>-<repo>/reports/` (`<YYYY-MM>.md` and `.json`) for every customer folder except `EXAMPLE-`; read the one plain line for the customer before sending.
+- Monthly reports: open Actions and choose `customers watch` (`.github/workflows/customers-watch.yml`; it runs by hand and on day 1) or run `python3 scripts/customers_watch.py --customers-dir customers` to write only under `customers/<owner>-<repo>/reports/` (`<YYYY-MM>.md`, `.json`, and `-mail.txt`) for every customer folder except `EXAMPLE-`; read the one plain line, the Payment line, and the mail body before sending.
 - Choices: `report-only` keeps the report as a run artifact and makes no commit; `report-and-commit` writes the report and customer README to `main`.
 - Artifact: on `report-only`, open the finished run and download the `customer-report` artifact to send the report to the customer.
 
@@ -76,6 +76,12 @@ Customer folder: `customers/<owner>-<repo>/`. Copy `customers/README.md` to
 
 - Update `Last monthly report` in `customers/<owner>-<repo>/README.md` to
   today's date.
+- The monthly report has a `Payment:` line with the amount due and a note that
+  the owner will send a payment link. Next to the report,
+  `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt` holds a ready-to-send
+  mail body with the amount due and a note that the owner will follow up with
+  a payment link. The workflow sends no mail and takes no money; send the mail
+  body and collect the $19.77 payment by hand.
 - Send the customer the Markdown report and this line: "This month's report:
   read N workflow files, found N findings, worst level X."
 - Run `python3 scripts/customer_status.py --strict` once a month; it exits 1
