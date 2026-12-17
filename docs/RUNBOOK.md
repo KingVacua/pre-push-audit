@@ -227,37 +227,37 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-34 - self-check dispatch used workflow display name in URL
 - What you see: self-check dispatch used workflow display name in URL.
-- Check first: 1) Open run 49399594431. 2) Check `scripts/self_check.py`.
+- Check first: 1) Open run 49399594431. 2) Run `python3 scripts/check_self_check_guard.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `scripts/check_all.py`, `.github/workflows/check-workflows.yml`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/self_check.py`
+- Fix in repo: `scripts/check_self_check_guard.py`, `scripts/check_all.py`, `.github/workflows/check-workflows.yml`, `scripts/self_check.py`
 - Can it wait: ask Buffy
 
 ### K-35 - git push through GIT_CONFIG_* env failed authentication
 - What you see: git push through GIT_CONFIG_* env failed authentication.
-- Check first: 1) Check `tests/test_self_check.py`. 2) ask Buffy
+- Check first: 1) Check `tests/test_self_check.py`. 2) Run `python3 scripts/check_workflow_git.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `scripts/check_all.py`, `.github/workflows/check-workflows.yml`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: ask Buffy
+- Fix in repo: `scripts/check_workflow_git.py`, `scripts/check_all.py`, `.github/workflows/check-workflows.yml`
 - Can it wait: ask Buffy
 
 ### K-36 - self-check keepalive committed without staging its file
 - What you see: self-check keepalive committed without staging its file.
-- Check first: 1) Open run 49399594431 (step `Add one line to the keepalive file`). 2) Run `python3 -m unittest tests/test_self_check.py`. 3) Check `.github/keepalive.md`.
+- Check first: 1) Open run 49399594431 (step `Add one line to the keepalive file`). 2) Run `python3 -m unittest tests/test_self_check.py` and `python3 scripts/check_workflow_git.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `.github/keepalive.md`, `scripts/check_all.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `.github/keepalive.md`, `tests/test_self_check.py`
+- Fix in repo: `.github/keepalive.md`, `scripts/check_workflow_git.py`, `scripts/check_all.py`, `.github/workflows/check-workflows.yml` and 1 more in the entry
 - Can it wait: ask Buffy
 
 ### K-37 - self-check commit failed with empty git identity after rebase
 - What you see: self-check commit failed with empty git identity after rebase.
-- Check first: 1) Open run 49401683768 (step `Commit the status file when it changed`). 2) ask Buffy
+- Check first: 1) Open run 49401683768 (step `Commit the status file when it changed`). 2) Run `python3 scripts/check_workflow_git.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `scripts/check_all.py`, `.github/workflows/check-workflows.yml`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: ask Buffy
+- Fix in repo: `scripts/check_workflow_git.py`, `scripts/check_all.py`, `.github/workflows/check-workflows.yml`
 - Can it wait: ask Buffy
 
 ### K-38 - first live self-check ran before script and status folder existed
 - What you see: first live self-check ran before script and status folder existed.
-- Check first: 1) Open run 49402678809. 2) Run `python3 -m unittest tests/test_self_check.py`. 3) Check `.github/self-check/self_check.py`.
+- Check first: 1) Open run 49402678809. 2) Run `python3 -m unittest tests/test_self_check.py` and `python3 scripts/check_self_check_guard.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `.github/self-check/self_check.py`, `scripts/check_all.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `.github/self-check/self_check.py`, `.github/workflows/self-check.yml`, `tests/test_self_check.py`
+- Fix in repo: `.github/self-check/self_check.py`, `scripts/check_self_check_guard.py`, `scripts/check_all.py`, `.github/workflows/check-workflows.yml` and 2 more in the entry
 - Can it wait: ask Buffy
 
 ## Secrets or settings only you can create

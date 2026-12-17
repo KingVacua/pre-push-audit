@@ -514,7 +514,7 @@ Fixed by: the owner restored GitHub Actions billing and the spending limit. No r
 
 Did not work: rerunning the workflows or editing workflow files did not work while the account block was active; every job stopped before it started.
 
-Guard: manual - GitHub account billing and spending limits are outside the repository, and workflow checks cannot read account billing.
+Guard: manual - waits on Jermont to fix the GitHub Actions billing or spending limit; it is outside the repository.
 
 Prevention (K-27): when many jobs fail before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears. Do not debug a step log or weaken a workflow for this message. Before adding more scheduled workflows, confirm the payment method and Actions spending limit are active.
 
@@ -574,7 +574,7 @@ Fixed by: commit ee773125e27cbff2ec88c3668273751b1b8429c0 and PR #16 fetch the c
 
 Did not work: retrying at the same time or increasing the timeout did not work; the shared API quota still returned 403.
 
-Guard: manual - the public GitHub API quota depends on the shared runner IP and cannot be predicted by a repository check; a reviewer checks the fetch uses a direct archive or raw URL (or an authenticated token) and treats 403 as a quota error.
+Guard: manual - waits on a live tokenless fetch from a shared runner; the public API quota depends on the runner IP, not the repository.
 
 Prevention (K-30): fetch public canon source from `github.com/<owner>/<repo>/archive/...` or a raw URL, not an unauthenticated `api.github.com` contents endpoint. If a token is needed, read it from env and never log it. On HTTP 403, check the rate-limit headers and wait or fall back; do not report the source as missing. Run the canon check from a runner with no token before merging.
 
@@ -614,7 +614,7 @@ Fixed by: commit 299e4d589addcd83423cd66f1bfc0984290367f4 (2026-12-14T10:15:38Z)
 
 Did not work: rerunning the gates did not work while the cards were missing on main; keeping the entry only in an unmerged or closed pull request did not satisfy the gates.
 
-Guard: manual - the repository-local registry and reviewed-writer list need a person to review what a new workflow reads and writes; a generic checker cannot approve a new writer or infer its scope.
+Guard: manual - waits on a person to review what each VacuaInterval workflow reads and writes and update its registry card and reviewed-writer entry in another repository.
 
 Prevention (K-32): in the same change that adds or changes a workflow in VacuaInterval, add or update its card in `ecosystem/registry.json` and, when it writes, add it to reviewed `WRITERS` with a comment in `ops/hosted-gate/checks/faults.py`; add a `concurrency:` block with `cancel-in-progress: false`. Run `python3 ecosystem/lint_workflows.py` and `python3 ops/hosted-gate/checks/faults.py` before merge. Never weaken or silence the registry or the reviewed-writer list.
 
@@ -634,7 +634,7 @@ Fixed by: commit 755dde1f8775757982412b025dd3709d509aae1f `Skip the Notion compa
 
 Did not work: exiting 1 or 2 with a request to create the secret did not work because the token is optional and the file check is public.
 
-Guard: manual - a secret-backed compare is optional and repository settings decide whether the key exists; the reviewer must verify the compare is gated and the file-only check still runs, while P39 covers only public-data or optional-token script guards.
+Guard: manual - waits on a NOTION_TOKEN Jermont holds to test the optional Notion compare path.
 
 Prevention (K-33): split the workflow into a tokenless file check that always runs and a compare step gated by `if: steps.<id>.outputs.on == 'true'`. When the token is absent, print one notice saying the compare is skipped, exit 0 and keep the file check result. Never exit nonzero or report the compare as passed when the token is absent; test with the token unset.
 
@@ -650,13 +650,13 @@ Cause (K-34): the dispatch URL was built from the workflow display name instead 
 
 Evidence: run 49399594431, Orca job `Self-check and heal`, log `http.client.InvalidURL: URL can't contain control characters. '/repos/KingVacua/Orca/actions/workflows/Apollyon heartbeat/dispatches' (found at least ' ')`; run 49403442107, VacuaInterval job `Self-check and heal`, log `... '/repos/KingVacua/VacuaInterval/actions/workflows/Apollyon read-only observer/dispatches' (found at least ' ')`; run 49404754200 has the same VacuaInterval line. `tests/test_self_check.py` has `test_a_display_name_with_a_space_never_reaches_the_url`.
 
-Fixed by: Orca commit 71799a65010992824af4e83ee4f3ff4ff6be48fc and VacuaInterval commit 339281966e8fb03a92dbb94fe75e21733124d774 dispatch by workflow file name; the canonical self-check test covers display names with spaces.
+Fixed by: Orca commit 71799a65010992824af4e83ee4f3ff4ff6be48fc and VacuaInterval commit 339281966e8fb03a92dbb94fe75e21733124d774 dispatch by workflow file name; the canonical self-check test covers display names with spaces. Added `scripts/check_self_check_guard.py` (P46) with tests, wired into `scripts/check_all.py` and the nightly `.github/workflows/check-workflows.yml`; it reports 0 findings on this repository and all 18 contract clones.
 
 Did not work: URL-encoding the display name or renaming the workflow was not a general fix; the API takes the workflow file name.
 
-Guard: manual - the dispatch URL is built in the self-check script and covered by tests/test_self_check.py, but no P rule checks that test or URL construction when the template changes.
+Guard: P46
 
-Prevention (K-34): dispatch with the workflow file name or path, never the display name; encode path segments; keep `test_a_display_name_with_a_space_never_reaches_the_url`. When canonical `scripts/self_check.py` changes, copy it and re-render every workflow with P22.
+Prevention (K-34): dispatch with the workflow file name or path, never the display name; encode path segments; keep `test_a_display_name_with_a_space_never_reaches_the_url`. When canonical `scripts/self_check.py` changes, copy it and re-render every workflow with P22. Run `python3 scripts/check_self_check_guard.py <repo-root> --repo-name KingVacua/<repo>` after a self-check script or test change; P46 fails a dispatch target that is not taken from `file` and a missing display-name test.
 
 ## 2026-12-17 - git push through GIT_CONFIG_* env failed authentication (K-35) - Orca, pre-push-audit
 
@@ -670,13 +670,13 @@ Cause (K-35): the workflows passed the git authorization header through `GIT_CON
 
 Evidence: both logs show `fatal: could not read Username for 'https://github.com': No such device or address` and exit 128. Orca commit a6fa4ec75a14a15ac9a06b7b26901d8448f7c46c and pre-push-audit commits a3ce3d6 and fc483da replace `GIT_CONFIG_*` exports with `git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ..."`, then unset the header after push. `tests/test_self_check.py` checks the rendered workflow contains the local config header.
 
-Fixed by: Orca a6fa4ec75a14a15ac9a06b7b26901d8448f7c46c and pre-push-audit fc483da (canonical self-check a3ce3d6) write the header with `git config --local` from an env token and clear it after push.
+Fixed by: Orca a6fa4ec75a14a15ac9a06b7b26901d8448f7c46c and pre-push-audit fc483da (canonical self-check a3ce3d6) write the header with `git config --local` from an env token and clear it after push. Added `scripts/check_workflow_git.py` (P45) with tests, wired into `scripts/check_all.py` and the nightly `.github/workflows/check-workflows.yml`; it reports 0 findings on this repository and all 18 contract clones.
 
 Did not work: passing the token through `GIT_CONFIG_*` environment did not authenticate the push; putting the token in the URL or command line would expose it and is not allowed.
 
-Guard: manual - git credential handling depends on runtime; tests/test_self_check.py checks the self-check template, but no P rule checks that every pushing workflow uses a local config header and clears it.
+Guard: P45
 
-Prevention (K-35): write `http.https://github.com/.extraheader` with `git config --local` using a token from env, never on argv, and unset it on exit. Do not rely on `GIT_CONFIG_*` env for git push. Keep the rendered self-check test that checks the local config header; dry-run a push step before enabling it.
+Prevention (K-35): write `http.https://github.com/.extraheader` with `git config --local` using a token from env, never on argv, and unset it on exit. Do not rely on `GIT_CONFIG_*` env for git push. Keep the rendered self-check test that checks the local config header; dry-run a push step before enabling it. Run `python3 scripts/check_workflow_git.py <repo-root> --repo-name KingVacua/<repo>` after a push step change; P45 fails a push with `persist-credentials: false` that misses the local header, misses the unset, or uses `GIT_CONFIG_*` env.
 
 ## 2026-12-17 - self-check keepalive committed without staging its file (K-36) - Orca
 
@@ -690,13 +690,13 @@ Cause (K-36): the workflow edited `.github/keepalive.md` and ran `git commit` wi
 
 Evidence: run 49399594431, job `Monthly keepalive`, step `Add one line to the keepalive file`, log line `no changes added to commit (use "git add" and/or "git commit -a")` and exit 1. Orca commit 71799a65010992824af4e83ee4f3ff4ff6be48fc adds `git add -- .github/keepalive.md` before commit; `tests/test_self_check.py::test_the_rendered_keepalive_step_stages_the_file_before_committing` asserts it in the rendered workflow.
 
-Fixed by: Orca commit 71799a65010992824af4e83ee4f3ff4ff6be48fc; the canonical self-check template now stages `.github/keepalive.md` and the rendered-workflow test covers it.
+Fixed by: Orca commit 71799a65010992824af4e83ee4f3ff4ff6be48fc; the canonical self-check template now stages `.github/keepalive.md` and the rendered-workflow test covers it. Added `scripts/check_workflow_git.py` (P45) with tests, wired into `scripts/check_all.py` and the nightly `.github/workflows/check-workflows.yml`; it reports 0 findings on this repository and all 18 contract clones.
 
 Did not work: rerunning or changing the commit message did not work because the file was never staged.
 
-Guard: manual - staging is inside the rendered self-check workflow and covered by tests/test_self_check.py, but no P rule checks that the test or the staging line stays.
+Guard: P45
 
-Prevention (K-36): always `git add -- <changed path>` or `git add -A -- status` before commit; keep the rendered keepalive staging test; when the canonical template changes, copy it and re-render via P22, then run `python3 -m unittest tests/test_self_check.py`.
+Prevention (K-36): always `git add -- <changed path>` or `git add -A -- status` before commit; keep the rendered keepalive staging test; when the canonical template changes, copy it and re-render via P22, then run `python3 -m unittest tests/test_self_check.py`. Run `python3 scripts/check_workflow_git.py <repo-root> --repo-name KingVacua/<repo>` after a commit step change; P45 fails a `git commit` with no `git add` earlier in the same step.
 
 ## 2026-12-17 - self-check commit failed with empty git identity after rebase (K-37) - Orca
 
@@ -710,13 +710,13 @@ Cause (K-37): after `git pull --rebase` was added, the rebase/commit step needed
 
 Evidence: run 49401683768, job `Self-check and heal`, step `Commit the status file when it changed`, commit 907f0b0, log line `fatal: empty ident name (for <runner@...>) not allowed` and exit 128. Orca commit cdc0fff06fdfc73a8afa26bf389e38c9c02945b1 sets `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in workflow env; canonical commit 53098fca7cb7d0106848baeda879512f650781ea does the same, and `tests/test_self_check.py` asserts all four keys in the rendered workflow.
 
-Fixed by: Orca cdc0fff06fdfc73a8afa26bf389e38c9c02945b1 and canonical 53098fca7cb7d0106848baeda879512f650781ea set the four git identity environment variables before commit/rebase; the rendered test covers them.
+Fixed by: Orca cdc0fff06fdfc73a8afa26bf389e38c9c02945b1 and canonical 53098fca7cb7d0106848baeda879512f650781ea set the four git identity environment variables before commit/rebase; the rendered test covers them. Added `scripts/check_workflow_git.py` (P45) with tests, wired into `scripts/check_all.py` and the nightly `.github/workflows/check-workflows.yml`; it reports 0 findings on this repository and all 18 contract clones.
 
 Did not work: passing `-c user.name` only on `git commit` did not cover the rebase step, and the runner had no global git identity.
 
-Guard: manual - git identity at runtime comes from workflow env; tests/test_self_check.py checks the rendered keys, but no P rule enforces env identity on all commit or rebase steps.
+Guard: P45
 
-Prevention (K-37): set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in workflow or job env before any commit or rebase. Do not rely on runner global git config; keep the rendered test asserting all four keys.
+Prevention (K-37): set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in workflow or job env before any commit or rebase. Do not rely on runner global git config; keep the rendered test asserting all four keys. Run `python3 scripts/check_workflow_git.py <repo-root> --repo-name KingVacua/<repo>` after an identity change; P45 fails a commit, rebase or pull with `--rebase` that lacks any of the four identity env keys or local `git config user.name` and `user.email` earlier in the step.
 
 ## 2026-12-17 - first live self-check ran before script and status folder existed (K-38) - VacuaInterval
 
@@ -730,11 +730,11 @@ Cause (K-38): `.github/workflows/self-check.yml` landed in commit a6cb8ff at 21:
 
 Evidence: run 49402678809, job `Monthly keepalive`, log `python3: can't open file '.../.github/self-check/self_check.py': [Errno 2] No such file or directory` and exit 2; job `Self-check and heal`, log `fatal: pathspec 'status' did not match any files` and exit 128. Commits: a6cb8ff added workflow, d5cac6e6c9d569769c0376764a0a1e9dcb9b346d added the script, 5a4d058d036a48cba8d0563bcf0b242d4a07ccba added `mkdir -p` for the status and state folders.
 
-Fixed by: commit d5cac6e6c9d569769c0376764a0a1e9dcb9b346d added `.github/self-check/self_check.py`; commit 5a4d058d036a48cba8d0563bcf0b242d4a07ccba made the workflow create the status and state folders before the first run. The canonical template stages the whole status folder and the rendered tests cover it.
+Fixed by: commit d5cac6e6c9d569769c0376764a0a1e9dcb9b346d added `.github/self-check/self_check.py`; commit 5a4d058d036a48cba8d0563bcf0b242d4a07ccba made the workflow create the status and state folders before the first run. The canonical template stages the whole status folder and the rendered tests cover it. Added `scripts/check_self_check_guard.py` (P46) with tests, wired into `scripts/check_all.py` and the nightly `.github/workflows/check-workflows.yml`; it reports 0 findings on this repository and all 18 contract clones.
 
 Did not work: adding the workflow before the script or status folder broke the first live run; adding only the script still left no status folder.
 
-Guard: manual - the first live run depends on the workflow, script and status folder landing together; P22 catches drift on the next checker run, but only a same-change review prevents the first-run failure.
+Guard: P46
 
-Prevention (K-38): add `.github/workflows/self-check.yml`, `.github/self-check/self_check.py` and the `mkdir -p "$(dirname "$SELF_CHECK_STATUS")" "$(dirname "$SELF_CHECK_STATE")"` line (or equivalent) in one change. Copy the canonical script with P22, run `python3 -m unittest tests/test_self_check.py`, and check the first run on main after enabling the workflow.
+Prevention (K-38): add `.github/workflows/self-check.yml`, `.github/self-check/self_check.py` and the `mkdir -p "$(dirname "$SELF_CHECK_STATUS")" "$(dirname "$SELF_CHECK_STATE")"` line (or equivalent) in one change. Copy the canonical script with P22, run `python3 -m unittest tests/test_self_check.py`, and check the first run on main after enabling the workflow. Run `python3 scripts/check_self_check_guard.py <repo-root> --repo-name KingVacua/<repo>` after a self-check workflow change; P46 fails a missing local self-check script and a staged `status` folder with no creation step.
 
