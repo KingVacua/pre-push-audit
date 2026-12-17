@@ -16,7 +16,9 @@ are skipped. For the month it checks:
    and holds the amount line for the month, the customer repository name, and
    the payment-link line;
 4. an owner dues issue for the month exists, open or closed, found through the
-   GitHub issues API by the `owner-dues:<month>` marker.
+   GitHub issues API by the `owner-dues:<month>` marker, is assigned to
+   KingVacua, has the expected title built from `MONTHLY_PRICE`, and lists
+   every real customer folder in its body.
 
 Any gap is reported in one issue titled `Money cycle gap for <YYYY-MM>` with
 the marker `money-watchdog:<month>`, assigned to KingVacua, and one line per
@@ -144,6 +146,32 @@ def due_line(month):
     return "Amount due for %s: %s." % (month, MONTHLY_PRICE)
 
 
+def issue_assigned_to(issue, owner):
+    """True when the issue has the given owner in its assignees."""
+    names = []
+    for item in issue.get("assignees") or []:
+        if isinstance(item, dict):
+            login = item.get("login")
+        else:
+            login = item
+        if login:
+            names.append(str(login))
+    assignee = issue.get("assignee")
+    if isinstance(assignee, dict) and assignee.get("login"):
+        names.append(str(assignee["login"]))
+    wanted = str(owner or "").casefold()
+    return any(name.casefold() == wanted for name in names)
+
+
+def body_names_folder(body, folder):
+    """True when the issue body names one customer folder."""
+    text = str(body or "")
+    if "customers/%s/" % folder in text:
+        return True
+    pattern = r"(?<![A-Za-z0-9._-])%s(?![A-Za-z0-9._-])" % re.escape(folder)
+    return re.search(pattern, text) is not None
+
+
 def find_marker_issue(issues, marker):
     """Return the first issue whose body holds the marker, or None."""
     for issue in issues:
@@ -197,8 +225,11 @@ def list_issues(client, repo):
     return issues
 
 
-def find_gaps(customers_dir, month, customers, dues_issue_present):
+def find_gaps(customers_dir, month, customers, dues_issue_present, dues_issue=None):
     """Return one plain line per gap for the month."""
+    if isinstance(dues_issue_present, dict) and dues_issue is None:
+        dues_issue = dues_issue_present
+        dues_issue_present = True
     gaps = []
     for folder in customers:
         reports = "customers/%s/reports" % folder
@@ -249,6 +280,25 @@ def find_gaps(customers_dir, month, customers, dues_issue_present):
             "Owner dues issue missing: expected an issue with marker %s and "
             'title "%s".' % (owner_dues.MARKER % month, owner_dues.issue_title(month))
         )
+    elif customers and isinstance(dues_issue, dict):
+        expected_title = owner_dues.issue_title(month)
+        actual_title = str(dues_issue.get("title") or "")
+        if actual_title != expected_title:
+            gaps.append(
+                'Owner dues issue has wrong title: expected "%s", got "%s".'
+                % (expected_title, actual_title)
+            )
+        if not issue_assigned_to(dues_issue, DEFAULT_OWNER):
+            gaps.append(
+                "Owner dues issue is not assigned to %s." % DEFAULT_OWNER
+            )
+        body = str(dues_issue.get("body") or "")
+        for folder in customers:
+            if not body_names_folder(body, folder):
+                gaps.append(
+                    "Owner dues issue body is missing customer folder "
+                    "customers/%s/." % folder
+                )
     return gaps
 
 
@@ -352,7 +402,13 @@ def check_month(
     issues = list_issues(client, repo)
     dues_marker = owner_dues.MARKER % month
     dues_issue = find_marker_issue(issues, dues_marker)
-    gaps = find_gaps(customers_dir, month, customers, dues_issue is not None)
+    gaps = find_gaps(
+        customers_dir,
+        month,
+        customers,
+        dues_issue is not None,
+        dues_issue=dues_issue,
+    )
     title = issue_title(month)
     marker = issue_marker(month)
     existing = find_marker_issue(issues, marker)
