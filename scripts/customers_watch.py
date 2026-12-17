@@ -7,12 +7,14 @@ Usage:
 
 The script reads every real customer folder through `customer_status.py`,
 skips the made-up `EXAMPLE-` folder, scans the customer repository with
-`customer_scan.py`, and writes `customers/<owner>-<repo>/reports/<YYYY-MM>.md`
-and a matching `.json` file with the scan data.
+`customer_scan.py`, and writes `customers/<owner>-<repo>/reports/<YYYY-MM>.md`,
+a matching `.json` file with the scan data, and a ready-to-send
+`<YYYY-MM>-mail.txt` body next to the report.
 
 Each report compares the findings with the previous monthly report: findings
-fixed, findings still open, findings new, the worst finding, and one plain line
-for the customer. The script writes only under
+fixed, findings still open, findings new, the worst finding, one plain line
+for the customer, and a Payment line with the amount due and a note that the
+owner will send a payment link. The script writes only under
 `customers/<owner>-<repo>/reports/`. It never sends mail and never takes
 payment.
 
@@ -34,6 +36,7 @@ import customer_scan
 import customer_status
 import customer_trial
 
+MONTHLY_PRICE = "$19.77 a month"
 REPORT_MONTH = re.compile(r"^(\d{4}-\d{2})\.(?:json|md)$")
 BULLET = re.compile(
     r"^- (High|Medium|Low): (.*?) — `([^`]+)`, line (\d+)\.\s*(.*)$"
@@ -260,6 +263,14 @@ def worst_text(row):
     )
 
 
+def payment_line(month):
+    """One plain payment line for a monthly report."""
+    return "Payment: %s is due for %s. The owner will send a payment link." % (
+        MONTHLY_PRICE,
+        month,
+    )
+
+
 def customer_line(repository, month, counts, comparison, worst, has_previous):
     """One plain line for the customer."""
     parts = [
@@ -316,6 +327,7 @@ def build_report(result, month, previous_month, comparison):
         },
         "worst_finding": worst,
         "customer_line": line,
+        "payment_line": payment_line(month),
         "findings": current,
         "fixed": comparison["fixed"],
         "still_open": comparison["still_open"],
@@ -334,6 +346,7 @@ def render_markdown(report):
         "Date: %s" % report["date"],
         "Previous report: %s"
         % (report["previous_month"] or "none (first monthly report)"),
+        report.get("payment_line") or payment_line(report["month"]),
         "",
         "## One plain line for the customer",
         "",
@@ -402,6 +415,19 @@ def render_markdown(report):
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_mail(report):
+    """Render one short ready-to-send mail body for a monthly report."""
+    month = report["month"]
+    repository = report["repository"]
+    return (
+        "Hello,\n\n"
+        "Your monthly report for %s for %s is ready. Read it in %s.md.\n\n"
+        "Amount due for %s: %s.\n\n"
+        "The owner will follow up with a payment link.\n\n"
+        "Thank you.\n"
+    ) % (repository, month, month, month, MONTHLY_PRICE)
+
+
 def watch_customer(record, customers_dir, client, date):
     """Scan one customer and write its monthly report."""
     repository = customer_dispatch.repo_from_record(record)
@@ -417,11 +443,14 @@ def watch_customer(record, customers_dir, client, date):
     os.makedirs(reports_dir, exist_ok=True)
     markdown_path = os.path.join(reports_dir, month + ".md")
     json_path = os.path.join(reports_dir, month + ".json")
+    mail_path = os.path.join(reports_dir, month + "-mail.txt")
     with open(markdown_path, "w", encoding="utf-8") as handle:
         handle.write(render_markdown(report))
     with open(json_path, "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
         handle.write("\n")
+    with open(mail_path, "w", encoding="utf-8") as handle:
+        handle.write(render_mail(report))
 
     return {
         "folder": record["folder"],
@@ -430,6 +459,7 @@ def watch_customer(record, customers_dir, client, date):
         "report": report,
         "markdown_path": markdown_path,
         "json_path": json_path,
+        "mail_path": mail_path,
         "line": "Repository: %s. Month: %s. Findings: %d (High %d, Medium %d, Low %d). "
         "Findings fixed: %d. Findings still open: %d. Findings new: %d. "
         "Worst level: %s. Report: %s"

@@ -244,6 +244,33 @@ class CustomersWatchTest(unittest.TestCase):
         self.assertNotIn("example-owner/example-repo", out)
         self.assertEqual(snapshot(example), before)
         self.assertFalse(os.path.exists(os.path.join(example, "reports")))
+        self.assertFalse(os.path.exists(os.path.join(example, "reports", "2026-12-mail.txt")))
+
+    def test_new_report_has_payment_line_and_ready_to_send_mail_body(self):
+        code, out, err = self.run_main("2026-11-01")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertEqual(customers_watch.MONTHLY_PRICE, "$19.77 a month")
+        reports = os.path.join(self.folder, "reports")
+        with open(os.path.join(reports, "2026-11.md"), encoding="utf-8") as handle:
+            report = handle.read()
+        self.assertIn(
+            "Payment: $19.77 a month is due for 2026-11. The owner will send a payment link.",
+            report.splitlines(),
+        )
+        mail_path = os.path.join(reports, "2026-11-mail.txt")
+        self.assertTrue(os.path.isfile(mail_path))
+        with open(mail_path, encoding="utf-8") as handle:
+            mail = handle.read()
+        self.assertIn("Your monthly report for acme/widgets for 2026-11 is ready.", mail)
+        self.assertIn("Amount due for 2026-11: $19.77 a month.", mail)
+        self.assertIn("The owner will follow up with a payment link.", mail)
+        with open(os.path.join(reports, "2026-11.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        self.assertEqual(
+            data["payment_line"],
+            "Payment: $19.77 a month is due for 2026-11. The owner will send a payment link.",
+        )
 
     def test_report_writes_only_under_the_customer_reports_folder(self):
         before = snapshot(self.customers)
@@ -259,6 +286,7 @@ class CustomersWatchTest(unittest.TestCase):
         self.assertEqual(
             changed,
             [
+                "acme-widgets/reports/2026-11-mail.txt",
                 "acme-widgets/reports/2026-11.json",
                 "acme-widgets/reports/2026-11.md",
             ],
@@ -273,6 +301,8 @@ class CustomersWatchTest(unittest.TestCase):
             first_markdown = handle.read()
         with open(os.path.join(reports, "2026-11.json"), encoding="utf-8") as handle:
             first_json = handle.read()
+        with open(os.path.join(reports, "2026-11-mail.txt"), encoding="utf-8") as handle:
+            first_mail = handle.read()
         code, second_out, err = self.run_main("2026-11-01")
         self.assertEqual(code, 0, err)
         self.assertEqual(second_out, out)
@@ -280,6 +310,8 @@ class CustomersWatchTest(unittest.TestCase):
             self.assertEqual(handle.read(), first_markdown)
         with open(os.path.join(reports, "2026-11.json"), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), first_json)
+        with open(os.path.join(reports, "2026-11-mail.txt"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), first_mail)
 
     def test_missing_customers_folder_fails_loudly(self):
         missing = os.path.join(self.tmp.name, "missing-customers")

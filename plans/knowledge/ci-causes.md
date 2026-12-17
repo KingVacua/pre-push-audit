@@ -417,3 +417,23 @@ Did not work: relying on manual review and the scheduled-workflow list did not c
 Guard: P30
 
 Prevention (K-22): keep `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py` named in `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md`, and keep the workflow calling the report script. Run `python3 scripts/operations_check.py` after changing the workflow, script, or docs; never remove the required-reference checks.
+
+## 2026-12-17 - monthly customer report had no payment ask or ready-to-send mail body (K-23) - pre-push-audit
+
+Seen: 2026-12-17
+
+Symptom: a new monthly report had findings but no Payment line and no ready-to-send mail body for the customer.
+
+Status: closed.
+
+Cause (K-23): `scripts/customers_watch.py` wrote only the Markdown report and JSON data. The $19.77 monthly price lived in other customer scripts, not in the monthly report writer, so the payment ask and the customer mail had to be written by hand each month.
+
+Evidence: at commit `7bc07a9`, `scripts/customers_watch.py` wrote only `<YYYY-MM>.md` and `<YYYY-MM>.json`, `docs/CUSTOMER-RULES.md` had no payment section, and `tests/test_customers_watch.py` expected only those two files.
+
+Fixed by: `scripts/customers_watch.py` now defines one `MONTHLY_PRICE` constant, adds a plain `Payment:` line to each new monthly report, and writes `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt` next to the report. The workflow still sends no mail and takes no money. Updated `docs/CUSTOMER-RULES.md`, `docs/SERVICE-RUNBOOK.md`, `docs/OPERATIONS.md`, and the tests.
+
+Did not work: leaving the payment ask to hand-written mail let a report go out without the amount due and required the owner to repeat the same message each month.
+
+Guard: P31
+
+Prevention (K-23): keep `MONTHLY_PRICE` as the one price constant in `scripts/customers_watch.py`, keep the Payment line in the Markdown report and the amount due in the `-mail.txt` body, and run `python3 -m unittest discover -s tests -q` after changing the report writer. Never drop the payment line or send mail from the workflow.
