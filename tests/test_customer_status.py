@@ -5,6 +5,7 @@ import contextlib
 import datetime as dt
 import io
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -65,7 +66,13 @@ class CustomerStatusTest(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_example_customer_parses(self):
-        records, errors = customer_status.load_customers(os.path.join(ROOT, "customers"))
+        example_root = os.path.join(self.tmp.name, "example-only")
+        os.makedirs(example_root)
+        shutil.copytree(
+            os.path.join(ROOT, "customers", "EXAMPLE-owner-repo"),
+            os.path.join(example_root, "EXAMPLE-owner-repo"),
+        )
+        records, errors = customer_status.load_customers(example_root)
         self.assertEqual(errors, [])
         self.assertEqual([record["folder"] for record in records], ["EXAMPLE-owner-repo"])
         record = records[0]
@@ -74,6 +81,17 @@ class CustomerStatusTest(unittest.TestCase):
         self.assertEqual(record["price"], "$19.77 per month")
         self.assertEqual(record["fixes"], 2)
         self.assertEqual(record["last_report"], dt.date(2026, 12, 16))
+
+    def test_example_customer_is_not_in_status_or_count(self):
+        self.write_customer(
+            "EXAMPLE-owner-repo",
+            readme("example-owner/example-repo", last="2026-01-01"),
+        )
+        code, out, err = self.run_main("--strict", today=dt.date(2026, 12, 16))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertNotIn("EXAMPLE-owner-repo", out)
+        self.assertIn("No customer folders.", out)
 
     def test_customer_with_no_report_is_flagged(self):
         self.write_customer("acme-no-report", readme("acme/no-report", last="none"))

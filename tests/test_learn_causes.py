@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
+import knowledge_check  # noqa: E402
 import learn_causes as lc  # noqa: E402
 
 NOW = dt.datetime(2026, 12, 16, 12, 0, 0, tzinfo=dt.timezone.utc)
@@ -23,9 +24,23 @@ CAUSES = """# CI causes
 
 ## 2026-12-14 - red on main after a green PR (K-2) - SomeRepo
 
+Seen: 2026-12-14
+
+Symptom: the merge commit went red on main after a green PR.
+
 Cause (K-2): PR was green, then its merge commit went red on main after merge.
 
-Rule (K-2): after every merge, check the newest run on main, not only the PR run.
+Evidence: run 123.
+
+Fixed by: check the newest run on main.
+
+Did not work: checking only the PR run.
+
+Prevention (K-2): after every merge, check the newest run on main, not only the PR run.
+
+Guard: P21
+
+Status: closed.
 """
 
 
@@ -159,7 +174,7 @@ class LearnCausesTest(unittest.TestCase):
         self.assertIn("known K-2", text)
         self.assertIn("- known K-2:", text)
 
-    def test_signature_with_no_match_prints_new_with_blank_prevention_line(self):
+    def test_new_cause_report_has_a_complete_draft_entry_that_passes_the_check(self):
         client = FakeClient(
             {
                 "KingVacua/Alpha": {
@@ -172,8 +187,15 @@ class LearnCausesTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         text = self.report()
         self.assertIn("| new | Run tests :: error unknown widget exploded | 1 |", text)
-        self.assertIn("Prevention rule:\n", text)
         self.assertIn("plans/knowledge/ci-causes.md", text)
+        self.assertIn("```markdown\n", text)
+        draft = text.split("```markdown\n", 1)[1].split("\n```", 1)[0]
+        for field in ("Seen:", "Symptom:", "Cause (", "Evidence:", "Fixed by:", "Did not work:", "Prevention (", "Guard: manual - ", "Status: open."):
+            self.assertIn(field, draft)
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            rules = handle.read()
+        combined = CAUSES + "\n" + draft + "\n"
+        self.assertEqual(knowledge_check.check_findings(combined, rules), [])
 
     def test_numbers_in_an_error_line_do_not_split_one_group(self):
         client = FakeClient(

@@ -11,7 +11,8 @@ The README holds the repository address, start date, price, day 1 findings,
 the fixed items, and the date of the last monthly report.
 
 The command prints one line per customer: start date, number of fixes, and
-last report date. A customer with no report, or with a last report more than
+last report date. The made-up `EXAMPLE-` folder is skipped in status output
+and counts. A customer with no report, or with a last report more than
 32 days old, is marked `OVERDUE`. Without `--strict` the command exits 0 even
 when a customer is overdue. With `--strict` it exits 1 when any customer is
 overdue. A folder with a missing or invalid field exits 2 and names the folder.
@@ -261,6 +262,8 @@ def main(argv=None, today=None):
             today = dt.datetime.now(dt.timezone.utc).date()
 
     records, errors = load_customers(args.customers_dir)
+    records = [record for record in records if not is_example_folder(record["folder"])]
+    errors = [error for error in errors if not is_example_folder(error["folder"])]
     for record in records:
         print(format_line(record, today))
     for error in errors:
