@@ -7,12 +7,13 @@ Customer folder: `customers/<owner>-<repo>/`. Copy `customers/README.md` to
 
 - Onboard a customer: run `python3 scripts/add_customer_from_request.py --repository <owner>/<repo> --customers-dir customers && python3 scripts/first_report.py --repository <owner>/<repo> --customers-dir customers`, or run the `customer onboard` workflow with the repository address.
 - Read before sending: open `customers/<owner>-<repo>/FIRST-REPORT.md` and check its state; when the state says `needs access`, do not send a report.
-- Sending and payment stay with the owner: this service never sends mail and never takes money. Each new monthly report has a Payment line and a ready-to-send mail body at `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt`; the owner sends the mail body, sends the payment link, and collects the $19.77 payment by hand.
+- Sending and payment stay with the owner: this service never sends mail and never takes money. Each new monthly report has a Payment line and a ready-to-send mail body at `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt`; the owner sends the mail body, sends the payment link, and collects the $19.77 payment by hand. The monthly `owner dues` issue reminds the owner to collect.
 
 ## Run from the GitHub app
 
 - Run from the app: open Actions and choose `customer scan` for one repository or `customer monthly` for every customer; click Run workflow, fill the inputs when asked, and tap Run workflow.
 - Monthly reports: open Actions and choose `customers watch` (`.github/workflows/customers-watch.yml`; it runs by hand and on day 1) or run `python3 scripts/customers_watch.py --customers-dir customers` to write only under `customers/<owner>-<repo>/reports/` (`<YYYY-MM>.md`, `.json`, and `-mail.txt`) for every customer folder except `EXAMPLE-`; read the one plain line, the Payment line, and the mail body before sending.
+- Owner dues: open Actions and choose `owner dues` (`.github/workflows/owner-dues.yml`; it runs by hand and on day 1 at 07:45 UTC, after `customers watch`) or run `python3 scripts/owner_dues.py --customers-dir customers --repo KingVacua/pre-push-audit` to open one issue for the current month assigned to KingVacua. The issue lists each customer folder, the amount due from `MONTHLY_PRICE`, the total due, and the mail body path to send with the payment link. If the issue already exists, it opens no second one. It sends no mail and takes no money.
 - Choices: `report-only` keeps the report as a run artifact and makes no commit; `report-and-commit` writes the report and customer README to `main`.
 - Artifact: on `report-only`, open the finished run and download the `customer-report` artifact to send the report to the customer.
 

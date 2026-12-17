@@ -1,0 +1,51 @@
+# Purpose: Open one monthly GitHub issue that reminds the owner to collect payments.
+# State: live
+# Runs by hand and on day 1 of each month at 07:45 UTC, after customers-watch.
+# Lists every real customer folder except EXAMPLE-, opens one issue for the
+# month assigned to KingVacua, and lists each folder, the amount due from
+# MONTHLY_PRICE, the total due, and the mail body path to send with the payment
+# link. If the issue for the month already exists, it opens no second issue.
+# It sends no mail and takes no money.
+name: owner dues
+
+on:
+  schedule:
+    # Day 1 at 07:45 UTC (01:45 America/Chicago). The minute is off the busy
+    # :00 mark, away from the other scheduled workflows in this repo, and after
+    # customers-watch at 07:13 UTC.
+    - cron: '45 7 1 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+# One run at a time. A second run waits, so two runs cannot open two issues.
+concurrency:
+  group: owner-dues
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    name: Open the monthly owner dues issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read  # read the customer folders
+      issues: write   # open the monthly owner dues issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open or check the monthly owner dues issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error title=GH_TOKEN not set::GH_TOKEN is not set. The owner dues workflow needs this repository's own token."
+            exit 1
+          fi
+          python3 scripts/owner_dues.py \
+            --customers-dir customers \
+            --repo "$GITHUB_REPOSITORY" \
+            --owner KingVacua
