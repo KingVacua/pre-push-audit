@@ -220,9 +220,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-32 - new workflow missing from VacuaInterval policy registry and reviewed writers
 - What you see: new workflow missing from VacuaInterval policy registry and reviewed writers.
-- Check first: 1) Open run 49240535880. 2) Run `python3 ecosystem/lint_workflows.py` and `python3 ops/hosted-gate/checks/faults.py`. 3) Check `hosted-gate-tests.yml`, `self-check.yml`.
+- Check first: 1) Open run 49240535880. 2) Run `python3 scripts/check_vacuainterval_registry.py <repo-root> --repo-name KingVacua/VacuaInterval` and `python3 ecosystem/lint_workflows.py`. 3) Check `hosted-gate-tests.yml`, `self-check.yml`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `hosted-gate-tests.yml`, `self-check.yml`
+- Fix in repo: `hosted-gate-tests.yml`, `self-check.yml`, `scripts/check_vacuainterval_registry.py`, `scripts/check_all.py` and 1 more in the entry
 - Can it wait: ask Buffy
 
 ### K-34 - self-check dispatch used workflow display name in URL
