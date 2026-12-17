@@ -457,3 +457,23 @@ Did not work: relying on the owner to remember the monthly collection left no tr
 Guard: P32
 
 Prevention (K-24): keep `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` on day 1 after customers-watch, keep one issue per month assigned to KingVacua, and keep the amount due from `MONTHLY_PRICE`. Run `python3 -m unittest discover -s tests -q` after changing the reminder. Never open a second issue for the same month, send mail, or take money.
+
+## 2026-12-17 - dues issue pointed at a missing mail body (K-26) - pre-push-audit
+
+Seen: 2026-12-17
+
+Symptom: issue #89 for 2026-12 pointed the owner at `customers/KingVacua-pre-push-audit/reports/2026-12-mail.txt`, and that file did not exist.
+
+Status: closed.
+
+Cause (K-26): `customers/KingVacua-pre-push-audit/reports/2026-12.md` was written on 2026-12-16 before customers-watch wrote mail bodies (K-23). The owner-dues workflow then opened issue #89 and listed the mail body path without checking that the file exists, so the path returned 404. `scripts/owner_dues.py` checked no mail body file before naming one.
+
+Evidence: issue #89 `Collect $19.77 from each customer for 2026-12`; `customers/KingVacua-pre-push-audit/reports/2026-12.md` existed with date 2026-12-16, and `customers/KingVacua-pre-push-audit/reports/2026-12-mail.txt` was absent. The issue body named the missing path.
+
+Fixed by: added `customers/KingVacua-pre-push-audit/reports/2026-12-mail.txt` in the exact `render_mail` format with `Amount due for 2026-12: $19.77 a month.` and the payment-link placeholder. `scripts/owner_dues.py` now checks each customer's `reports/<YYYY-MM>-mail.txt` and lists every missing one under a plain `Mail body missing: <path>` line in the issue body. `scripts/operations_check.py` (rule P35) now fails when any customer report has no matching mail body or the due line is missing. Added tests for the missing-mail line, the present-mail case, and the shipped 2026-12 mail body.
+
+Did not work: adding only the missing file would leave the next pre-K-23 report with the same 404, and naming a path without checking it lets the issue point at nothing.
+
+Guard: P35
+
+Prevention (K-26): a dues issue must never point at a mail body that may not exist. When you add a monthly report for an existing customer, generate the matching `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt` in the same change, with the due line `Amount due for <YYYY-MM>: $19.77 a month.` from `MONTHLY_PRICE`; generate mail bodies for existing reports too when they are missing. `scripts/owner_dues.py` lists every missing mail body under `Mail body missing: <path>`, and `scripts/operations_check.py` checks every report/mail pair. Run `python3 -m unittest discover -s tests -q` and `python3 scripts/operations_check.py` after changing customer reports or owner dues.
