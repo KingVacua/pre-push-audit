@@ -67,13 +67,15 @@ class CustomerStatusTest(unittest.TestCase):
     def test_example_customer_parses(self):
         records, errors = customer_status.load_customers(os.path.join(ROOT, "customers"))
         self.assertEqual(errors, [])
-        self.assertEqual([record["folder"] for record in records], ["EXAMPLE-owner-repo"])
-        record = records[0]
+        examples = [record for record in records if record["folder"] == "EXAMPLE-owner-repo"]
+        self.assertEqual(len(examples), 1)
+        record = examples[0]
         self.assertEqual(record["repository"], "https://github.com/example-owner/example-repo")
         self.assertEqual(record["start_date"], dt.date(2026, 12, 16))
         self.assertEqual(record["price"], "$19.77 per month")
         self.assertEqual(record["fixes"], 2)
         self.assertEqual(record["last_report"], dt.date(2026, 12, 16))
+        self.assertTrue(customer_status.is_example_folder(record["folder"]))
 
     def test_customer_with_no_report_is_flagged(self):
         self.write_customer("acme-no-report", readme("acme/no-report", last="none"))
@@ -88,13 +90,38 @@ class CustomerStatusTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("OVERDUE: no report", out)
 
-    def test_customer_inside_32_days_is_not_flagged(self):
-        self.write_customer("acme-current", readme("acme/current", last="2026-11-14"))
+    def test_customer_with_previous_month_report_is_noted_for_current_month(self):
+        self.write_customer("acme-last-month", readme("acme/last-month", last="2026-11-14"))
+        code, out, err = self.run_main("--strict", today=dt.date(2026, 12, 16))
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "")
+        self.assertIn("acme-last-month: start 2026-12-16, fixes 0, last report 2026-11-14", out)
+        self.assertIn("NO REPORT FOR 2026-12", out)
+        self.assertNotIn("OVERDUE", out)
+
+    def test_customer_with_current_month_report_is_not_flagged(self):
+        self.write_customer("acme-current", readme("acme/current", last="2026-12-01"))
+        reports = os.path.join(self.tmp.name, "acme-current", "reports")
+        os.makedirs(reports)
+        with open(os.path.join(reports, "2026-12.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Monthly report\n")
         code, out, err = self.run_main("--strict", today=dt.date(2026, 12, 16))
         self.assertEqual(code, 0)
         self.assertEqual(err, "")
-        self.assertIn("acme-current: start 2026-12-16, fixes 0, last report 2026-11-14", out)
+        self.assertIn("acme-current: start 2026-12-16, fixes 0, last report 2026-12-01", out)
+        self.assertNotIn("NO REPORT FOR 2026-12", out)
         self.assertNotIn("OVERDUE", out)
+
+    def test_customer_with_only_last_month_report_file_is_noted(self):
+        self.write_customer("acme-old-file", readme("acme/old-file", last="2026-12-01"))
+        reports = os.path.join(self.tmp.name, "acme-old-file", "reports")
+        os.makedirs(reports)
+        with open(os.path.join(reports, "2026-11.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Monthly report\n")
+        code, out, err = self.run_main("--strict", today=dt.date(2026, 12, 16))
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "")
+        self.assertIn("NO REPORT FOR 2026-12", out)
 
     def test_customer_more_than_32_days_is_flagged(self):
         self.write_customer("acme-old", readme("acme/old", last="2026-11-13"))

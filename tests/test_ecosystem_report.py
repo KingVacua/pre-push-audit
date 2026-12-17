@@ -338,9 +338,46 @@ class EcosystemReportTest(unittest.TestCase):
             "- acme-old: start 2026-12-16, fixes 1, last report 2026-11-01 (OVERDUE: 45 days)",
             markdown,
         )
+        self.assertIn("NO REPORT FOR 2026-12", markdown)
         payload = self.read_json()
         self.assertEqual(payload["customers"][0]["folder"], "acme-old")
         self.assertTrue(payload["customers"][0]["overdue"])
+        self.assertTrue(payload["customers"][0]["missing_current_month"])
+        self.assertEqual(payload["customers"][0]["report_month"], "2026-12")
+
+    def test_weekly_report_notes_a_customer_without_a_current_month_report(self):
+        self.write_contract(["KingVacua/Alpha"])
+        customers = os.path.join(self.tmp, "customers")
+        folder = os.path.join(customers, "acme-missing-month")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "README.md"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "# Customer: acme/missing-month\n\n"
+                "- Repository: https://github.com/acme/missing-month\n"
+                "- Start date: 2026-12-01\n"
+                "- Price: $19.77 per month\n"
+                "- Day 1 findings: 1 finding (1 Low)\n"
+                "- Last monthly report: 2026-11-14\n\n"
+                "## Fixed\n\n"
+            )
+        client = FakeClient({"KingVacua/Alpha": repo_data()})
+        code, _out, err = self.run_main(client, customers_dir=customers)
+        self.assertEqual(code, 0, err)
+        markdown = self.read_md()
+        self.assertIn("NO REPORT FOR 2026-12", markdown)
+        row = self.read_json()["customers"][0]
+        self.assertTrue(row["missing_current_month"])
+        self.assertTrue(row["overdue"])
+
+        os.makedirs(os.path.join(folder, "reports"))
+        with open(os.path.join(folder, "reports", "2026-12.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Monthly report\n")
+        code, _out, err = self.run_main(client, customers_dir=customers)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("NO REPORT FOR 2026-12", self.read_md())
+        row = self.read_json()["customers"][0]
+        self.assertFalse(row["missing_current_month"])
+        self.assertFalse(row["overdue"])
 
     def test_example_customer_is_not_listed(self):
         self.write_contract(["KingVacua/Alpha"])
@@ -351,7 +388,8 @@ class EcosystemReportTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         markdown = self.read_md()
         self.assertNotIn("EXAMPLE-owner-repo", markdown)
-        self.assertEqual(self.read_json()["customers"], [])
+        folders = [row["folder"] for row in self.read_json()["customers"]]
+        self.assertNotIn("EXAMPLE-owner-repo", folders)
 
     def test_schedules_section_puts_the_worst_workflow_first(self):
         self.write_contract(["KingVacua/Alpha"])
