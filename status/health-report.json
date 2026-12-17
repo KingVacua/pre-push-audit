@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-17T00:17:00Z",
+  "changed_at": "2026-12-17T03:33:17Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -19,13 +19,13 @@
     {
       "repo": "KingVacua/Orca",
       "state": "ok",
-      "checked_at": "2026-12-16T23:33:14Z",
+      "checked_at": "2026-12-17T03:30:50Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "09dd89e",
+        "sha": "88c3963",
         "conclusion": "in_progress",
-        "started_at": "2026-12-16T23:33:08Z"
+        "started_at": "2026-12-17T03:30:43Z"
       },
       "failed": [],
       "late": [],
@@ -40,13 +40,13 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2026-12-16T19:08:04Z",
+      "checked_at": "2026-12-17T00:57:19Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "a184574",
+        "sha": "83f2769",
         "conclusion": "in_progress",
-        "started_at": "2026-12-16T19:07:52Z"
+        "started_at": "2026-12-17T00:57:09Z"
       },
       "failed": [],
       "late": [],
@@ -56,47 +56,36 @@
     {
       "repo": "KingVacua/VacuaInterval",
       "state": "ok",
-      "checked_at": "2026-12-16T18:21:25Z",
+      "checked_at": "2026-12-17T00:24:59Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "dccfe67",
+        "sha": "756eed1",
         "conclusion": "in_progress",
-        "started_at": "2026-12-16T18:21:13Z"
+        "started_at": "2026-12-17T00:24:44Z"
       },
       "failed": [],
       "late": [
         {
-          "workflow": "BOOK-VACUA visual asset audit",
-          "file": "book-vacua-visual-assets.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
           "workflow": "CI incident reporting",
           "file": "ci-response-events.yml",
-          "last": "2026-12-16T17:38:12Z",
-          "reason": "quiet for 43 minutes"
+          "last": "2026-12-16T23:36:21Z",
+          "reason": "quiet for 48 minutes"
         }
       ],
-      "healed": [
-        {
-          "workflow": "BOOK-VACUA visual asset audit",
-          "action": "dispatch"
-        }
-      ],
+      "healed": [],
       "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-16T19:06:05Z",
+      "checked_at": "2026-12-17T00:52:56Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "6d5239d",
+        "sha": "462c6de",
         "conclusion": "in_progress",
-        "started_at": "2026-12-16T19:05:59Z"
+        "started_at": "2026-12-17T00:52:51Z"
       },
       "failed": [],
       "late": [],
@@ -121,29 +110,17 @@
     {
       "repo": "KingVacua/automations",
       "state": "ok",
-      "checked_at": "2026-12-16T18:22:37Z",
+      "checked_at": "2026-12-17T00:28:25Z",
       "maintenance": false,
       "newest": {
-        "workflow": "schedule",
-        "sha": "6fe96e2",
-        "conclusion": "success",
-        "started_at": "2026-12-16T18:05:18Z"
+        "workflow": "self-check",
+        "sha": "069ff0c",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-17T00:28:19Z"
       },
       "failed": [],
-      "late": [
-        {
-          "workflow": "self-check",
-          "file": "self-check.yml",
-          "last": "2026-12-16T07:31:51Z",
-          "reason": "quiet for 650 minutes"
-        }
-      ],
-      "healed": [
-        {
-          "workflow": "self-check",
-          "action": "dispatch"
-        }
-      ],
+      "late": [],
+      "healed": [],
       "skipped": []
     },
     {
@@ -199,13 +176,13 @@
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-16T19:06:49Z",
+      "checked_at": "2026-12-17T00:54:58Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "1181950",
+        "sha": "dbde8cf",
         "conclusion": "in_progress",
-        "started_at": "2026-12-16T19:06:38Z"
+        "started_at": "2026-12-17T00:54:52Z"
       },
       "failed": [],
       "late": [],
