@@ -180,7 +180,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: monthly payment reminder had no owner issue.
 - Check first: 1) Check `.github/workflows/customers-watch.yml`. 2) Run `python3 -m unittest discover -s tests -q`. 3) Check `scripts/owner_dues.py`, `.github/workflows/owner-dues.yml`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/owner_dues.py`, `.github/workflows/owner-dues.yml`, `docs/SERVICE-RUNBOOK.md`, `docs/OPERATIONS.md` and 2 more in the entry
+- Fix in repo: `scripts/owner_dues.py`, `.github/workflows/owner-dues.yml`, `scripts/payment_ledger.py`, `docs/SERVICE-RUNBOOK.md` and 3 more in the entry
 - Can it wait: ask Buffy
 
 ### K-26 - dues issue pointed at a missing mail body

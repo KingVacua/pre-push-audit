@@ -281,6 +281,16 @@ def next_month(month):
     return "%04d-%02d" % (year, number + 1)
 
 
+def previous_month(month):
+    """Return the calendar month before a checked YYYY-MM month."""
+    month = check_money_cycle.parse_month(month)
+    year = int(month[:4])
+    number = int(month[5:7])
+    if number == 1:
+        return "%04d-12" % (year - 1)
+    return "%04d-%02d" % (year, number - 1)
+
+
 def default_month(now=None):
     """Return the next calendar month in UTC, used when --month is absent."""
     return next_month(current_month(now))
@@ -621,7 +631,9 @@ def _validate_dispatch_output(markdown_path, json_path, repository, date):
         )
 
 
-def _validate_monthly_output(markdown_path, json_path, repository, month, date):
+def _validate_monthly_output(
+    markdown_path, json_path, repository, month, date, previous_month=None
+):
     for label, path in (
         ("monthly report", markdown_path),
         ("monthly JSON", json_path),
@@ -638,7 +650,8 @@ def _validate_monthly_output(markdown_path, json_path, repository, month, date):
         "Repository: https://github.com/%s" % repository,
         "Month: %s" % month,
         "Date: %s" % date,
-        "Previous report: none (first monthly report)",
+        "Previous report: %s"
+        % (previous_month or "none (first monthly report)"),
         payment_line,
         "## One plain line for the customer",
         "Findings: 0 (High 0, Medium 0, Low 0)",
@@ -662,7 +675,7 @@ def _validate_monthly_output(markdown_path, json_path, repository, month, date):
         ("repository", repository),
         ("month", month),
         ("date", date),
-        ("previous_month", None),
+        ("previous_month", previous_month),
         ("payment_line", payment_line),
     ):
         if data.get(key) != value:
@@ -712,7 +725,7 @@ def _new_issues(client, before_numbers):
     ]
 
 
-def _validate_owner_dues_issue(month, new_issues, folder):
+def _validate_owner_dues_issue(month, new_issues, folder, arrears_months=None):
     if len(new_issues) != 1:
         raise AssertionError(
             "expected one new owner dues issue for %s, got %d"
@@ -745,10 +758,31 @@ def _validate_owner_dues_issue(month, new_issues, folder):
         _require(body, expected, "owner dues issue body")
     if "Mail body missing" in body:
         raise AssertionError("owner dues issue lists a missing mail body")
+    if arrears_months:
+        amount = owner_dues.monthly_amount()
+        _require(
+            body,
+            "- `customers/%s/`: owes for earlier months %s; total owed %s."
+            % (
+                folder,
+                ", ".join(arrears_months),
+                owner_dues.format_amount(amount * len(arrears_months)),
+            ),
+            "owner dues issue body",
+        )
+        _require(
+            body,
+            "Total owed from earlier months by everyone: %s."
+            % owner_dues.format_amount(amount * len(arrears_months)),
+            "owner dues issue body",
+        )
+        _require(body, "not counted as late", "owner dues issue body")
     return issue
 
 
-def _validate_money_summary_issue(month, new_issues, folder, paid=False):
+def _validate_money_summary_issue(
+    month, new_issues, folder, paid=False, arrears_months=None
+):
     if len(new_issues) != 1:
         raise AssertionError(
             "expected one new money summary issue for %s, got %d"
@@ -783,9 +817,86 @@ def _validate_money_summary_issue(month, new_issues, folder, paid=False):
         "- `%s`: %s for %s" % (folder, state, month),
     ):
         _require(body, expected, "money summary issue body")
+    arrears_months = list(arrears_months or [])
+    if arrears_months:
+        _require(
+            body,
+            "- `%s`: owes for earlier months %s; total owed %s."
+            % (
+                folder,
+                ", ".join(arrears_months),
+                owner_dues.format_amount(amount * len(arrears_months)),
+            ),
+            "money summary issue body",
+        )
+        _require(
+            body,
+            "Total owed from earlier months by everyone: %s."
+            % owner_dues.format_amount(amount * len(arrears_months)),
+            "money summary issue body",
+        )
+    else:
+        _require(
+            body,
+            "- `%s`: owes for earlier months none; total owed $0.00."
+            % folder,
+            "money summary issue body",
+        )
+    _require(body, "not counted as late", "money summary issue body")
     if EXAMPLE_FOLDER in body or EXAMPLE_REPOSITORY in body:
         raise AssertionError("money summary issue body mentions the EXAMPLE- folder")
     return issue
+
+
+def _seed_arrears_history(customers_dir, folder, repository, month, temp_dir):
+    previous = previous_month(month)
+    before_previous = previous_month(previous)
+    reports = os.path.join(customers_dir, folder, "reports")
+    os.makedirs(reports, exist_ok=True)
+    for target in (before_previous, previous):
+        with open(
+            os.path.join(reports, target + ".md"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write("# Monthly report for %s - %s\n" % (repository, target))
+    readme_path = os.path.join(customers_dir, folder, "README.md")
+    with open(readme_path, encoding="utf-8") as handle:
+        readme_lines = handle.read().splitlines()
+    for index, line in enumerate(readme_lines):
+        if line.strip().startswith("- Start date:"):
+            readme_lines[index] = "- Start date: %s-01" % before_previous
+    with open(readme_path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(readme_lines) + "\n")
+
+    late_root = os.path.join(temp_dir, "late-start-customers")
+    late_folder = os.path.join(late_root, "late-customer")
+    os.makedirs(late_folder, exist_ok=True)
+    with open(
+        os.path.join(late_folder, "README.md"), "w", encoding="utf-8"
+    ) as handle:
+        handle.write(
+            "# Customer: late-customer\n\n"
+            "- Repository: https://github.com/late/customer\n"
+            "- Start date: %s-01\n"
+            "- Price: %s per month\n" % (month, customers_watch.MONTHLY_PRICE)
+        )
+    late_reports = os.path.join(late_folder, "reports")
+    os.makedirs(late_reports, exist_ok=True)
+    for target in (before_previous, previous):
+        with open(
+            os.path.join(late_reports, target + ".md"), "w", encoding="utf-8"
+        ) as handle:
+            handle.write(
+                "# Monthly report for late/customer - %s\n" % target
+            )
+    state = payment_ledger.customer_arrears(
+        late_root, "late-customer", month
+    )
+    if state["months"]:
+        raise AssertionError(
+            "later-active customer owes before its start date: %r"
+            % (state["months"],)
+        )
+    return before_previous, previous
 
 
 def _dispatch_paths(customers_dir, repository, date):
@@ -818,6 +929,7 @@ def rehearse(month=None, keep=False, now=None):
         folder = os.path.join(customers_dir, CUSTOMER_FOLDER)
         example_folder = os.path.join(customers_dir, EXAMPLE_FOLDER)
         example_before = None
+        arrears_months = []
 
         step = "add_customer_from_request"
         try:
@@ -1042,10 +1154,28 @@ def rehearse(month=None, keep=False, now=None):
             "customer_dispatch: first monthly pass wrote report, mail body, and JSON for acme/widgets"
         )
 
+        step = "arrears_history"
+        try:
+            arrears_months = _seed_arrears_history(
+                customers_dir,
+                CUSTOMER_FOLDER,
+                CUSTOMER,
+                chosen,
+                temp_dir,
+            )
+        except Exception as error:
+            raise RehearsalError(step, _reason(error)) from error
+        lines.append(
+            "arrears_history: wrote earlier reports %s and %s; a later-active "
+            "customer owes nothing before its start date"
+            % (arrears_months[0], arrears_months[1])
+        )
+
         step = "customers_watch"
         monthly_md = os.path.join(folder, "reports", chosen + ".md")
         monthly_json = os.path.join(folder, "reports", chosen + ".json")
         monthly_mail = os.path.join(folder, "reports", chosen + "-mail.txt")
+        previous_report = arrears_months[1] if arrears_months else None
         try:
             repo_calls_before = len(repo_client.calls)
             code, out, err = _call_main(
@@ -1058,7 +1188,12 @@ def rehearse(month=None, keep=False, now=None):
                     "exit code %s: %s" % (code, err or out or "no output")
                 )
             _validate_monthly_output(
-                monthly_md, monthly_json, CUSTOMER, chosen, date
+                monthly_md,
+                monthly_json,
+                CUSTOMER,
+                chosen,
+                date,
+                previous_month=previous_report,
             )
             monthly_report_rel = "customers/%s/reports/%s.md" % (
                 CUSTOMER_FOLDER,
@@ -1112,7 +1247,10 @@ def rehearse(month=None, keep=False, now=None):
                     "exit code %s: %s" % (code, err or out or "no output")
                 )
             dues_issue = _validate_owner_dues_issue(
-                chosen, _new_issues(issue_client, before), CUSTOMER_FOLDER
+                chosen,
+                _new_issues(issue_client, before),
+                CUSTOMER_FOLDER,
+                arrears_months=arrears_months,
             )
         except Exception as error:
             raise RehearsalError(step, _reason(error)) from error
@@ -1218,7 +1356,10 @@ def rehearse(month=None, keep=False, now=None):
                     % (err or out or "no output")
                 )
             summary_issue = _validate_money_summary_issue(
-                chosen, _new_issues(issue_client, before), CUSTOMER_FOLDER
+                chosen,
+                _new_issues(issue_client, before),
+                CUSTOMER_FOLDER,
+                arrears_months=arrears_months,
             )
         except Exception as error:
             raise RehearsalError(step, _reason(error)) from error
@@ -1317,7 +1458,11 @@ def rehearse(month=None, keep=False, now=None):
             if updated is None:
                 raise AssertionError("updated money summary issue is missing")
             _validate_money_summary_issue(
-                chosen, [updated], CUSTOMER_FOLDER, paid=True
+                chosen,
+                [updated],
+                CUSTOMER_FOLDER,
+                paid=True,
+                arrears_months=arrears_months,
             )
             code, out, err = _call_main(
                 check_money_cycle.main,
@@ -1340,10 +1485,55 @@ def rehearse(month=None, keep=False, now=None):
                     "paid month did not pass the money cycle: %s"
                     % (err or out or "no output")
                 )
+            summary_issue = check_money_cycle.find_marker_issue(
+                issue_client.issues, money_summary.issue_marker(chosen)
+            )
+            if summary_issue is None:
+                raise AssertionError("money summary issue is missing")
+            expected_total = owner_dues.format_amount(
+                owner_dues.monthly_amount() * len(arrears_months)
+            )
+            good_total_line = (
+                "Total owed from earlier months by everyone: %s."
+                % expected_total
+            )
+            bad_body = str(summary_issue.get("body") or "").replace(
+                good_total_line,
+                "Total owed from earlier months by everyone: $0.00.",
+            )
+            if bad_body == str(summary_issue.get("body") or ""):
+                raise AssertionError(
+                    "summary issue has no arrears total line to break"
+                )
+            tampered = [
+                dict(issue, body=bad_body)
+                if issue.get("number") == summary_issue.get("number")
+                else issue
+                for issue in issue_client.issues
+                if isinstance(issue, dict)
+            ]
+            due_for_check = check_money_cycle.find_marker_issue(
+                tampered, owner_dues.MARKER % chosen
+            )
+            gaps = check_money_cycle.find_gaps(
+                customers_dir,
+                chosen,
+                owner_dues.list_customers(customers_dir),
+                True,
+                dues_issue=due_for_check,
+                issues=tampered,
+            )
+            if not any(
+                "wrong arrears total" in gap.lower() for gap in gaps
+            ):
+                raise AssertionError(
+                    "wrong arrears total was not a finding: %r" % (gaps,)
+                )
         except Exception as error:
             raise RehearsalError(step, _reason(error)) from error
         lines.append(
-            "payment_ledger: covered unpaid month %s, recorded %s, and covered paid month %s"
+            "payment_ledger: covered unpaid month %s, recorded %s, and covered "
+            "paid month %s; wrong arrears total was a finding"
             % (
                 chosen,
                 owner_dues.format_amount(owner_dues.monthly_amount()),

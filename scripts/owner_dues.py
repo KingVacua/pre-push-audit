@@ -216,9 +216,12 @@ def missing_mail_bodies(customers, month, customers_dir):
 
 def render_body(customers, month, customers_dir="customers"):
     """Build the issue body in plain words."""
+    import payment_ledger
+
     amount = monthly_amount()
     total = amount * len(customers)
     missing = missing_mail_bodies(customers, month, customers_dir)
+    arrears = payment_ledger.arrears_state(customers_dir, month, customers)
     lines = [
         "<!-- %s -->" % (MARKER % month),
         "# %s" % issue_title(month),
@@ -234,6 +237,28 @@ def render_body(customers, month, customers_dir="customers"):
         lines.append(
             "- `customers/%s/` - %s. Mail body: `customers/%s/reports/%s-mail.txt`"
             % (folder, MONTHLY_PRICE, folder, month)
+        )
+    if arrears["debtors"]:
+        lines.extend(["", "## Earlier unpaid months", ""])
+        lines.append(
+            "Earlier months count when they are before %s, have a customer "
+            "report, and have no payment. %s itself is not counted as late."
+            % (month, month)
+        )
+        lines.append("")
+        for row in arrears["debtors"]:
+            lines.append(
+                "- `customers/%s/`: owes for earlier months %s; total owed %s."
+                % (
+                    row["folder"],
+                    ", ".join(row["months"]),
+                    row["total_text"],
+                )
+            )
+        lines.append("")
+        lines.append(
+            "Total owed from earlier months by everyone: %s."
+            % arrears["total_text"]
         )
     if missing:
         lines.extend(["", "## Mail body missing", ""])

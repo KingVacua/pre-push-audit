@@ -67,12 +67,23 @@ def collect_facts(customers_dir, month, customers, issues):
     dues_issue = check_money_cycle.find_marker_issue(
         issues, owner_dues.MARKER % month
     )
+    arrears = payment_ledger.arrears_state(
+        customers_dir, month, customers, scanned=(records, ledger_gaps)
+    )
+    arrears_by_folder = {
+        row["folder"]: row for row in arrears["customers"]
+    }
     dues_present = dues_issue is not None
     dues_state = "missing"
     if dues_issue is not None:
         dues_state = str(dues_issue.get("state") or "open").lower()
     summary_gaps = check_money_cycle.dues_gaps(
-        month, customers, dues_present, dues_issue=dues_issue
+        month,
+        customers,
+        dues_present,
+        dues_issue=dues_issue,
+        customers_dir=customers_dir,
+        scanned=(records, ledger_gaps),
     )
     rows = []
     for payment_row in payment_state["customers"]:
@@ -85,6 +96,10 @@ def collect_facts(customers_dir, month, customers, issues):
             dues_issue=dues_issue,
             check_summary=False,
         )
+        arrears_row = arrears_by_folder.get(folder) or {
+            "months": [],
+            "total_text": owner_dues.format_amount(owner_dues.monthly_amount() * 0),
+        }
         rows.append(
             {
                 "folder": folder,
@@ -93,6 +108,8 @@ def collect_facts(customers_dir, month, customers, issues):
                 "dues": dues_gaps,
                 "paid": payment_row["paid"],
                 "record": payment_row["record"],
+                "arrears_months": arrears_row["months"],
+                "arrears_total": arrears_row["total_text"],
             }
         )
     return {
@@ -105,6 +122,8 @@ def collect_facts(customers_dir, month, customers, issues):
         "unpaid": payment_state["unpaid"],
         "collected": payment_state["collected_text"],
         "still_due": payment_state["still_due_text"],
+        "arrears_total": arrears["total_text"],
+        "arrears_months_total": arrears["total_months"],
     }
 
 
@@ -161,6 +180,37 @@ def render_body(month, facts):
         "Total still due for %s: %s." % (month, facts.get("still_due") or "$0.00")
     )
     lines.append("An unpaid customer is not a gap.")
+    lines.extend(
+        [
+            "",
+            "## Earlier unpaid months",
+            "",
+            "Earlier months count when they are before %s, have a customer "
+            "report, and have no payment. %s itself is not counted as late."
+            % (month, month),
+            "",
+        ]
+    )
+    for row in facts["customers"]:
+        months = row.get("arrears_months") or []
+        if months:
+            lines.append(
+                "- `%s`: owes for earlier months %s; total owed %s."
+                % (
+                    row["folder"],
+                    ", ".join(months),
+                    row.get("arrears_total") or "$0.00",
+                )
+            )
+        else:
+            lines.append(
+                "- `%s`: owes for earlier months none; total owed $0.00."
+                % row["folder"]
+            )
+    lines.append(
+        "Total owed from earlier months by everyone: %s."
+        % (facts.get("arrears_total") or "$0.00")
+    )
     lines.extend(
         [
             "",

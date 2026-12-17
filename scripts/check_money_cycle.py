@@ -60,6 +60,14 @@ PAYMENT_LINK_LINE = "The owner will follow up with a payment link."
 REPOSITORY_LINE = re.compile(
     r"(?im)^\s*(?:[-*]\s*)?Repository\s*:\s*(\S+)"
 )
+ARREARS_LINE = re.compile(
+    r"^-\s+`(?:customers/)?([A-Za-z0-9._-]+)/?`:\s+owes for earlier months\s+"
+    r"(none|\d{4}-(?:0[1-9]|1[0-2])(?:,\s*\d{4}-(?:0[1-9]|1[0-2]))*);"
+    r"\s+total owed\s+(\$[0-9]+\.[0-9]{2})\.\s*$"
+)
+ARREARS_TOTAL_LINE = re.compile(
+    r"^Total owed from earlier months by everyone:\s*(\$[0-9]+\.[0-9]{2})\.\s*$"
+)
 
 
 class ApiError(Exception):
@@ -282,8 +290,128 @@ def customer_gaps(customers_dir, month, folder):
     return checks["report"] + checks["json"] + checks["mail"]
 
 
+def arrears_issue_gaps(
+    label,
+    body,
+    month,
+    customers_dir,
+    customers,
+    scanned=None,
+):
+    """Check every arrears line and total in one issue body."""
+    month = parse_month(month)
+    if scanned is None:
+        records, _findings = payment_ledger.scan_ledgers(
+            customers_dir, customers
+        )
+    else:
+        records, _findings = scanned
+    state = payment_ledger.arrears_state(
+        customers_dir, month, customers, scanned=(records, [])
+    )
+    known = set(customers)
+    start_months = {
+        row["folder"]: row.get("start_month") for row in state["customers"]
+    }
+    price = owner_dues.monthly_amount()
+    price_text = owner_dues.format_amount(price)
+    gaps = []
+    for raw in str(body or "").splitlines():
+        line = raw.strip()
+        match = ARREARS_LINE.match(line)
+        if match:
+            folder = match.group(1)
+            months_text = match.group(2)
+            actual_total = match.group(3)
+            if folder not in known:
+                gaps.append(
+                    "%s arrears line names unknown customer %s."
+                    % (label, folder)
+                )
+                continue
+            months = (
+                []
+                if months_text == "none"
+                else [part.strip() for part in months_text.split(",")]
+            )
+            if len(months) != len(set(months)):
+                gaps.append(
+                    "%s arrears line for %s names a month more than once."
+                    % (label, folder)
+                )
+            for named in months:
+                if named >= month:
+                    gaps.append(
+                        "%s arrears line for %s names month %s, which is not "
+                        "before %s." % (label, folder, named, month)
+                    )
+                start_month = start_months.get(folder)
+                if start_month and named < start_month:
+                    gaps.append(
+                        "%s arrears line for %s names month %s before the "
+                        "customer start month %s."
+                        % (label, folder, named, start_month)
+                    )
+                report_path = os.path.join(
+                    customers_dir, folder, "reports", named + ".md"
+                )
+                if not non_empty_file(report_path):
+                    gaps.append(
+                        "%s arrears line for %s names month %s with no "
+                        "customer report: customers/%s/reports/%s.md."
+                        % (label, folder, named, folder, named)
+                    )
+                if named in (records.get(folder) or {}):
+                    gaps.append(
+                        "%s arrears line for %s names month %s but a ledger "
+                        "record exists: customers/%s/payments/%s.json."
+                        % (label, folder, named, folder, named)
+                    )
+            expected_total = owner_dues.format_amount(price * len(months))
+            if actual_total != expected_total:
+                gaps.append(
+                    "%s arrears line for %s has wrong total owed: expected "
+                    "%s for %d %s at %s, got %s."
+                    % (
+                        label,
+                        folder,
+                        expected_total,
+                        len(months),
+                        "month" if len(months) == 1 else "months",
+                        price_text,
+                        actual_total,
+                    )
+                )
+            continue
+        match = ARREARS_TOTAL_LINE.match(line)
+        if match:
+            actual_total = match.group(1)
+            expected_total = state["total_text"]
+            if actual_total != expected_total:
+                gaps.append(
+                    "%s has wrong arrears total owed by everyone: expected "
+                    "%s for %d unpaid %s at %s, got %s."
+                    % (
+                        label,
+                        expected_total,
+                        state["total_months"],
+                        "month" if state["total_months"] == 1 else "months",
+                        price_text,
+                        actual_total,
+                    )
+                )
+    return gaps
+
+
 def dues_gaps(
-    month, customers, dues_issue_present, dues_issue=None, check_summary=True
+    month,
+    customers,
+    dues_issue_present,
+    dues_issue=None,
+    check_summary=True,
+    customers_dir=None,
+    scanned=None,
+    check_arrears=True,
 ):
     """Return one plain line per gap in the owner dues issue for the month."""
     if isinstance(dues_issue_present, dict) and dues_issue is None:
@@ -356,6 +484,17 @@ def dues_gaps(
                     "Owner dues issue body is missing amount due line: %s."
                     % amount_line
                 )
+        if check_arrears and customers_dir is not None:
+            gaps.extend(
+                arrears_issue_gaps(
+                    "Owner dues issue",
+                    body,
+                    month,
+                    customers_dir,
+                    customers,
+                    scanned=scanned,
+                )
+            )
     return gaps
 
 
@@ -392,6 +531,8 @@ def paid_month_gaps(customers_dir, month, customers, issues, records):
                     customers,
                     True,
                     dues_issue=dues_issue,
+                    customers_dir=customers_dir,
+                    scanned=(records, []),
                 )
             )
         for folder in customers:
@@ -405,6 +546,16 @@ def paid_month_gaps(customers_dir, month, customers, issues, records):
             )
             continue
         body = str(summary_issue.get("body") or "")
+        gaps.extend(
+            arrears_issue_gaps(
+                "Money summary issue for %s" % paid_month,
+                body,
+                paid_month,
+                customers_dir,
+                customers,
+                scanned=(records, []),
+            )
+        )
         for folder in customers:
             state = "paid" if folder in paid else "unpaid"
             needle = "- `%s`: %s for %s" % (folder, state, paid_month)
@@ -448,12 +599,33 @@ def find_gaps(
     gaps = []
     for folder in customers:
         gaps.extend(customer_gaps(customers_dir, month, folder))
-    gaps.extend(dues_gaps(month, customers, dues_issue_present, dues_issue=dues_issue))
     records, ledger_findings = payment_ledger.scan_ledgers(
         customers_dir, customers
     )
+    gaps.extend(
+        dues_gaps(
+            month,
+            customers,
+            dues_issue_present,
+            dues_issue=dues_issue,
+            customers_dir=customers_dir,
+            scanned=(records, ledger_findings),
+        )
+    )
     gaps.extend(ledger_findings)
     if issues is not None:
+        summary_issue = find_marker_issue(issues, SUMMARY_MARKER % month)
+        if summary_issue is not None:
+            gaps.extend(
+                arrears_issue_gaps(
+                    "Money summary issue for %s" % month,
+                    summary_issue.get("body"),
+                    month,
+                    customers_dir,
+                    customers,
+                    scanned=(records, ledger_findings),
+                )
+            )
         gaps.extend(
             paid_month_gaps(customers_dir, month, customers, issues, records)
         )

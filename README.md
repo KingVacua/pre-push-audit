@@ -93,9 +93,9 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_gate_tools.py` | Gate tool guard — rule P41: a step that runs pytest, ruff, a script that imports pytest or the audit gate must have an earlier install when the runner image does not ship the tool, and a script must not fall back to another runner on an import error; findings name the file, line, tool and reason (`--clones` checks contract checkouts) |
 | `scripts/check_doc_commands.py` | Doc command guard — rule P42: `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist; placeholder examples check only script names and flags; findings name the doc file, line, missing item and reason (`--clones` checks contract checkouts) |
 | `scripts/record_payment.py` | Payment ledger writer — run by hand with `--customer`, `--month`, `--amount`, `--date`, `--note`, optional `--replace` and `--dry-run`; refuses unknown or `EXAMPLE-` customers, bad month or date, wrong amount, duplicates without `--replace`, and missing fields; writes `customers/<owner>-<repo>/payments/<YYYY-MM>.json` with no card or bank data, no mail, no issue and no charge |
-| `scripts/payment_ledger.py` | Shared payment ledger reader and shape checker used by `record_payment`, `money_summary` and `check_money_cycle` |
-| `scripts/money_summary.py` | Monthly money summary issue with per-customer paid or unpaid lines, total collected and total still due; an unpaid customer is not a gap |
-| `scripts/check_money_cycle.py` | Money watchdog issue for missing reports, mail bodies, dues issues and payment ledger findings, including paid-month dues and summary facts |
+| `scripts/payment_ledger.py` | Shared payment ledger reader, shape checker and arrears helper used by `record_payment`, `owner_dues`, `money_summary` and `check_money_cycle`; one place answers earlier unpaid months and total owed for a customer and reference month using `MONTHLY_PRICE` |
+| `scripts/money_summary.py` | Monthly money summary issue with per-customer paid or unpaid lines, total collected and total still due, plus earlier unpaid months and total owed per customer and by everyone; an unpaid current customer and an earlier unpaid debt line are not gaps |
+| `scripts/check_money_cycle.py` | Money watchdog issue for missing reports, mail bodies, dues issues and payment ledger findings, including paid-month dues and summary facts; checks every month named in an arrears line has a customer report and no ledger record and that arrears totals equal the count times the monthly price |
 | `scripts/check_workflow_yaml.py` | Workflow YAML guard — rule P43: a workflow must have a valid top level, an `on:` trigger and a non-empty `jobs:` mapping; a stray line at column 1 or a missing required property names the file, line and K-28 (`--clones` checks contract checkouts) |
 | `scripts/check_workflow_shell.py` | Workflow shell guard — rule P44: a step that runs under `sh` (a container job with no shell override, or an explicit `shell: sh`) must not use the bash-only `pipefail` option; findings name the file, line, job, step and K-29 (`--clones` checks contract checkouts) |
 | `scripts/check_workflow_git.py` | Workflow git guard — rule P45: a push step with `persist-credentials: false` in this repo or a `self-check.yml` writes the local auth header before the push and unsets it after; every `git commit` has `git add` earlier in its step; every commit, rebase or pull with `--rebase` has all four git identity env keys or local `git config user.name` and `user.email`; findings name the file, line, job, step and K-35, K-36 or K-37 (`--clones` checks contract checkouts) |
@@ -459,12 +459,28 @@ python3 scripts/record_payment.py --customer <folder> --month YYYY-MM --amount 1
 ```
 
 Add `--replace` to replace an existing record for that customer and month, or
-`--dry-run` to check without writing. `money_summary.py` adds a paid or unpaid line per
-customer for the month, the total collected and the total still due, and treats an
-unpaid customer as not a gap. `check_money_cycle.py` checks that every ledger file
-belongs to a real customer, matches the price and month, has a valid date and shape,
-has no duplicate months, and that a paid month has its dues and summary facts; a corrupt
-or misplaced ledger file is a finding.
+`--dry-run` to check without writing.
+
+A month counts as an earlier unpaid month (arrears) for an active real customer when it
+is before the reference month, the customer's README `Start date` is that month or
+earlier, a non-empty `reports/<YYYY-MM>.md` exists, and no valid ledger record exists for
+that customer and month. The reference month itself is never counted as late while its
+cycle is in progress. The total owed is the count of those months times the one
+`MONTHLY_PRICE` constant. `payment_ledger.customer_arrears` and
+`payment_ledger.arrears_state` answer this in one place.
+
+`owner_dues.py` keeps its title and marker and adds one short line per customer that
+owes from earlier months, naming those months and the total owed; the price, amount due
+line and mail body stay unchanged. `money_summary.py` adds a paid or unpaid line per
+customer for the month, the total collected and the total still due, then a line per
+customer with earlier unpaid months and total owed, plus the total owed by everyone; an
+unpaid current customer and an earlier unpaid debt line are not gaps. `check_money_cycle.py`
+checks that every ledger file belongs to a real customer, matches the price and month,
+has a valid date and shape, has no duplicate months, and that a paid month has its dues
+and summary facts; it also checks every month named in an arrears line has a customer
+report and no ledger record and that arrears totals equal the count times the monthly
+price. A mismatch or a corrupt or misplaced ledger file is a finding; an unpaid month
+stays a debt line, not a gap.
 
 ## Repo contract and message channel
 
