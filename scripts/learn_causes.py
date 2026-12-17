@@ -13,9 +13,10 @@ that does not match is `new`.
 
 The script writes `reports/learned/{date}.md` and prints the same table in the
 run summary. It never edits `plans/knowledge/ci-causes.md`: a number is a cause
-only when a person writes the prevention rule. When the rate limit is hit, it
-prints one clear line, names what is missing, and exits 0 with the partial
-table.
+only when a person writes the prevention rule. Failed runs whose failure line is
+only a GitHub API rate-limit message are skipped as quota and counted separately,
+so they do not become causes. When the rate limit is hit, it prints one clear
+line, names what is missing, and exits 0 with the partial table.
 
 Usage:
     python3 scripts/learn_causes.py --contract contract/contract.json
@@ -36,6 +37,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import quota_failure
 import schedule_reliability
 
 API = "https://api.github.com"
@@ -483,6 +485,7 @@ def collect_failure(client, repo, run):
             "%s run %s has no failing job id" % (repo, run_id)
         )
     log_text = fetch_job_log(client, repo, job_id)
+    rate_limit_line = quota_failure.quota_line(log_text)
     excerpt = error_lines(log_text)
     first_error = excerpt[0] if excerpt else "no log line"
     signature, key = make_signature(step, first_error)
@@ -499,6 +502,8 @@ def collect_failure(client, repo, run):
         "error_line": first_error,
         "signature": signature,
         "key": key,
+        "quota": bool(rate_limit_line),
+        "rate_limit_line": rate_limit_line,
     }
 
 
@@ -545,6 +550,7 @@ def mine(contract, client, now, entries, days=DEFAULT_DAYS):
     start = now - dt.timedelta(days=days)
     repos = sorted((contract.get("repos") or {}).keys())
     failures = []
+    quota_failures = []
     missing = []
     rate_limited = None
     for index, repo in enumerate(repos):
@@ -568,7 +574,7 @@ def mine(contract, client, now, entries, days=DEFAULT_DAYS):
             continue
         for run_index, run in enumerate(runs):
             try:
-                failures.append(collect_failure(client, repo, run))
+                failure = collect_failure(client, repo, run)
             except Exception as error:  # noqa: BLE001 - one bad run is a missing read
                 if schedule_reliability._is_rate_limit(error):
                     rate_limited = str(error)
@@ -598,12 +604,18 @@ def mine(contract, client, now, entries, days=DEFAULT_DAYS):
                         "reason": "%s: %s" % (type(error).__name__, error),
                     }
                 )
+                continue
+            if failure.get("quota"):
+                quota_failures.append(failure)
+            else:
+                failures.append(failure)
         if rate_limited:
             break
     groups = group_failures(failures, entries)
     return {
         "groups": groups,
         "failures": len(failures),
+        "quota_failures": len(quota_failures),
         "missing": missing,
         "rate_limited": rate_limited,
         "next_entry_id": next_entry_id(entries),
@@ -675,6 +687,7 @@ def render_report(result, date):
         "",
         "Failing runs on main in the last %d days, grouped by failing step and first error line. "
         "Read %d failing run(s)." % (DEFAULT_DAYS, result.get("failures", 0)),
+        "API quota failures skipped: %d." % result.get("quota_failures", 0),
         "",
         "| Status | Signature | Count | Example |",
         "| --- | --- | --- | --- |",

@@ -206,9 +206,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-30 - public GitHub API rate limit blocked GraphicNovel canon fetch
 - What you see: public GitHub API rate limit blocked GraphicNovel canon fetch.
-- Check first: 1) Open run 49729381196 (workflow `ci`, step `Canon reference checks`). 2) ask Buffy
+- Check first: 1) Open run 49729381196 (workflow `ci`, step `Canon reference checks`). 2) Check `scripts/quota_failure.py`, `find_live_breaks.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: ask Buffy
+- Fix in repo: `scripts/quota_failure.py`, `find_live_breaks.py`, `learn_causes.py`, `open_repeat_issues.py` and 1 more in the entry
 - Can it wait: ask Buffy
 
 ### K-31 - writer workflow used cancel-in-progress true

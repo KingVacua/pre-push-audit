@@ -102,7 +102,8 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_self_check_guard.py` | Self-check guard — rule P46: every `self_check.py` copy picks the dispatch target from the workflow `file` field, not the display `name`, and this repo keeps the display-name regression test; every local `.github/self-check/*.py` script used by `self-check.yml` exists, and a workflow that stages `status` creates its folder (or the script does); findings name the file, line and K-34 or K-38 (`--clones` checks contract checkouts) |
 | `scripts/check_vacuainterval_registry.py` | VacuaInterval registry guard — rule P47: every VacuaInterval workflow file has one card in `ecosystem/registry.json` and every card names a real workflow; card fields and tier are valid; `may_call` and `called_by` match direct local reusable calls; a workflow with a write scope or `git push` records non-empty `writes`; reviewed `WRITERS` in `ops/hosted-gate/checks/faults.py` equals the workflows with `contents: write` or `git push`; findings name the file, line and K-32 (`--clones` checks contract checkouts) |
 | `scripts/check_privileged_writers.py` | VacuaInterval privileged-writer guard — rule P48: a workflow that writes the `environment-secret`, a `branch`, or `main` through the GitHub API must run its privileged write job only on `workflow_dispatch`, have an `owner-only` registry tier, and carry a plain review note naming what it writes and which token or secret it uses; narrower declared permissions appear in the finding as evidence; findings name the file, line, workflow and K-32 (`--clones` checks contract checkouts) |
-| `scripts/find_live_breaks.py` | Live-break guard — rule P40: reads `uptime/repos.txt`, compares failed runs on `main` with the current head of `main`, opens one issue per repo for a live break, and comments on and closes it when main is green again; `is_live_break(run, head_sha)` is the shared check function |
+| `scripts/quota_failure.py` | Shared K-30 quota classifier: marks a failed job log as a GitHub API rate-limit failure only when its failure line matches 403 or 429 with a rate limit, a secondary rate limit, or `API rate limit exceeded`; test and build failures that mention the API stay real. Used by the failed-run readers |
+| `scripts/find_live_breaks.py` | Live-break guard — rule P40: reads `uptime/repos.txt`, compares failed runs on `main` with the current head of `main`, skips API rate-limit (quota) failures with one plain line, opens one issue per repo for a live break, and comments on and closes it when main is green again; `is_live_break(run, head_sha)` is the shared check function |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
 | `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
 | `scripts/runbook_check.py` | Runbook drift guard: every K entry covered, no stale entries, no blank lines |
@@ -268,6 +269,15 @@ function `is_live_break(run, head_sha)` returns false for an old-commit failure.
 the commit, run URL and failed jobs, adds one short comment and closes the issue when
 main is green again, and reopens a closed issue only for a new break
 (`tests/test_live_breaks.py`).
+`scripts/quota_failure.py` is the shared K-30 classifier used by `find_live_breaks.py`,
+`learn_causes.py`, `open_repeat_issues.py` and `ecosystem_report.py`. A failed job or
+run is marked as API quota only when its failure line matches a GitHub rate-limit
+message (HTTP 403 or 429 with a rate limit, a secondary rate limit, or API rate limit
+exceeded); a test assertion or build error that mentions the API stays a real failure.
+Live-break and repeat-failure detection skip quota runs with one plain line, and the
+weekly ecosystem report and monthly learned-causes report list a separate quota count
+so real causes stay visible. Only a real token or a runner with its own quota removes
+the public API limit entirely.
 P41 is in `scripts/check_gate_tools.py`; it reads every `.github/workflows/*.yml`
 file and every Python script in the checkout. It fails only when a step runs
 `pytest`, `ruff`, a Python script that imports `pytest`, or the audit gate (with

@@ -4,7 +4,8 @@
 For each repository the report reads:
 
 - the newest run on main;
-- failed runs on main in the last 7 days and the workflow names;
+- failed runs on main in the last 7 days and the workflow names, with GitHub API
+  quota failures counted separately;
 - P24 and P25 findings from the existing checkers on the fetched workflow files;
 - the number of open Dependabot pull requests;
 - scheduled workflows whose newest scheduled run is older than twice the cron
@@ -35,6 +36,7 @@ import urllib.request
 import check_action_pin_agreement
 import check_workflow_state
 import customer_status
+import quota_failure
 import schedule_reliability
 import uptime
 
@@ -86,6 +88,13 @@ def reason_text(error):
     return (text or type(error).__name__)[:300]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Let the caller follow a log redirect without sending the token again."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class Client:
     """Small GitHub API client. The token travels in a header, never in argv."""
 
@@ -107,6 +116,41 @@ class Client:
                 raw = response.read()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as error:
+            if error.code == 404:
+                raise NotFound("HTTP 404 on GET %s" % path) from error
+            raise ApiError("HTTP %d on GET %s" % (error.code, path)) from error
+        except Exception as error:  # noqa: BLE001 - a network error is a report line
+            raise ApiError("%s: %s" % (type(error).__name__, error)) from error
+
+    def download(self, path):
+        """Download a job log and return its bytes, following one redirect."""
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "kingvacua-ecosystem-report",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        url = self.base + path
+        request = urllib.request.Request(url, headers=headers, method="GET")
+        opener = urllib.request.build_opener(_NoRedirect)
+        try:
+            with opener.open(request, timeout=30) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            location = (error.headers or {}).get("Location")
+            if error.code in (301, 302, 303, 307, 308) and location:
+                target = urllib.parse.urljoin(url, location)
+                try:
+                    redirect = urllib.request.Request(
+                        target, headers={"User-Agent": "kingvacua-ecosystem-report"}
+                    )
+                    with urllib.request.urlopen(redirect, timeout=60) as response:
+                        return response.read()
+                except Exception as redirect_error:  # noqa: BLE001
+                    raise ApiError(
+                        "job log download failed: %s" % reason_text(redirect_error)
+                    ) from redirect_error
             if error.code == 404:
                 raise NotFound("HTTP 404 on GET %s" % path) from error
             raise ApiError("HTTP %d on GET %s" % (error.code, path)) from error
@@ -185,9 +229,20 @@ def failed_runs(client, repo, now):
     return runs
 
 
-def failed_runs_last_7_days(client, repo, now):
-    """Count failed runs on main in the last 7 days and group them by workflow."""
-    runs = failed_runs(client, repo, now)
+def summarize_failed_runs(client, repo, runs):
+    """Split failed runs into real failures and API quota failures."""
+    real = []
+    quota = []
+    for run in runs:
+        is_quota, _line = quota_failure.classify_run(client, repo, run)
+        if is_quota:
+            quota.append(run)
+        else:
+            real.append(run)
+    return _failed_counts(real), _failed_counts(quota)
+
+
+def _failed_counts(runs):
     counts = collections.Counter(
         str(run.get("name") or run.get("path") or "unknown") for run in runs
     )
@@ -195,6 +250,13 @@ def failed_runs_last_7_days(client, repo, now):
         "count": len(runs),
         "workflows": {str(name): counts[name] for name in sorted(counts)},
     }
+
+
+def failed_runs_last_7_days(client, repo, now):
+    """Count real failed runs on main in the last 7 days by workflow."""
+    runs = failed_runs(client, repo, now)
+    failed, _quota = summarize_failed_runs(client, repo, runs)
+    return failed
 
 
 def open_dependabot_prs(client, repo):
@@ -388,7 +450,8 @@ def collect_repo(client, repo, now, reliability=None):
     """Collect every fact for one repository. A read failure becomes a row."""
     try:
         newest = newest_main_run(client, repo)
-        failed = failed_runs_last_7_days(client, repo, now)
+        failed_list = failed_runs(client, repo, now)
+        failed, quota = summarize_failed_runs(client, repo, failed_list)
         workflows = fetch_workflows(client, repo)
         if reliability is not None:
             reliability.add(client, repo, workflows)
@@ -406,6 +469,7 @@ def collect_repo(client, repo, now, reliability=None):
         "status": "read",
         "newest_run": newest,
         "failed_runs_last_7_days": failed,
+        "quota_failures_last_7_days": quota,
         "p24_findings": p24,
         "p25_findings": p25,
         "open_dependabot_prs": dependabot,
@@ -504,6 +568,22 @@ def render_markdown(payload):
             lines.append("- Failed runs on main in the last 7 days: %d (%s)." % (count, detail))
         else:
             lines.append("- Failed runs on main in the last 7 days: 0.")
+        quota = row.get("quota_failures_last_7_days") or {}
+        quota_count = quota.get("count") or 0
+        quota_names = quota.get("workflows") or {}
+        if quota_count:
+            quota_detail = ", ".join(
+                "%s (%d)" % (name, quota_names[name])
+                for name in sorted(quota_names)
+            )
+            lines.append(
+                "- API quota failures skipped on main in the last 7 days: %d (%s)."
+                % (quota_count, quota_detail)
+            )
+        else:
+            lines.append(
+                "- API quota failures skipped on main in the last 7 days: 0."
+            )
         lines.append("- P24 findings: %d." % (row.get("p24_findings") or 0))
         lines.append("- P25 findings: %d." % (row.get("p25_findings") or 0))
         lines.append("- Open Dependabot pull requests: %d." % (row.get("open_dependabot_prs") or 0))

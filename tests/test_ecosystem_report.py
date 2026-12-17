@@ -57,17 +57,20 @@ jobs:
 """
 
 
-def run(name="ci", conclusion="success", sha="abcdef1234567890", created="2026-12-16T10:00:00Z"):
-    return {
+def run(name="ci", conclusion="success", sha="abcdef1234567890", created="2026-12-16T10:00:00Z", run_id=None):
+    data = {
         "name": name,
         "conclusion": conclusion,
         "status": "completed",
         "head_sha": sha,
         "created_at": created,
     }
+    if run_id is not None:
+        data["id"] = run_id
+    return data
 
 
-def repo_data(workflows=None, newest=None, failed=None, pulls=None, scheduled=None, exemptions=None):
+def repo_data(workflows=None, newest=None, failed=None, pulls=None, scheduled=None, exemptions=None, jobs=None, logs=None):
     return {
         "workflows": {"ci.yml": GOOD_WORKFLOW} if workflows is None else workflows,
         "newest": [run()] if newest is None else newest,
@@ -75,6 +78,8 @@ def repo_data(workflows=None, newest=None, failed=None, pulls=None, scheduled=No
         "pulls": [] if pulls is None else pulls,
         "scheduled": {} if scheduled is None else scheduled,
         "exemptions": exemptions,
+        "jobs": {} if jobs is None else jobs,
+        "logs": {} if logs is None else logs,
     }
 
 
@@ -106,6 +111,10 @@ class FakeClient:
                 return {"total_count": len(failed), "workflow_runs": failed}
             newest = data.get("newest", [])
             return {"total_count": len(newest), "workflow_runs": newest}
+
+        if rest.startswith("actions/runs/") and rest.endswith("/jobs"):
+            run_id = rest.split("/")[2]
+            return {"jobs": data.get("jobs", {}).get(run_id, [])}
 
         if rest == "pulls":
             page = int(query.get("page", ["1"])[0])
@@ -144,6 +153,18 @@ class FakeClient:
             return {"total_count": len(runs), "workflow_runs": runs}
 
         raise AssertionError("unexpected API path: %s" % path)
+
+    def download(self, path):
+        parsed = urllib.parse.urlsplit(path)
+        parts = [part for part in parsed.path.split("/") if part]
+        if len(parts) != 7 or parts[0] != "repos" or parts[3:5] != ["actions", "jobs"] or parts[6] != "logs":
+            raise AssertionError("unexpected download path: %s" % path)
+        repo = parts[1] + "/" + parts[2]
+        job_id = parts[5]
+        logs = self.repos.get(repo, {}).get("logs", {})
+        if job_id not in logs:
+            raise eco.ApiError("HTTP 404 on GET %s" % path)
+        return logs[job_id].encode("utf-8")
 
 
 class EcosystemReportTest(unittest.TestCase):
@@ -260,6 +281,49 @@ class EcosystemReportTest(unittest.TestCase):
         )
         self.assertIn("- P24 findings: 1.", markdown)
         self.assertIn("- P25 findings: 2.", markdown)
+
+    def test_quota_failures_are_counted_separately_from_real_failures(self):
+        self.write_contract(["KingVacua/Alpha"])
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": repo_data(
+                    failed=[
+                        run(run_id=1, name="ci", conclusion="failure"),
+                        run(run_id=2, name="ci", conclusion="failure"),
+                        run(run_id=3, name="deploy", conclusion="failure"),
+                    ],
+                    jobs={
+                        "1": [{"id": 501, "conclusion": "failure"}],
+                        "2": [{"id": 502, "conclusion": "failure"}],
+                        "3": [{"id": 503, "conclusion": "failure"}],
+                    },
+                    logs={
+                        "501": "Error: HTTP 403: API rate limit exceeded",
+                        "502": "Error: missing config file",
+                        "503": "You have exceeded a secondary rate limit.",
+                    },
+                )
+            }
+        )
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        row = self.read_json()["repos"][0]
+        self.assertEqual(
+            row["failed_runs_last_7_days"],
+            {"count": 1, "workflows": {"ci": 1}},
+        )
+        self.assertEqual(
+            row["quota_failures_last_7_days"],
+            {"count": 2, "workflows": {"ci": 1, "deploy": 1}},
+        )
+        markdown = self.read_md()
+        self.assertIn(
+            "- Failed runs on main in the last 7 days: 1 (ci (1)).", markdown
+        )
+        self.assertIn(
+            "- API quota failures skipped on main in the last 7 days: 2 (ci (1), deploy (1)).",
+            markdown,
+        )
 
     def test_one_unreadable_repo_says_not_read_and_the_report_is_written(self):
         self.write_contract(["KingVacua/Alpha", "KingVacua/Lost"])

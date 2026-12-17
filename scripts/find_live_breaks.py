@@ -16,7 +16,9 @@ A run is a live break only when BOTH are true:
 - its head SHA equals the current head commit of `main` for that repository.
 
 A failed run on any older commit is skipped and never reported. `is_live_break`
-is the small check function any other script can call for this decision.
+is the small check function any other script can call for this decision. A failed
+run whose failure line is only a GitHub API rate-limit message is skipped as quota
+with one plain line and opens no issue; a test or build failure stays a real break.
 
 For each live break, one issue is opened in this repository titled
 `Live break: <owner>/<repo> <workflow name>` with marker
@@ -43,6 +45,8 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import quota_failure
 
 API = "https://api.github.com"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -237,6 +241,13 @@ def recovery_comment(repo, run):
     )
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Let the caller follow a log redirect without sending the token again."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class Client:
     """Small GitHub API client for reading runs and writing issues."""
 
@@ -273,6 +284,39 @@ class Client:
 
     def get(self, path):
         return self.request("GET", path)
+
+    def download(self, path):
+        """Download a job log and return its bytes, following one redirect."""
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "kingvacua-live-breaks",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        url = self.base + path
+        request = urllib.request.Request(url, headers=headers, method="GET")
+        opener = urllib.request.build_opener(_NoRedirect)
+        try:
+            with opener.open(request, timeout=30) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            location = (error.headers or {}).get("Location")
+            if error.code in (301, 302, 303, 307, 308) and location:
+                target = urllib.parse.urljoin(url, location)
+                try:
+                    redirect = urllib.request.Request(
+                        target, headers={"User-Agent": "kingvacua-live-breaks"}
+                    )
+                    with urllib.request.urlopen(redirect, timeout=60) as response:
+                        return response.read()
+                except Exception as redirect_error:  # noqa: BLE001
+                    raise ApiError(
+                        "job log download failed: %s" % reason_text(redirect_error)
+                    ) from redirect_error
+            raise ApiError("HTTP %d on GET %s" % (error.code, path)) from error
+        except Exception as error:  # noqa: BLE001 - one plain error line
+            raise ApiError("%s: %s" % (type(error).__name__, error)) from error
 
     def post(self, path, payload):
         return self.request("POST", path, payload=payload)
@@ -420,12 +464,21 @@ def collect_repo(client, repo):
                 (run for run in runs if is_live_break(run, head_sha)), None
             )
     jobs = []
+    quota_run = None
+    quota_line = ""
     if live_run is not None:
         jobs = failed_jobs(client, repo, run_id_of(live_run))
+        is_quota, quota_line = quota_failure.classify_run(client, repo, live_run)
+        if is_quota:
+            quota_run = live_run
+            live_run = None
+            jobs = []
     return {
         "repo": repo,
         "head_sha": head_sha,
         "live_run": live_run,
+        "quota_run": quota_run,
+        "quota_line": quota_line,
         "green_run": green_run,
         "failed_jobs": jobs,
     }
@@ -466,6 +519,7 @@ def process_state(client, target_repo, state, dry_run=False):
     repo = state["repo"]
     live_run = state["live_run"]
     green_run = state["green_run"]
+    quota_run = state.get("quota_run")
     open_issue = state["open_issue"]
     closed_issue = state["closed_issue"]
 
@@ -538,6 +592,16 @@ def process_state(client, target_repo, state, dry_run=False):
                 % (repo, label, title, new_run_id)
             ],
             "opened",
+        )
+
+    if quota_run is not None:
+        return (
+            [
+                quota_failure.quota_skip_line(
+                    "%s run %s" % (repo, run_id_of(quota_run))
+                )
+            ],
+            "quota",
         )
 
     if green_run is not None and open_issue is not None:
