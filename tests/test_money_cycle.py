@@ -14,6 +14,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import check_money_cycle  # noqa: E402
+import owner_dues  # noqa: E402
 
 REPO = "KingVacua/pre-push-audit"
 MONTH = "2026-12"
@@ -119,6 +120,16 @@ def due_issue(
         lines = [
             "<!-- owner-dues:%s -->" % month,
             "# %s" % title,
+            "",
+            "Amount due: %s per customer." % check_money_cycle.MONTHLY_PRICE,
+            "Customers: %d." % len(customers),
+            "Total due: %s for %s."
+            % (
+                owner_dues.format_amount(
+                    owner_dues.monthly_amount() * len(customers)
+                ),
+                month,
+            ),
             "",
             "## Customers",
             "",
@@ -256,7 +267,7 @@ class MoneyCycleTest(unittest.TestCase):
         )
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
@@ -278,7 +289,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", mail_text=mail)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
@@ -298,7 +309,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", mail_text=mail)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
@@ -318,7 +329,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", mail_text=mail)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
@@ -336,7 +347,7 @@ class MoneyCycleTest(unittest.TestCase):
                 self.add_customer(name, json_text=json_text)
                 client = FakeClient([due_issue(MONTH, customers=[name])])
                 code, out, err = self.run_main(client)
-                self.assertEqual(code, 0, err)
+                self.assertEqual(code, 1, err)
                 self.assertEqual(len(client.opened), 1)
                 body = client.opened[0]["body"]
                 self.assertIn(
@@ -369,7 +380,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", mail_text=None)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         payload = client.opened[0]
         self.assertEqual(payload["title"], "Money cycle gap for 2026-12")
@@ -387,7 +398,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", mail_text=None)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         self.assertEqual(client.opened[0]["assignees"], ["KingVacua"])
 
@@ -395,7 +406,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", report_text=None)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
@@ -409,7 +420,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", report_text="", mail_text="")
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
@@ -425,7 +436,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets")
         client = FakeClient()
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn("Owner dues issue missing:", body)
@@ -448,7 +459,7 @@ class MoneyCycleTest(unittest.TestCase):
             [due_issue(MONTH, title="Collect $19.77 from each customer for 2026-11")]
         )
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn("Owner dues issue has wrong title", body)
@@ -466,7 +477,7 @@ class MoneyCycleTest(unittest.TestCase):
                     [due_issue(MONTH, customers=[name], assignees=assignees)]
                 )
                 code, out, err = self.run_main(client)
-                self.assertEqual(code, 0, err)
+                self.assertEqual(code, 1, err)
                 self.assertEqual(len(client.opened), 1)
                 body = client.opened[0]["body"]
                 self.assertIn(
@@ -478,7 +489,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("beta-tools")
         client = FakeClient([due_issue(MONTH, customers=["acme-widgets"])])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
@@ -503,10 +514,10 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", mail_text=None)
         client = FakeClient([due_issue(MONTH)])
         first_code, first_out, first_err = self.run_main(client)
-        self.assertEqual(first_code, 0, first_err)
+        self.assertEqual(first_code, 1, first_err)
         self.assertEqual(len(client.opened), 1)
         second_code, second_out, second_err = self.run_main(client)
-        self.assertEqual(second_code, 0, second_err)
+        self.assertEqual(second_code, 1, second_err)
         self.assertEqual(len(client.opened), 1)
         self.assertEqual(client.comments, [])
         self.assertIn("already lists the same gaps; nothing added", second_out)
@@ -516,10 +527,10 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", mail_text=None)
         client = FakeClient([due_issue(MONTH)])
         first_code, first_out, first_err = self.run_main(client)
-        self.assertEqual(first_code, 0, first_err)
+        self.assertEqual(first_code, 1, first_err)
         self.assertEqual(len(client.opened), 1)
         second_code, second_out, second_err = self.run_main(client)
-        self.assertEqual(second_code, 0, second_err)
+        self.assertEqual(second_code, 1, second_err)
         self.assertEqual(len(client.opened), 1)
         self.assertEqual(client.comments, [])
         self.assertEqual(client.patches, [])
@@ -529,7 +540,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", report_text=None, mail_text=None)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         with open(
             os.path.join(self.customers, "acme-widgets", "reports", MONTH + ".md"),
@@ -538,7 +549,7 @@ class MoneyCycleTest(unittest.TestCase):
         ) as handle:
             handle.write("# Monthly report\n")
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         self.assertEqual(len(client.comments), 1)
         comment = client.comments[0]["body"]
@@ -551,7 +562,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", report_text=None, mail_text=None)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         with open(
             os.path.join(self.customers, "acme-widgets", "reports", MONTH + ".md"),
@@ -560,7 +571,7 @@ class MoneyCycleTest(unittest.TestCase):
         ) as handle:
             handle.write("# Monthly report\n")
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         self.assertEqual(len(client.comments), 1)
         comment = client.comments[0]["body"]
@@ -589,7 +600,7 @@ class MoneyCycleTest(unittest.TestCase):
             [due_issue(MONTH), gap_issue(MONTH, [old_gap], state="closed")]
         )
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(client.opened, [])
         self.assertEqual(client.comments, [])
         self.assertEqual(client.patches, [])
@@ -630,7 +641,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.add_customer("acme-widgets", mail_text=None)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client, extra=["--dry-run"])
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(client.posts, [])
         self.assertEqual(client.opened, [])
         self.assertEqual(client.comments, [])
@@ -664,7 +675,7 @@ class MoneyCycleTest(unittest.TestCase):
         }
         client = FakeClient([summary])
         code, out, err = self.run_main(client)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err)
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn("Owner dues issue missing:", body)
