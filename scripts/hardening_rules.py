@@ -15,6 +15,8 @@ runs these rules together with P1 to P9 in `scripts/check_workflows.py`.
     P17 No two scheduled workflows in one repo start on the same minute.
     P18 A repo with a `schedule:` workflow has a keepalive.
     P19 Every `uses:` pinned to a SHA carries the release in a comment.
+    P33 The VacuaInterval K-19 registry baseline guard still exists.
+    P34 No minute or hour cron field uses a range with a step (K-15).
 
 Plain Python 3, no third-party packages. The YAML reader and the small helpers
 come from `check_workflows.py`, which sits next to this file.
@@ -377,6 +379,120 @@ def _cron_line(doc, cron):
     return doc.line(('on',))
 
 
+def cron_entries(doc):
+    """Every (cron, line) pair under `on.schedule`."""
+    triggers = doc.data.get('on')
+    node = triggers.get('schedule') if isinstance(triggers, dict) else None
+    if not isinstance(node, list):
+        return []
+    out = []
+    for index, item in enumerate(node):
+        if not isinstance(item, dict) or 'cron' not in item:
+            continue
+        cron = str(item.get('cron', '')).strip().strip("'\"")
+        if not cron:
+            continue
+        line = doc.line(
+            ('on', 'schedule', index, 'cron'),
+            doc.line(('on', 'schedule'), doc.line(('on',), 1)),
+        )
+        out.append((cron, int(line)))
+    return out
+
+
+def cron_range_step_fields(cron):
+    """Return (field name, bad part) for each minute or hour range-step."""
+    fields = str(cron).split()
+    if len(fields) != 5:
+        return []
+    bad = []
+    for index, name in enumerate(('minute', 'hour')):
+        for part in fields[index].split(','):
+            if '-' in part and '/' in part:
+                bad.append((name, part))
+    return bad
+
+
+def check_p33(root, repo_name):
+    """The VacuaInterval K-19 registry baseline guard still exists (rule P33)."""
+    if repo_name not in ('KingVacua/VacuaInterval', 'VacuaInterval'):
+        return []
+    target = 'KingVacua/VacuaInterval'
+    workflow = '.github/workflows/book-vacua-registry-baseline.yml'
+    test_file = 'projects/BOOK-VACUA/adaptive/review_watch/test_refresh_registry.py'
+    test_name = 'test_stale_source_commit_fails_even_when_sources_match_head'
+    findings = []
+    workflow_path = os.path.join(root, workflow.replace('/', os.sep))
+    if not os.path.isfile(workflow_path):
+        findings.append(
+            (
+                '%s/%s' % (target, workflow),
+                1,
+                'P33',
+                'K-19 cross-repo guard is missing: this workflow must run '
+                '`refresh_registry.py --check` for the BOOK-VACUA registry baseline.',
+            )
+        )
+    else:
+        with open(workflow_path, encoding='utf-8') as handle:
+            text = handle.read()
+        if 'refresh_registry.py --check' not in text:
+            findings.append(
+                (
+                    '%s/%s' % (target, workflow),
+                    1,
+                    'P33',
+                    'K-19 cross-repo guard is missing: this workflow no longer calls '
+                    '`refresh_registry.py --check`.',
+                )
+            )
+    test_path = os.path.join(root, test_file.replace('/', os.sep))
+    if not os.path.isfile(test_path):
+        findings.append(
+            (
+                '%s/%s' % (target, test_file),
+                1,
+                'P33',
+                'K-19 cross-repo guard is missing: `%s` must cover the stale '
+                '`source_commit` case.' % test_file,
+            )
+        )
+    else:
+        with open(test_path, encoding='utf-8') as handle:
+            text = handle.read()
+        if test_name not in text:
+            findings.append(
+                (
+                    '%s/%s' % (target, test_file),
+                    1,
+                    'P33',
+                    'K-19 cross-repo guard is missing: `%s` no longer contains `%s`.'
+                    % (test_file, test_name),
+                )
+            )
+    return findings
+
+
+def check_p34(docs):
+    """No minute or hour cron field uses a range with a step (rule P34)."""
+    out = []
+    for _rel, label, doc in docs:
+        for cron, line in cron_entries(doc):
+            for name, part in cron_range_step_fields(cron):
+                out.append(
+                    (
+                        label,
+                        line,
+                        'P34',
+                        'the %s field `%s` in `%s` uses a range with a step. GitHub can run '
+                        'an offset range-step once and then stop (K-15). List the values '
+                        '(for example `9,24,39,54` or `3,9,15,21`) or use the wildcard step '
+                        '(`*/6`).' % (name, part, cron),
+                    )
+                )
+    return out
+
+
 def check_p17(docs):
     """No two scheduled workflows in one repo start on the same minute."""
     out = []
@@ -502,7 +618,9 @@ def check_repo(root, repo_name):
         ):
             for line, rule, message in group:
                 findings.append((label, int(line), rule, message))
-    for label, line, rule, message in check_p17(docs) + check_p18(docs, root, texts):
+    for label, line, rule, message in (
+        check_p17(docs) + check_p18(docs, root, texts) + check_p34(docs) + check_p33(root, repo_name)
+    ):
         findings.append((label, int(line), rule, message))
     unique, seen = [], set()
     for finding in findings:

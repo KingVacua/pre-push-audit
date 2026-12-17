@@ -272,9 +272,9 @@ Fixed by: Orca `heartbeat.yml` now uses `13 */6 * * *`; Orca `self-check.yml` no
 
 Did not work: waiting for the next tick did not work; each range-step cron ran once and stopped.
 
-Guard: manual - no checker rule rejects offset range-step crons yet; P26 only notices a stale workflow after it stops.
+Guard: P34
 
-Prevention (K-15): do not use a range-plus-step with an offset in a GitHub Actions cron (`9-54/15`, `3-23/6`, `0-23/6`). Enumerate the minutes or hours (`9,24,39,54 * * * *`, `3,9,15,21`) or use the standard wildcard step (`*/6`), keep any `github.event.schedule` guard equal to the exact cron string, and confirm new event=`schedule` runs appear on `main` after the merge.
+Prevention (K-15): do not use a range-plus-step (`a-b/s`) in the minute or hour part of a GitHub Actions cron (`9-54/15`, `3-23/6`, `0-23/6`). Enumerate the minutes or hours (`9,24,39,54 * * * *`, `3,9,15,21`) or use the standard wildcard step (`*/6`), keep any `github.event.schedule` guard equal to the exact cron string, and confirm new event=`schedule` runs appear on `main` after the merge. P34 checks every workflow cron for this pattern.
 
 ## 2026-12-16 - a schedule stopped ticking with no error (K-16) - all scheduled repos
 
@@ -350,13 +350,13 @@ Cause (K-19): the `Run lane and write structured evidence` step prints only the 
 
 Evidence: run 49028306695, job 150806005207, commit `98871aa5533d38b2fa7763938862d767122f1691`, step `Run lane and write structured evidence`. The job log shows `## freshness: FAIL`, `Stages: {"tests": "FAIL", "review_checkpoint": "PASS"}` and `TEST_NOT_PASS:test_checkout_tree_freshness`. The same signature covers run 46113600946, job 140882352820, commit `4e36db8a4c9ade6d48c1c05f1d8aaefb83208c79`, where the stages also show `review_checkpoint: FAIL`. Before this change, the learner picked the echoed `shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}` line because it contained `pipefail`. The filter now skips that line and picks `## freshness: FAIL`. The local reproduction of `test_checkout_tree_freshness` at `98871aa` prints `AttributeError: 'list' object has no attribute 'items'`; at `4e36db8` it prints `AssertionError: 'REASSESSMENT_REQUIRED' != 'CURRENT_WITHIN_DECLARED_SCOPE'` with `added_sources` naming the Black Army addendum.
 
-Fixed by: in VacuaInterval, commit `b3c2ef0` makes `refresh_registry.hint()` accept either a dict or a list of new paths, and commit `e73144d` registers `projects/BOOK-VACUA/BLACK-ARMY-AND-VHAEROK-ADDENDUM-20261121.md` in `projects/BOOK-VACUA/adaptive/review_watch/registry.json` and updates the checkpoint. This rule is about VacuaInterval, not pre-push-audit, so no check is added in this repository; the rule is carried in the runbook instead.
+Fixed by: in VacuaInterval, commit `b3c2ef0` makes `refresh_registry.hint()` accept either a dict or a list of new paths, and commit `e73144d` registers `projects/BOOK-VACUA/BLACK-ARMY-AND-VHAEROK-ADDENDUM-20261121.md` in `projects/BOOK-VACUA/adaptive/review_watch/registry.json` and updates the checkpoint. VacuaInterval PR #85 (`e44d1b5`) also makes `refresh_registry.py --check` compare the tree at `source_commit` with the registered sources, and adds `test_stale_source_commit_fails_even_when_sources_match_head` to `test_refresh_registry.py`. The automated guard runs in `.github/workflows/book-vacua-registry-baseline.yml` on pushes that touch BOOK-VACUA.
 
 Did not work: calling the failure a test bug did not work; both registry failures printed the same freshness summary.
 
-Guard: manual - the rule belongs to VacuaInterval and pre-push-audit has no check for its registry baseline.
+Guard: P33
 
-Prevention (K-19): in VacuaInterval, before pushing a change to `projects/BOOK-VACUA/adaptive/review_watch/refresh_registry.py` or to an in-scope source under `projects/BOOK-VACUA/`, run `python3 projects/BOOK-VACUA/adaptive/review_watch/refresh_registry.py --check` and `python3 -m unittest discover -s projects/BOOK-VACUA/adaptive/review_watch -p 'test_review_watch_integration.py'`; register every new in-scope source in `registry.json` in the same commit, and keep `hint()` compatible with both a dict and a list of new paths.
+Prevention (K-19): in VacuaInterval, before pushing a change to `projects/BOOK-VACUA/adaptive/review_watch/refresh_registry.py` or to an in-scope source under `projects/BOOK-VACUA/`, run `python3 projects/BOOK-VACUA/adaptive/review_watch/refresh_registry.py --check` and `python3 -m unittest discover -s projects/BOOK-VACUA/adaptive/review_watch -p 'test_review_watch_integration.py'`; register every new in-scope source in `registry.json` in the same commit, and keep `hint()` compatible with both a dict and a list of new paths. Keep the cross-repo guard in `.github/workflows/book-vacua-registry-baseline.yml` and `test_refresh_registry.py`.
 
 ## 2026-12-16 - customer tests assumed the live folder held only the example (K-20) - pre-push-audit
 
@@ -457,23 +457,3 @@ Did not work: relying on the owner to remember the monthly collection left no tr
 Guard: P32
 
 Prevention (K-24): keep `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` on day 1 after customers-watch, keep one issue per month assigned to KingVacua, and keep the amount due from `MONTHLY_PRICE`. Run `python3 -m unittest discover -s tests -q` after changing the reminder. Never open a second issue for the same month, send mail, or take money.
-
-## 2026-12-17 - monthly report and owner dues had no end-to-end test (K-25) - pre-push-audit
-
-Seen: 2026-12-17
-
-Symptom: the monthly report writer and the owner dues reminder were tested only in separate unit tests, so a mismatch between them could pass both.
-
-Status: closed.
-
-Cause (K-25): at commit `9620cd5`, `tests/test_customers_watch.py` tested the monthly report and mail body with a temp folder and a fake scan client, and `tests/test_owner_dues.py` tested the owner issue with a temp folder and a fake issue client. No test ran the real scripts in order for one fake month, so the Payment line, the `$19.77` amount, the mail body path, the `EXAMPLE-` skip, the duplicate guard, and the no-customer line were never checked together.
-
-Evidence: at commit `9620cd5`, `tests/test_customers_watch.py` wrote reports and mail bodies only, `tests/test_owner_dues.py` opened issues only, and no test connected the two scripts or checked that the issue named the mail body that the report writer wrote.
-
-Fixed by: added `tests/test_monthly_money_cycle.py` with one end-to-end test. It uses temp customer folders, runs `add_customer_from_request.py`, `customers_watch.py`, and `owner_dues.py` in order for `2026-12`, checks the Payment line and the `$19.77` amount in the report and mail body, checks the mail body path in the issue, skips `EXAMPLE-`, opens no duplicate on the second run, and opens nothing for a month with no customers. Both GitHub calls are fake, so no real issue is touched and the test is fast and offline.
-
-Did not work: testing each script alone did not prove that the two scripts fit together.
-
-Guard: P33
-
-Prevention (K-25): keep one end-to-end test in `tests/test_monthly_money_cycle.py` that runs the real onboarding, monthly report, and owner dues scripts in order with temp customer folders and fake GitHub clients. Check the Payment line, the `$19.77` amount, the mail body path, the `EXAMPLE-` skip, the duplicate guard, and the no-customer line. Run `python3 -m unittest tests.test_monthly_money_cycle -q` after changing any of those scripts. Never call the real GitHub API from the test or read the live `customers/` folder.
