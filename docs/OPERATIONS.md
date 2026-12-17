@@ -150,8 +150,10 @@ A bad value looks like a missing file, no header, a date that is not `YYYY-MM-DD
    - `python3 scripts/check_all.py <checkout> --repo-name KingVacua/<repo> --skip-p26`
    - `python3 scripts/check_self_check_drift.py <checkout> --repo-name KingVacua/<repo> --canonical scripts/self_check.py --contract contract/contract.json`
    - `python3 scripts/check_workflow_state.py <checkout> --repo-name KingVacua/<repo>`
-  - `python3 scripts/check_gate_tools.py <checkout> --repo-name KingVacua/<repo>`
-   - `python3 scripts/check_action_pin_agreement.py <checkout> --repo-name KingVacua/<repo>`
+    - `python3 scripts/check_gate_tools.py <checkout> --repo-name KingVacua/<repo>`
+  - `python3 scripts/check_workflow_yaml.py <checkout> --repo-name KingVacua/<repo>`
+  - `python3 scripts/check_workflow_shell.py <checkout> --repo-name KingVacua/<repo>`
+  - `python3 scripts/check_action_pin_agreement.py <checkout> --repo-name KingVacua/<repo>`
    - `python3 scripts/operations_check.py`
    - `python3 scripts/check_doc_commands.py . --repo-name KingVacua/<repo>`
    - `python3 scripts/knowledge_check.py`
@@ -187,13 +189,19 @@ The one thing that breaks every time: the two repo lists drift. `uptime/repos.tx
 - The nightly `workflow checker` runs P41 on this repository in its own step and on every contract checkout through `scripts/check_all.py`. The full list is in `README.md`.
 - Run `python3 scripts/check_doc_commands.py . --repo-name KingVacua/pre-push-audit` after a doc change, or use `--clones clones` against the contract checkouts. P42 checks that `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist; placeholder examples check only script names and flags; output paths and run artifacts are skipped; findings name the doc file, line, missing item and reason. With `--clones`, it prints one line per checkout with the finding count and exits nonzero when any checkout has a finding.
 
+## Workflow YAML and shell checks
+
+- Run `python3 scripts/check_workflow_yaml.py <repo-root> --repo-name KingVacua/<repo>` after changing a workflow file, or use `--clones clones` against the contract checkouts. P43 fails a line at column 1 that is not a `key:` pair, a comment, a blank line or a YAML document marker, and fails a workflow with no `on:` trigger or no non-empty `jobs:` mapping. Each finding names the file, line and K-28. Flow-style root documents are skipped.
+- Run `python3 scripts/check_workflow_shell.py <repo-root> --repo-name KingVacua/<repo>` after changing a step that runs in a container or with `shell: sh`. P44 fails a step that runs under `sh` and uses the bash-only `pipefail` option with `set`; put `shell: bash` on the step or job, or remove pipefail. Comments, echoes, bash steps and steps without pipefail pass. Each finding names the file, line, job, step and K-29.
+- The nightly `workflow checker` runs P42, P43 and P44 on this repository in their own steps and on every contract checkout through `scripts/check_all.py`. The full list is in `README.md`.
+
 ## Cause learner
 
 - The monthly `learn-causes` workflow reads failing runs on main from the last 30 days, groups them by failing step and first error line, and writes `reports/learned/{date}.md` and the run summary.
 - The learner never edits `plans/knowledge/ci-causes.md` by itself; it only marks each group `new` or `known` with an entry id and writes a draft entry with all required fields.
 - After it runs, a person reads the new groups, pastes the draft entry into `plans/knowledge/ci-causes.md`, and replaces the placeholder fields. Write `Guard: Pn` when a checker rule guards it, or keep `Guard: manual - <one-line reason>`.
 - Run `python3 scripts/knowledge_check.py` after every change to `plans/knowledge/ci-causes.md` or `README.md`. It checks every K entry has Seen, Symptom, Cause, Evidence, Fixed by, Did not work, Prevention and Status (open or closed), the P rule list has no gaps or duplicates, and every entry has a P rule or manual reason.
-- Update `reports/no-automated-guard.md` with `python3 scripts/knowledge_check.py --write-report`. The report lists manual causes newest first, so the first entry is the next rule to build. K-3 is guarded by P41 (`scripts/check_gate_tools.py`); when the report is empty, every K entry has a checker rule.
+- Update `reports/no-automated-guard.md` with `python3 scripts/knowledge_check.py --write-report`. The report lists manual causes newest first, so the first entry is the next rule to build. K-3 is guarded by P41 (`scripts/check_gate_tools.py`), K-28 by P43 (`scripts/check_workflow_yaml.py`) and K-29 by P44 (`scripts/check_workflow_shell.py`); the 2026-12-17 discovery pass, with every failed main run and its cause, is in `reports/cause-discovery-2026-12-17.md`.
 
 ## If it is quiet
 

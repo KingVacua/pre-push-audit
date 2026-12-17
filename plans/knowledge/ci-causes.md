@@ -497,3 +497,244 @@ Did not work: adding only the missing file would leave the next pre-K-23 report 
 Guard: P35
 
 Prevention (K-26): a dues issue must never point at a mail body that may not exist. When you add a monthly report for an existing customer, generate the matching `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt` in the same change, with the due line `Amount due for <YYYY-MM>: $19.77 a month.` from `MONTHLY_PRICE`; generate mail bodies for existing reports too when they are missing. `scripts/owner_dues.py` lists every missing mail body under `Mail body missing: <path>`, and `scripts/operations_check.py` checks every report/mail pair. Run `python3 -m unittest discover -s tests -q` and `python3 scripts/operations_check.py` after changing customer reports or owner dues.
+
+## 2026-12-17 - GitHub billing block stopped every job before it started (K-27) - VacuaInterval, Orca, automations
+
+Seen: 2026-12-12 to 2026-12-14
+
+Symptom: jobs showed red with no step logs and the annotation `The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`.
+
+Status: closed.
+
+Cause (K-27): the GitHub account billing or spending limit blocked job start for 260 runs from 2026-12-12T22:02:40Z to 2026-12-14T09:04:20Z. No workflow step executed, so no repository change could affect it. The runs were in VacuaInterval (245), Orca (10) and automations (5).
+
+Evidence: 260 of the 398 failed runs in the 2026-12-03 to 2026-12-17 window had that exact annotation. The first was run 49031910553 (VacuaInterval, workflow `BOOK-VACUA coordinated CI`); the last was run 49250318340 (automations, workflow `probe`); Orca run 49106676657 (workflow `Apollyon heartbeat`, job `pulse`) had the same annotation. All 260 annotations were checked from the run summary; no job log exists because the jobs never started.
+
+Fixed by: the owner restored GitHub Actions billing and the spending limit. No repository commit was involved. No billing-block annotation was seen after 2026-12-14T09:04:20Z.
+
+Did not work: rerunning the workflows or editing workflow files did not work while the account block was active; every job stopped before it started.
+
+Guard: manual - GitHub account billing and spending limits are outside the repository, and workflow checks cannot read account billing.
+
+Prevention (K-27): when many jobs fail before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears. Do not debug a step log or weaken a workflow for this message. Before adding more scheduled workflows, confirm the payment method and Actions spending limit are active.
+
+## 2026-12-17 - malformed workflow YAML on main stopped every job (K-28) - VacuaInterval, pre-push-audit
+
+Seen: 2026-12-12 to 2026-12-14
+
+Symptom: the workflow run failed with no jobs; the annotation said `You have an error in your yaml syntax on line 4` or `(Line: 3, Col: 1): Required property is missing: jobs`.
+
+Status: closed.
+
+Cause (K-28): VacuaInterval `.github/workflows/self-hosted-probe.yml` had a second header line that was not marked as a comment, so line 4 did not parse. pre-push-audit `.github/workflows/check-workflows.yml` was truncated before its `jobs:` mapping. Actions rejected each file before it created a job, so there was no job log.
+
+Evidence: VacuaInterval runs 49042577286 (commit 1cefcc2, 2026-12-12T23:52:58Z) and 49042605589 (commit bd78c50, 2026-12-12T23:53:16Z), workflow `.github/workflows/self-hosted-probe.yml`, annotation `You have an error in your yaml syntax on line 4`, jobs empty. pre-push-audit run 49345550962 (commit b76df88, 2026-12-14T17:16:23Z), workflow `.github/workflows/check-workflows.yml`, annotation `(Line: 3, Col: 1): Required property is missing: jobs`, jobs empty. The known causes K-1 to K-27 did not fit because no job or step ran.
+
+Fixed by: VacuaInterval commit 40379b8fab09545ed161cc93bb8c54a6b3f400e8 fixed the probe header; pre-push-audit commit 594fc20a3b34ea9f2b80c29038684abbcc3e2f1c restored `check-workflows.yml` after the truncated commit. Added `scripts/check_workflow_yaml.py` (P43) with tests, wired into `scripts/check_all.py` and the nightly `.github/workflows/check-workflows.yml`; it reports 0 findings on this repository and all 18 contract clones.
+
+Did not work: rerunning the workflow did not work while Actions rejected the YAML.
+
+Guard: P43
+
+Prevention (K-28): check every workflow file as YAML before push: a valid top-level mapping, an `on:` trigger and a non-empty `jobs:` mapping. Run `python3 scripts/check_workflow_yaml.py <repo-root> --repo-name KingVacua/<repo>` after changing a workflow file, or add `--clones` for the contract checkouts; P43 fails a stray column-1 line, a missing `on:` trigger or a missing `jobs:` mapping and names the file and line. Never commit a truncated workflow or uncomment text outside a key context.
+
+## 2026-12-17 - sh step used the bash-only pipefail option (K-29) - VacuaInterval-RiftWardens
+
+Seen: 2026-12-14
+
+Status: closed.
+
+Symptom: the `godot` workflow failed in the `headless` job with `/__w/_temp/...sh: 1: set: Illegal option -o pipefail` and exit 2.
+
+Cause (K-29): the headless step ran under the default `sh` shell and began with `set -o pipefail`. `pipefail` is bash-only, so the shell rejected it before Godot ran. Seven `godot` runs failed with this line on 2026-12-14: 49243706971, 49243999008, 49244492378, 49244972442, 49248891563, 49250120965 and 49253450552. The first five also failed `gdscript` format checks on old commits, which commit 3b4c66e fixed.
+
+Evidence: run 49243706971, job `headless`, step `Load project headless`, commit 95fdcbc, log line `/__w/_temp/0a4e27b9-3c8a-4572-9266-1905b73608b6.sh: 1: set: Illegal option -o pipefail` and `Process completed with exit code 2.`. Run 49253450552, job `headless`, step `Fail on script errors`, commit ee0c615, the same line and exit 2. Commits 677a150 fixed the shell, a69e817 regressed it, and 9980fa93f365ea0f02d66c58341701d5381115ec fixed it by setting `shell: bash`.
+
+Fixed by: commit 9980fa93f365ea0f02d66c58341701d5381115ec added `shell: bash` on the headless step. Added `scripts/check_workflow_shell.py` (P44) with tests, wired into `scripts/check_all.py` and the nightly `.github/workflows/check-workflows.yml`; it reports 0 findings on this repository and all 18 contract clones.
+
+Did not work: renaming the step or rerunning did not work because `sh` rejected `pipefail` before the script ran.
+
+Guard: P44
+
+Prevention (K-29): a step that uses `pipefail` must run with `shell: bash`, set on the step or job; do not rely on a container job's default `sh`. Run `python3 scripts/check_workflow_shell.py <repo-root> --repo-name KingVacua/<repo>` after adding a container job or a `shell: sh` step, or add `--clones`; P44 fails a `sh` step that uses `set` with `pipefail` and names the file, line, job and step. Never remove `shell: bash` while `pipefail` stays.
+
+## 2026-12-17 - public GitHub API rate limit blocked GraphicNovel canon fetch (K-30) - VacuaInterval-GraphicNovel
+
+Seen: 2026-12-16
+
+Status: closed.
+
+Symptom: the `ci` workflow failed in the `checks` job at step `Canon reference checks` with `Error: canon source cannot be reached: HTTP 403`.
+
+Cause (K-30): the canon check fetched the public canon archive through an unauthenticated GitHub API endpoint, so the shared runner IP hit the public API rate limit and got HTTP 403. It was not a missing or private source.
+
+Evidence: run 49729381196, workflow `ci`, job `checks`, step `Canon reference checks`, commit 2c19d19d565a7cadaa3420131ef0b12a5f638c83, 2026-12-16T05:47:59Z; log line `Error: canon source cannot be reached: HTTP 403`. Commit ee773125e27cbff2ec88c3668273751b1b8429c0 (`Fetch canon archive directly to avoid GitHub API rate limit`, PR #16 merge 9f8c6a1ba01d31d2848c84f3671d1bf0d6b174ab) changed the fetch to a direct archive download at 05:50:40Z.
+
+Fixed by: commit ee773125e27cbff2ec88c3668273751b1b8429c0 and PR #16 fetch the canon archive directly instead of using the rate-limited API.
+
+Did not work: retrying at the same time or increasing the timeout did not work; the shared API quota still returned 403.
+
+Guard: manual - the public GitHub API quota depends on the shared runner IP and cannot be predicted by a repository check; a reviewer checks the fetch uses a direct archive or raw URL (or an authenticated token) and treats 403 as a quota error.
+
+Prevention (K-30): fetch public canon source from `github.com/<owner>/<repo>/archive/...` or a raw URL, not an unauthenticated `api.github.com` contents endpoint. If a token is needed, read it from env and never log it. On HTTP 403, check the rate-limit headers and wait or fall back; do not report the source as missing. Run the canon check from a runner with no token before merging.
+
+## 2026-12-17 - writer workflow used cancel-in-progress true (K-31) - VacuaInterval-GraphicNovel, vacua-prompt-library
+
+Seen: 2026-12-16
+
+Status: closed.
+
+Symptom: the `workflow checker` failed in `Check every repository` with P13: `cancel-in-progress: true applies to a workflow whose job writes. A cancelled write can leave a half-done commit. Use false.`
+
+Cause (K-31): GraphicNovel `.github/workflows/status.yml:22` and vacua-prompt-library `.github/workflows/ci.yml:14` set `cancel-in-progress: true` while a job writes. P13 already guarded this rule; four checker runs caught the two files.
+
+Evidence: runs 49748869098 (commit 071635f, 2026-12-16T07:59:56Z) and 49752124036 (commit 7f8766f, 08:19:39Z) report `KingVacua/VacuaInterval-GraphicNovel/.github/workflows/status.yml:22: P13 ...`; runs 49766609487 (commit 6f1e447, 09:41:37Z) and 49767545196 (commit 546edba, 09:46:43Z) report `KingVacua/vacua-prompt-library/.github/workflows/ci.yml:14: P13 ...`.
+
+Fixed by: GraphicNovel commit 2186b0e6dba6004ebe5aa1b15599949cef96e8a1 set `cancel-in-progress: false` on `status.yml`; vacua-prompt-library commit cd46200dbb9f4da0e51a6c1649ee8cbfe69b5fa2 set `cancel-in-progress: false` on `ci.yml`. P13 was not changed.
+
+Did not work: rerunning the checker did not work while the two workflows kept `cancel-in-progress: true`.
+
+Guard: P13
+
+Prevention (K-31): a workflow whose job writes (contents, issues, status or commits) must set `cancel-in-progress: false`. Run the workflow checker before push; P13 fails a writing workflow with cancel-in-progress true. No new rule was needed for this cause; this entry records the four window runs caught by the existing P13 guard.
+
+## 2026-12-17 - new workflow missing from VacuaInterval policy registry and reviewed writers (K-32) - VacuaInterval
+
+Seen: 2026-12-14
+
+Status: closed.
+
+Symptom: `BOOK-VACUA ecosystem lint` failed with `UNREGISTERED hosted-gate-tests.yml` / `NO_CONCURRENCY hosted-gate-tests.yml` or `UNREGISTERED self-check.yml`; `pre-push audit` failed with `AssertionError: Lists differ: ['self-check.yml: contents: write outside the reviewed writer', 'self-check.yml: git push outside the reviewed writer', ...] != []` and `PUSH BLOCKED - 1 failure(s)`.
+
+Cause (K-32): VacuaInterval keeps two policy lists for its workflows: `ecosystem/registry.json` and the reviewed `WRITERS` set in `ops/hosted-gate/checks/faults.py`. New workflows landed on main without entries. `hosted-gate-tests.yml` (commit 974e34e) was unregistered and had no concurrency; `self-check.yml` (commit a6cb8ff) was missing from the registry and from `WRITERS`. The two gates failed 13 runs between 08:03Z and 22:06Z until both lists were updated.
+
+Evidence: run 49240535880 (ecosystem lint, commit 974e34e, 2026-12-14T08:03:18Z) log `UNREGISTERED:1;NO_CONCURRENCY:1;WORKFLOWS:39`, `UNREGISTERED hosted-gate-tests.yml`, `NO_CONCURRENCY hosted-gate-tests.yml`. Later lint runs 49401124109, 49401511938, 49402286709, 49403348232 and 49403954692 (commits a6cb8ff to 5a4d058) log `UNREGISTERED:1;WORKFLOWS:40` and `UNREGISTERED self-check.yml`. The seven pre-push audit runs 49401124545, 49401511996, 49402286691, 49403348247, 49403435685, 49403954399 and 49404759536 (commit a6cb8ff to 3392819) log `AssertionError: Lists differ: ['self-check.yml: contents: write outside the reviewed writer', 'self-check.yml: git push outside the reviewed writer', 'self-check.yml: git push outside the reviewed writer'] != []` and `PUSH BLOCKED - 1 failure(s)`. The lint run 49407321295 (commit 25542a4, 22:19:52Z) passed after the fix.
+
+Fixed by: commit 299e4d589addcd83423cd66f1bfc0984290367f4 (2026-12-14T10:15:38Z) registered `hosted-gate-tests.yml`; commit 25542a4489ea2464705d9db49ae919ca3c17914c (2026-12-14T22:19:49Z) registered `self-check.yml` in `ecosystem/registry.json` and as a reviewed writer in `ops/hosted-gate/checks/faults.py`. No rule was weakened.
+
+Did not work: rerunning the gates did not work while the cards were missing on main; keeping the entry only in an unmerged or closed pull request did not satisfy the gates.
+
+Guard: manual - the repository-local registry and reviewed-writer list need a person to review what a new workflow reads and writes; a generic checker cannot approve a new writer or infer its scope.
+
+Prevention (K-32): in the same change that adds or changes a workflow in VacuaInterval, add or update its card in `ecosystem/registry.json` and, when it writes, add it to reviewed `WRITERS` with a comment in `ops/hosted-gate/checks/faults.py`; add a `concurrency:` block with `cancel-in-progress: false`. Run `python3 ecosystem/lint_workflows.py` and `python3 ops/hosted-gate/checks/faults.py` before merge. Never weaken or silence the registry or the reviewed-writer list.
+
+## 2026-12-17 - optional Notion token absent failed state drift instead of skipping (K-33) - VacuaInterval
+
+Seen: 2026-12-14
+
+Status: closed.
+
+Symptom: `BOOK-VACUA state drift` failed with exit 2 and `NOTION_TOKEN is not set. This check reads the Notion page, so it cannot run.`; another run added the annotation `NOTION_TOKEN is not set. Add the repository secret NOTION_TOKEN.`
+
+Cause (K-33): the Notion compare is optional, but the workflow treated a missing `NOTION_TOKEN` as a hard failure even though the file-side state check needs no token. Runs 49238915229 (commit 0c84239, 07:52:13Z), 49245886214 (commit 4083057, 08:37:25Z) and 49351392477 (commit 815b651, 17:44:10Z) failed this way.
+
+Evidence: run 49238915229, job `drift`, log `NOTION_TOKEN is not set. This check reads the Notion page, so it cannot run.` and `Process completed with exit code 2.`; run 49245886214 annotation `Process completed with exit code 2.`; run 49351392477 annotation `NOTION_TOKEN is not set. Add the repository secret NOTION_TOKEN.` and exit 1. Commit 755dde1f8775757982412b025dd3709d509aae1f added a notice step `NOTION publishing is off: NOTION_TOKEN is not set` and gated the compare step on its output while the file check still runs.
+
+Fixed by: commit 755dde1f8775757982412b025dd3709d509aae1f `Skip the Notion compare cleanly when the key is absent`; the compare step is skipped visibly, the file-side check still runs, and no secret was added or guessed.
+
+Did not work: exiting 1 or 2 with a request to create the secret did not work because the token is optional and the file check is public.
+
+Guard: manual - a secret-backed compare is optional and repository settings decide whether the key exists; the reviewer must verify the compare is gated and the file-only check still runs, while P39 covers only public-data or optional-token script guards.
+
+Prevention (K-33): split the workflow into a tokenless file check that always runs and a compare step gated by `if: steps.<id>.outputs.on == 'true'`. When the token is absent, print one notice saying the compare is skipped, exit 0 and keep the file check result. Never exit nonzero or report the compare as passed when the token is absent; test with the token unset.
+
+## 2026-12-17 - self-check dispatch used workflow display name in URL (K-34) - Orca, VacuaInterval
+
+Seen: 2026-12-14
+
+Status: closed.
+
+Symptom: self-check jobs failed with `http.client.InvalidURL: URL can't contain control characters. '/repos/.../actions/workflows/Apollyon heartbeat/dispatches' (found at least ' ')` or the same error naming `Apollyon read-only observer`.
+
+Cause (K-34): the dispatch URL was built from the workflow display name instead of its workflow file name. Display names with spaces cannot go into a URL path. Runs 49399594431 (Orca), 49403442107 and 49404754200 (VacuaInterval) failed; Orca commit 71799a6 and VacuaInterval commit 3392819 changed dispatch to use the file name.
+
+Evidence: run 49399594431, Orca job `Self-check and heal`, log `http.client.InvalidURL: URL can't contain control characters. '/repos/KingVacua/Orca/actions/workflows/Apollyon heartbeat/dispatches' (found at least ' ')`; run 49403442107, VacuaInterval job `Self-check and heal`, log `... '/repos/KingVacua/VacuaInterval/actions/workflows/Apollyon read-only observer/dispatches' (found at least ' ')`; run 49404754200 has the same VacuaInterval line. `tests/test_self_check.py` has `test_a_display_name_with_a_space_never_reaches_the_url`.
+
+Fixed by: Orca commit 71799a65010992824af4e83ee4f3ff4ff6be48fc and VacuaInterval commit 339281966e8fb03a92dbb94fe75e21733124d774 dispatch by workflow file name; the canonical self-check test covers display names with spaces.
+
+Did not work: URL-encoding the display name or renaming the workflow was not a general fix; the API takes the workflow file name.
+
+Guard: manual - the dispatch URL is built in the self-check script and covered by tests/test_self_check.py, but no P rule checks that test or URL construction when the template changes.
+
+Prevention (K-34): dispatch with the workflow file name or path, never the display name; encode path segments; keep `test_a_display_name_with_a_space_never_reaches_the_url`. When canonical `scripts/self_check.py` changes, copy it and re-render every workflow with P22.
+
+## 2026-12-17 - git push through GIT_CONFIG_* env failed authentication (K-35) - Orca, pre-push-audit
+
+Seen: 2026-12-14
+
+Status: closed.
+
+Symptom: commit steps failed with exit 128 and `fatal: could not read Username for 'https://github.com': No such device or address`.
+
+Cause (K-35): the workflows passed the git authorization header through `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` environment variables. The push did not use that header and git asked for a username. Runs 49400416510 (Orca self-check, commit 7815480) and 49402703726 (pre-push-audit uptime, commit 1979f44) failed this way.
+
+Evidence: both logs show `fatal: could not read Username for 'https://github.com': No such device or address` and exit 128. Orca commit a6fa4ec75a14a15ac9a06b7b26901d8448f7c46c and pre-push-audit commits a3ce3d6 and fc483da replace `GIT_CONFIG_*` exports with `git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ..."`, then unset the header after push. `tests/test_self_check.py` checks the rendered workflow contains the local config header.
+
+Fixed by: Orca a6fa4ec75a14a15ac9a06b7b26901d8448f7c46c and pre-push-audit fc483da (canonical self-check a3ce3d6) write the header with `git config --local` from an env token and clear it after push.
+
+Did not work: passing the token through `GIT_CONFIG_*` environment did not authenticate the push; putting the token in the URL or command line would expose it and is not allowed.
+
+Guard: manual - git credential handling depends on runtime; tests/test_self_check.py checks the self-check template, but no P rule checks that every pushing workflow uses a local config header and clears it.
+
+Prevention (K-35): write `http.https://github.com/.extraheader` with `git config --local` using a token from env, never on argv, and unset it on exit. Do not rely on `GIT_CONFIG_*` env for git push. Keep the rendered self-check test that checks the local config header; dry-run a push step before enabling it.
+
+## 2026-12-17 - self-check keepalive committed without staging its file (K-36) - Orca
+
+Seen: 2026-12-14
+
+Status: closed.
+
+Symptom: the `Monthly keepalive` job failed at `Add one line to the keepalive file` with `no changes added to commit (use "git add" and/or "git commit -a")`.
+
+Cause (K-36): the workflow edited `.github/keepalive.md` and ran `git commit` without `git add`, so the commit found nothing staged. Run 49399594431 (Orca, commit f4d90c8) failed this way.
+
+Evidence: run 49399594431, job `Monthly keepalive`, step `Add one line to the keepalive file`, log line `no changes added to commit (use "git add" and/or "git commit -a")` and exit 1. Orca commit 71799a65010992824af4e83ee4f3ff4ff6be48fc adds `git add -- .github/keepalive.md` before commit; `tests/test_self_check.py::test_the_rendered_keepalive_step_stages_the_file_before_committing` asserts it in the rendered workflow.
+
+Fixed by: Orca commit 71799a65010992824af4e83ee4f3ff4ff6be48fc; the canonical self-check template now stages `.github/keepalive.md` and the rendered-workflow test covers it.
+
+Did not work: rerunning or changing the commit message did not work because the file was never staged.
+
+Guard: manual - staging is inside the rendered self-check workflow and covered by tests/test_self_check.py, but no P rule checks that the test or the staging line stays.
+
+Prevention (K-36): always `git add -- <changed path>` or `git add -A -- status` before commit; keep the rendered keepalive staging test; when the canonical template changes, copy it and re-render via P22, then run `python3 -m unittest tests/test_self_check.py`.
+
+## 2026-12-17 - self-check commit failed with empty git identity after rebase (K-37) - Orca
+
+Seen: 2026-12-14
+
+Status: closed.
+
+Symptom: the `Self-check and heal` job failed in `Commit the status file when it changed` with exit 128 and `fatal: empty ident name (for <runner@...>) not allowed`.
+
+Cause (K-37): after `git pull --rebase` was added, the rebase/commit step needed an author and committer identity. The workflow set identity only with `-c` on the commit command, so the rebase step ran without a name or email on the runner. Run 49401683768 (Orca, commit 907f0b0) failed this way.
+
+Evidence: run 49401683768, job `Self-check and heal`, step `Commit the status file when it changed`, commit 907f0b0, log line `fatal: empty ident name (for <runner@...>) not allowed` and exit 128. Orca commit cdc0fff06fdfc73a8afa26bf389e38c9c02945b1 sets `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in workflow env; canonical commit 53098fca7cb7d0106848baeda879512f650781ea does the same, and `tests/test_self_check.py` asserts all four keys in the rendered workflow.
+
+Fixed by: Orca cdc0fff06fdfc73a8afa26bf389e38c9c02945b1 and canonical 53098fca7cb7d0106848baeda879512f650781ea set the four git identity environment variables before commit/rebase; the rendered test covers them.
+
+Did not work: passing `-c user.name` only on `git commit` did not cover the rebase step, and the runner had no global git identity.
+
+Guard: manual - git identity at runtime comes from workflow env; tests/test_self_check.py checks the rendered keys, but no P rule enforces env identity on all commit or rebase steps.
+
+Prevention (K-37): set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in workflow or job env before any commit or rebase. Do not rely on runner global git config; keep the rendered test asserting all four keys.
+
+## 2026-12-17 - first live self-check ran before script and status folder existed (K-38) - VacuaInterval
+
+Seen: 2026-12-14
+
+Status: closed.
+
+Symptom: a self-check run failed with `python3: can't open file '/home/runner/work/VacuaInterval/VacuaInterval/.github/self-check/self_check.py': [Errno 2] No such file or directory` and `fatal: pathspec 'status' did not match any files`.
+
+Cause (K-38): `.github/workflows/self-check.yml` landed in commit a6cb8ff at 21:47:48Z before `.github/self-check/self_check.py` existed (commit d5cac6e at 21:59:50Z) and before any `status/` folder existed. Run 49402678809 at 21:55:55Z on commit 53098fc hit both faults.
+
+Evidence: run 49402678809, job `Monthly keepalive`, log `python3: can't open file '.../.github/self-check/self_check.py': [Errno 2] No such file or directory` and exit 2; job `Self-check and heal`, log `fatal: pathspec 'status' did not match any files` and exit 128. Commits: a6cb8ff added workflow, d5cac6e6c9d569769c0376764a0a1e9dcb9b346d added the script, 5a4d058d036a48cba8d0563bcf0b242d4a07ccba added `mkdir -p` for the status and state folders.
+
+Fixed by: commit d5cac6e6c9d569769c0376764a0a1e9dcb9b346d added `.github/self-check/self_check.py`; commit 5a4d058d036a48cba8d0563bcf0b242d4a07ccba made the workflow create the status and state folders before the first run. The canonical template stages the whole status folder and the rendered tests cover it.
+
+Did not work: adding the workflow before the script or status folder broke the first live run; adding only the script still left no status folder.
+
+Guard: manual - the first live run depends on the workflow, script and status folder landing together; P22 catches drift on the next checker run, but only a same-change review prevents the first-run failure.
+
+Prevention (K-38): add `.github/workflows/self-check.yml`, `.github/self-check/self_check.py` and the `mkdir -p "$(dirname "$SELF_CHECK_STATUS")" "$(dirname "$SELF_CHECK_STATE")"` line (or equivalent) in one change. Copy the canonical script with P22, run `python3 -m unittest tests/test_self_check.py`, and check the first run on main after enabling the workflow.
+
