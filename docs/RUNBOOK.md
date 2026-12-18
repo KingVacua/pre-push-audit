@@ -395,9 +395,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-58 - unittest discover failed because the tests directory was not importable
 - What you see: unittest discover failed because the tests directory was not importable.
-- Check first: 1) Check `ci.yml`. 2) Run `python3 -m unittest discover -s tests`. 3) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`.
+- Check first: 1) Check `ci.yml`. 2) Run `python3 scripts/check_unittest_discover.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`, `tests/__init__.py`
+- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`, `scripts/check_unittest_discover.py`, `scripts/check_all.py` and 5 more in the entry
 - Can it wait: ask Buffy
 
 ### K-59 - contract P42 reported a README path that does not exist
