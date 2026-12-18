@@ -141,23 +141,6 @@ def validate_record(data, folder):
     return reasons
 
 
-def customer_start_date(customers_dir, folder):
-    """Return the customer's README start date as YYYY-MM-DD, or None."""
-    path = os.path.join(customers_dir, folder, "README.md")
-    try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-    except OSError:
-        return None
-    match = START_DATE_LINE.search(text)
-    if not match:
-        return None
-    try:
-        return parse_date(match.group(1))
-    except ValueError:
-        return None
-
-
 def _report_months(customers_dir, folder):
     reports_dir = os.path.join(customers_dir, folder, "reports")
     try:
@@ -199,6 +182,23 @@ def _payment_months(customers_dir, folder, records=None):
     return sorted(set(months))
 
 
+def customer_start_date(customers_dir, folder):
+    """Return the customer's README start date as YYYY-MM-DD, or None."""
+    readme_path = os.path.join(customers_dir, folder, "README.md")
+    try:
+        with open(readme_path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    match = START_DATE_LINE.search(text)
+    if not match:
+        return None
+    try:
+        return parse_date(match.group(1))
+    except ValueError:
+        return None
+
+
 def first_recorded_month(customers_dir, folder, records=None):
     """Return the earliest month recorded for a real customer, or None.
 
@@ -233,6 +233,8 @@ def _real_customers(customers_dir):
         if name.startswith("."):
             continue
         path = os.path.join(customers_dir, name)
+        if os.path.islink(path) or customer_status.customer_name_problem(name):
+            continue
         if not os.path.isdir(path):
             continue
         if customer_status.is_example_folder(name):
