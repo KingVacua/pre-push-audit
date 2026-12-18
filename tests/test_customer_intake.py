@@ -205,6 +205,64 @@ class CustomerIntakeWorkflowTest(unittest.TestCase):
             },
         )
 
+    def test_workflow_dispatch_and_dispatch_with_empty_optional_fields_pass_gate(self):
+        cases = (
+            (
+                "workflow_dispatch",
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "CLIENT_PAYLOAD": "{}",
+                    "INPUT_NAME": "",
+                    "INPUT_EMAIL": "sam@example.com",
+                    "INPUT_REPOSITORY": "acme/widgets",
+                    "INPUT_NOTE": "",
+                    "INPUT_SITE_REFERENCE_ID": "",
+                },
+            ),
+            (
+                "repository_dispatch",
+                {
+                    "EVENT_NAME": "repository_dispatch",
+                    "CLIENT_PAYLOAD": json.dumps(
+                        {
+                            "name": "",
+                            "email": "sam@example.com",
+                            "repository": "acme/widgets",
+                            "note": "",
+                        }
+                    ),
+                    "INPUT_NAME": "",
+                    "INPUT_EMAIL": "",
+                    "INPUT_REPOSITORY": "",
+                    "INPUT_NOTE": "",
+                    "INPUT_SITE_REFERENCE_ID": "",
+                },
+            ),
+        )
+        for label, extra in cases:
+            with self.subTest(label=label):
+                for name in ("customers", "request.json"):
+                    path = os.path.join(self.workspace, name)
+                    if os.path.isdir(path):
+                        shutil.rmtree(path)
+                    elif os.path.exists(path):
+                        os.remove(path)
+                written = self.run_shell("Write the service request file", extra)
+                self.assertEqual(written.returncode, 0, written.stderr)
+                with open(
+                    os.path.join(self.workspace, "request.json"),
+                    encoding="utf-8",
+                ) as handle:
+                    request = json.load(handle)
+                self.assertEqual(request["email"], "sam@example.com")
+                self.assertEqual(request["repository"], "acme/widgets")
+                self.assertEqual(request.get("name", ""), "")
+                self.assertEqual(request.get("note", ""), "")
+                added = self.run_add_step()
+                self.assertEqual(added.returncode, 0, added.stderr)
+                self.assertIn("acme-widgets", added.stdout)
+                self.assertEqual(self.customer_folders(), ["acme-widgets"])
+
     def test_good_dispatch_creates_folder_state_and_first_report(self):
         payload = {
             "name": "Sam Reader",
@@ -367,11 +425,11 @@ class CustomerIntakeWorkflowTest(unittest.TestCase):
         extra = dict(base)
         extra["phone"] = "555-0100"
         missing = dict(base)
-        missing.pop("note")
+        missing.pop("repository")
         cases = (
             ("renamed key", renamed, ("email", "email_address")),
             ("extra key", extra, ("phone",)),
-            ("missing key", missing, ("note",)),
+            ("missing key", missing, ("repository",)),
         )
         for label, payload, keys in cases:
             with self.subTest(label=label):

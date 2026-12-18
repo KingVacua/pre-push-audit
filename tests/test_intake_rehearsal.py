@@ -90,7 +90,7 @@ class IntakeRehearsalTest(unittest.TestCase):
         self.assertIn("missing key: email", joined)
         self.assertIn("extra key: email_address", joined)
         self.assertIn("extra key: phone", joined)
-        self.assertIn("missing required key: note", joined)
+        self.assertIn("missing required key: repository", joined)
 
         temp_dir = outcome["temp_dir"]
         customers = os.path.join(temp_dir, "customers")
@@ -149,8 +149,8 @@ class IntakeRehearsalTest(unittest.TestCase):
         with open(INTAKE, encoding="utf-8") as handle:
             text = handle.read()
         broken = text.replace(
-            'REQUEST_FIELDS = ("name", "email", "repository", "note")',
-            'REQUEST_FIELDS = ("name", "repository", "note")',
+            'REQUEST_FIELDS = ("email", "repository")',
+            'REQUEST_FIELDS = ("repository",)',
         )
         self.assertNotEqual(broken, text)
         path = os.path.join(self.tmp.name, "broken_intake.py")
@@ -198,8 +198,8 @@ class IntakeRehearsalTest(unittest.TestCase):
         with open(intake_path, encoding="utf-8") as handle:
             text = handle.read()
         broken = text.replace(
-            'REQUEST_FIELDS = ("name", "email", "repository", "note")',
-            'REQUEST_FIELDS = ("name", "repository", "note")',
+            'REQUEST_FIELDS = ("email", "repository")',
+            'REQUEST_FIELDS = ("repository",)',
         )
         self.assertNotEqual(broken, text)
         with open(intake_path, "w", encoding="utf-8") as handle:
