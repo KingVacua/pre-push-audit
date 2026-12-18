@@ -1,11 +1,18 @@
-# Purpose: Compare the public vacua-site service-request payload with the pinned fixture and customer intake, and fail on drift.
+# Purpose: Compare the public vacua-site service-request payload with the pinned fixture and customer intake, fail on drift, and track one issue for Jermont.
 # State: live
 # Runs every day at 14:27 UTC (08:27 America/Chicago), on each push to main,
 # and by hand. It fetches the public KingVacua/vacua-site app/intake.py at
 # main, checks that the pinned fixture still matches it, and checks that the
 # live payload keys still match the fields the intake script accepts.
-# Report only: it writes no file, commits nothing, opens no issue and uses
-# no token or secret. This live check is separate from the blocking workflow
+# On drift it opens or updates one issue assigned to KingVacua titled
+# "Site payload drift found (YYYY-MM-DD)" with marker site-payload-drift, and
+# comments only when the facts change. On a passing run it comments on and
+# closes the open marker issue if one exists. A closed issue is not reopened;
+# a new failure opens a new issue. A push run on a fixture refresh commit
+# passes the check and opens no issue. The check job has contents: read only;
+# the issue job has issues: write and uses this repository's own GITHUB_TOKEN.
+# It writes no repository file, commits nothing, uses no new secret and never
+# prints the token. This live check is separate from the blocking workflow
 # checker, so a site-side change is reported here without failing that audit.
 name: site payload drift
 
@@ -18,8 +25,7 @@ on:
     - cron: '27 14 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: site-payload-drift
@@ -30,12 +36,83 @@ jobs:
     name: Check the live site payload and fixture freshness
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read  # read the manifest, fixture and check script
+    outputs:
+      exit_code: ${{ steps.result.outputs.exit_code }}
+      output_b64: ${{ steps.result.outputs.output_b64 }}
+      site_commit: ${{ steps.site.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Check the live site payload
+      - name: Read the live site commit
+        id: site
         run: |
           set -Eeuo pipefail
-          python3 scripts/check_site_payload.py --live 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          commit="$(git ls-remote https://github.com/KingVacua/vacua-site.git refs/heads/main 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+          if [ -z "$commit" ]; then
+            commit="unknown"
+          fi
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Check the live site payload
+        id: live
+        run: |
+          set -Eeuo pipefail
+          set +e
+          python3 scripts/check_site_payload.py --live 2>&1 | tee live-check.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          code=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$code" > check-exit-code.txt
+          if [ "$code" -ne 0 ]; then
+            exit "$code"
+          fi
+
+      - name: Record the check result
+        id: result
+        if: always()
+        run: |
+          set -Eeuo pipefail
+          code="$(cat check-exit-code.txt 2>/dev/null || echo 2)"
+          printf 'exit_code=%s\n' "$code" >> "$GITHUB_OUTPUT"
+          if [ -f live-check.txt ]; then
+            printf 'output_b64=%s\n' "$(base64 -w0 live-check.txt)" >> "$GITHUB_OUTPUT"
+          else
+            printf 'output_b64=\n' >> "$GITHUB_OUTPUT"
+          fi
+
+  issue:
+    name: Track the site payload drift issue
+    needs: check
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read  # read the manifest, fixture and issue script
+      issues: write   # open, comment on and close the site payload drift issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open, update or close the site payload drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_EXIT_CODE: ${{ needs.check.outputs.exit_code }}
+          CHECK_OUTPUT_B64: ${{ needs.check.outputs.output_b64 }}
+          SITE_COMMIT: ${{ needs.check.outputs.site_commit }}
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error title=GH_TOKEN not set::GH_TOKEN is not set. The site payload drift workflow needs this repository's own token."
+            exit 1
+          fi
+          printf '%s' "${CHECK_OUTPUT_B64:-}" | base64 -d > live-check.txt
+          python3 scripts/site_payload_drift_issue.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --owner KingVacua \
+            --check-exit-code "${CHECK_EXIT_CODE:-2}" \
+            --output-file live-check.txt \
+            --site-commit "${SITE_COMMIT:-unknown}"
