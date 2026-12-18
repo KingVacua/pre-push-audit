@@ -3,6 +3,8 @@
 name: apply k46
 
 on:
+  push:
+    branches: [temp/apply-k46]
   workflow_dispatch:
 
 permissions:
