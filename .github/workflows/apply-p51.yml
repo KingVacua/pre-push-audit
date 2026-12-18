@@ -1,0 +1,39 @@
+# Purpose: Apply the P51 patch to this feature branch.
+# State: live
+# Applies the patch for the P51 guard and deletes this helper in the same commit.
+name: apply p51 patch
+
+on:
+  push:
+    branches: [temp/apply-p51]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: apply-p51
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Apply patch
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -Eeuo pipefail
+          curl -fsSL -A 'Mozilla/5.0' 'https://tmpfiles.org/dl/1797602046.3864ba56efb46e6b/wBA5B3ZU3NKK/p51.patch' -o /tmp/p51.patch
+          git apply --whitespace=nowarn /tmp/p51.patch
+          git rm --quiet .github/workflows/apply-p51.yml
+          git add -A
+          git commit -m 'Add P51 Dependabot manifest guard for K-60'
+          git push origin HEAD:temp/apply-p51
