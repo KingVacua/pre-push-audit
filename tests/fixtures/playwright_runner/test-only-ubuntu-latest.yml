@@ -1,0 +1,18 @@
+# Purpose: Fixture for P50: a job that does not install Playwright browsers.
+# State: live
+name: non-browser tests
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run tests
+        run: |
+          python -m unittest discover -s tests -v
+          npx playwright test --list

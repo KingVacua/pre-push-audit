@@ -797,7 +797,7 @@ Did not work: reading only the `PUSH BLOCKED` line hid which test failed and sen
 
 Guard: manual - the branch owner runs the pre-push audit and fixes the failing branch tests before pushing.
 
-Prevention (K-41): run the repository test command before you push, and fix the failing branch tests. Keep temporary apply workflows compliant with P1 to P49: add `# Purpose:` and `# State:`, use least-privilege permissions, add `timeout-minutes`, and pin actions with a release comment. Do not merge a red branch; the audit classifies a blocked branch push as K-41, not as a live main break.
+Prevention (K-41): run the repository test command before you push, and fix the failing branch tests. Keep temporary apply workflows compliant with P1 to P50: add `# Purpose:` and `# State:`, use least-privilege permissions, add `timeout-minutes`, and pin actions with a release comment. Do not merge a red branch; the audit classifies a blocked branch push as K-41, not as a live main break.
 
 ## 2026-12-18 - BOOK-VACUA visual asset audit found a registry issue (K-42) - VacuaInterval
 
@@ -887,17 +887,17 @@ Symptom: `ci.yml` push and pull_request runs failed with `Error: ERROR: Playwrig
 
 Status: closed.
 
-Cause (K-46): the GitHub hosted `ubuntu-latest` image moved to Ubuntu 26.04, and Playwright 1.56 rejects Chromium and its system dependencies on that distro. This is a GitHub-side runner image change, not a repo test bug, billing or quota. The fix is to pin the Playwright job to `runs-on: ubuntu-24.04` or upgrade Playwright to a release that supports Ubuntu 26.04.
+Cause (K-46): the GitHub hosted `ubuntu-latest` image moved to Ubuntu 26.04, and Playwright 1.56 rejects Chromium and its system dependencies on that distro. Playwright 1.61.0 is the first release that supports Ubuntu 26.04. This is a GitHub-side runner image change, not a repo test bug, billing or quota. The fix is to pin the Playwright job to `runs-on: ubuntu-24.04` or upgrade Playwright to 1.61.0 or later.
 
 Evidence: run 45531627855 job 138928087912 log shows the runner image `ubuntu26/20261116.202` (Ubuntu 26.04.1), then `Cannot install dependencies for ubuntu26.04-x64 with Playwright 1.56.1!` and `Error: ERROR: Playwright does not support chromium on ubuntu26.04-x64` in the `Install Chromium and system dependencies` step. The three `test` jobs passed and the smoke test step was skipped. On current `main`, commit a57abba pinned `timeline-smoke` to `runs-on: ubuntu-24.04`; run 50235581911 job 154935670998 passed `timeline-smoke` on `ubuntu-24.04`, and all other jobs passed.
 
-Fixed by: ApollyonCore commit a57abba (`ci: pin timeline-smoke to ubuntu-24.04 (Playwright unsupported on 26.04)`) set `timeline-smoke` to `runs-on: ubuntu-24.04`; the newest `main` CI run 50235581911 passed all jobs on 2026-12-18. `scripts/red_runs.py` matches the Playwright message and names K-46; fixture `tests/fixtures/red_runs/causes` and `tests/test_red_runs.py` cover it. No check was weakened and smoke test coverage stayed the same.
+Fixed by: ApollyonCore commit a57abba (`ci: pin timeline-smoke to ubuntu-24.04 (Playwright unsupported on 26.04)`) set `timeline-smoke` to `runs-on: ubuntu-24.04`; the newest `main` CI run 50235581911 passed all jobs on 2026-12-18. Added `scripts/check_playwright_runner.py` (P50) and wired it into `scripts/check_all.py` and the nightly workflow checker; it checks every workflow in the contract repos and pre-push-audit itself and reports 0 findings across the 18 contract checkouts. Fixture tests in `tests/fixtures/playwright_runner` and `tests/test_playwright_runner.py` cover a real bad `ubuntu-latest` workflow, a pinned `ubuntu-24.04` job and a supported Playwright 1.61.0 job; `tests/test_guard_breaks.py` has a passing break row. `scripts/red_runs.py` matches the Playwright message and names K-46; fixture `tests/fixtures/red_runs/causes` and `tests/test_red_runs.py` cover it. No check was weakened and smoke test coverage stayed the same.
 
 Did not work: rerunning on `ubuntu-latest` failed again because it still resolved to Ubuntu 26.04; the Playwright package does not support chromium on Ubuntu 26.04. Upgrading Playwright was not needed and would change more than the runner pin.
 
-Guard: manual - the workflow checker has no rule for Playwright runner-image support yet; the repo owner must keep Playwright jobs pinned to a supported image.
+Guard: P50
 
-Prevention (K-46): pin any job that runs Playwright to a supported runner image such as `ubuntu-24.04`; do not use `ubuntu-latest` for Playwright jobs. Upgrade Playwright before you move a Playwright job to a newer runner image. Check `ci.yml` on push and pull_request after a runner image change.
+Prevention (K-46): pin any job that runs Playwright to a supported runner image such as `ubuntu-24.04`, or pin Playwright 1.61.0 or later, which supports Ubuntu 26.04; do not use `ubuntu-latest` with an older Playwright version. Run `python3 scripts/check_playwright_runner.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones` after a workflow change; P50 fails a Playwright browser install on `ubuntu-latest` or another unpinned runner unless the workflow or repo pins a known supporting Playwright version. Do not remove the browser install step or weaken a check.
 
 ## 2026-12-18 - test suite failed on a pushed or pull-request commit (K-47) - vacua-site, Stocks-Financial, VacuaInterval, VacuaInterval-Canon, VacuaInterval-GraphicNovel
 
