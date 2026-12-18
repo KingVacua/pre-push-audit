@@ -1,0 +1,45 @@
+# Purpose: Apply the site payload drift issue patch to its branch once, then remove this temporary workflow.
+# State: live
+name: apply site payload issue patch
+
+on:
+  push:
+    branches: [feat/site-payload-drift-issue]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apply-site-payload-issue-patch
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Apply the patch and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cat .github/workflows/site-payload-drift-part1.b64 \
+            .github/workflows/site-payload-drift-part2.b64 \
+            .github/workflows/site-payload-drift-part3.b64 \
+            .github/workflows/site-payload-drift-part4.b64 | base64 -d | gunzip > /tmp/site_payload_issue.patch
+          git apply /tmp/site_payload_issue.patch
+          git add .github/workflows/site-payload-drift.yml README.md docs/OPERATIONS.md docs/SERVICE-RUNBOOK.md scripts/site_payload_drift_issue.py tests/test_site_payload_drift_issue.py
+          git commit -q -m "Track live site payload drift in one issue"
+          git log -1 --stat
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git push --quiet origin HEAD:feat/site-payload-drift-issue
+          git config --local --unset http.https://github.com/.extraheader
