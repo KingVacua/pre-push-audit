@@ -92,6 +92,13 @@ class UnittestDiscoverTest(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertIn("tests/sub/__init__.py", findings[0][3])
 
+    def test_nested_project_with_own_pyproject_passes(self):
+        self.write_fixture("discover_nested_missing_init.yml")
+        self.write("tests/test_a.py", "import unittest\n")
+        self.write("tests/system_hygiene/pyproject.toml", "[project]\nname = 'hygiene'\n")
+        self.write("tests/system_hygiene/tests/test_unit.py", "import unittest\n")
+        self.assertEqual(self.findings(), [])
+
     def test_pytest_only_repository_passes(self):
         self.write_fixture("pytest_only.yml")
         self.write("tests/test_a.py", "def test_ok():\n    assert True\n")

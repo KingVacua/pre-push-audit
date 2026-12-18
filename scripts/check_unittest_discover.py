@@ -11,8 +11,10 @@ discover command's working directory (step `working-directory`, job default and
 literal `cd` before the command), and inspects only the start directory that
 command discovers (`-s` if given, else `tests` when present). Repositories that
 do not run unittest discover pass, pytest-only steps pass, and directories with
-no matching test files are skipped. Dynamic paths and unreadable or unparsable
-workflows are skipped when they cannot be decided safely.
+no matching test files are skipped. A nested folder with its own project file
+(`pyproject.toml`, `setup.py` or `setup.cfg`) is a separate project and is
+skipped. Dynamic paths and unreadable or unparsable workflows are skipped when
+they cannot be decided safely.
 
 When the start directory is not the top-level directory (`-t`), discover raises
 `Start directory is not importable` unless the start directory has
@@ -65,6 +67,7 @@ SKIP_DIRS = {
     "node_modules",
     "venv",
 }
+PROJECT_MARKERS = ("pyproject.toml", "setup.py", "setup.cfg")
 DISCOVER_OPTIONS_WITH_VALUE = {
     "-k",
     "-p",
@@ -218,7 +221,15 @@ def _test_files(start_dir, pattern):
     """Return matching test files below start_dir."""
     found = []
     for base, dirs, files in os.walk(start_dir):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if d not in SKIP_DIRS
+            and not any(
+                os.path.isfile(os.path.join(base, d, marker))
+                for marker in PROJECT_MARKERS
+            )
+        )
         for name in sorted(files):
             if VALID_MODULE_RE.match(name) and fnmatch.fnmatch(name, pattern):
                 found.append(os.path.normpath(os.path.join(base, name)))
