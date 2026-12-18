@@ -37,14 +37,12 @@ Plain Python 3, no third-party packages.
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
 import sys
-import traceback
 
-import check_workflows
+import workflow_text as check_workflows
 
 RULE = "P37"
 CAUSE = "K-13"
@@ -82,21 +80,7 @@ def failed(error):
 
 def _strip_comment(text):
     """Drop a YAML comment, keeping `#` inside quotes."""
-    out = []
-    quote = None
-    for ch in text:
-        if quote:
-            out.append(ch)
-            if ch == quote:
-                quote = None
-        elif ch in "\"'":
-            quote = ch
-            out.append(ch)
-        elif ch == "#":
-            break
-        else:
-            out.append(ch)
-    return "".join(out).rstrip()
+    return check_workflows._strip_comment(text)
 
 
 def _unquote(value):
@@ -202,7 +186,9 @@ def validate_yaml(text):
             continue
         indent = len(cleaned) - len(cleaned.lstrip(" "))
         body = cleaned.strip()
-        if re.search(r":\s*[|>][+-]?$", body) or re.match(r"^-[ ]*[|>][+-]?$", body):
+        if re.search(
+            r":\s*[|>](?:[+-]?[1-9]|[1-9][+-]?|[+-])?$", body
+        ) or re.match(r"^-[ ]*[|>](?:[+-]?[1-9]|[1-9][+-]?|[+-])?$", body):
             meaningful.append((lineno, indent, body))
             j = i + 1
             while j < len(raw):
@@ -255,7 +241,7 @@ def validate_yaml(text):
         if body.startswith("-"):
             rest = body[1:].strip()
             may_open = bool(rest and ":" in rest)
-            if re.search(r"[|>][+-]?$", body):
+            if re.search(r"[|>](?:[+-]?[1-9]|[1-9][+-]?|[+-])?$", body):
                 may_open = False
         else:
             part = _map_line(body)
@@ -263,33 +249,8 @@ def validate_yaml(text):
 
 
 def _split_flow(text):
-    """Split a flow mapping on commas outside quotes and nested collections."""
-    parts = []
-    buf = []
-    quote = None
-    depth = 0
-    for ch in text:
-        if quote:
-            buf.append(ch)
-            if ch == quote:
-                quote = None
-        elif ch in "\"'":
-            quote = ch
-            buf.append(ch)
-        elif ch in "{[":
-            depth += 1
-            buf.append(ch)
-        elif ch in "}]":
-            depth -= 1
-            buf.append(ch)
-        elif ch == "," and depth == 0:
-            parts.append("".join(buf))
-            buf = []
-        else:
-            buf.append(ch)
-    if "".join(buf).strip():
-        parts.append("".join(buf))
-    return [part.strip() for part in parts]
+    """Split a flow mapping on commas outside quoted values."""
+    return check_workflows._split_flow(text)
 
 
 def _check_scope(scope, value, line, rel, repo_name, findings):
@@ -384,34 +345,66 @@ def _permission_findings(rel, text, repo_name):
 
 def check_findings(root, repo_name=""):
     """Return every P37 finding in one checkout as tuples for check_all.py."""
+    root = os.path.abspath(root)
     findings = []
-    for path in check_workflows.workflow_files(root):
+    paths, problems = check_workflows.workflow_scan(root)
+    for rel, problem in problems:
+        findings.append(
+            finding_tuple(
+                rel,
+                1,
+                "%s Workflow permissions cannot be checked." % problem,
+                repo_name,
+            )
+        )
+    for path in paths:
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         try:
-            with open(path, encoding="utf-8") as handle:
-                text = handle.read()
-        except OSError as error:
+            text = check_workflows.read_workflow_file(path)
+        except check_workflows.WorkflowReadError as error:
             findings.append(
                 finding_tuple(
                     rel,
                     1,
-                    "workflow cannot be read (%s). Workflow permissions cannot be checked."
-                    % (error.strerror or error),
+                    "workflow %s Workflow permissions cannot be checked." % error,
                     repo_name,
                 )
             )
             continue
+        is_flow_root, flow_problem = check_workflows.flow_root_state(text)
+        if is_flow_root:
+            if flow_problem is not None:
+                findings.append(
+                    finding_tuple(
+                        rel,
+                        1,
+                        "workflow cannot be parsed (%s). Workflow permissions cannot be checked."
+                        % flow_problem,
+                        repo_name,
+                    )
+                )
+            continue
         try:
             validate_yaml(text)
-            check_workflows.load_yaml(text)
+            doc = check_workflows.load_yaml(text, strict=True)
             findings.extend(_permission_findings(rel, text, repo_name))
+            problem = check_workflows.workflow_structure_problem(doc)
+            if problem:
+                findings.append(
+                    finding_tuple(
+                        rel,
+                        1,
+                        "%s. Workflow permissions cannot be checked." % problem,
+                        repo_name,
+                    )
+                )
         except Exception as error:  # noqa: BLE001 - a bad workflow must still get a finding
             findings.append(
                 finding_tuple(
                     rel,
                     1,
                     "workflow cannot be parsed (%s). Workflow permissions cannot be checked."
-                    % error,
+                    % check_workflows.short_text(error),
                     repo_name,
                 )
             )
@@ -463,7 +456,7 @@ def find_clone(clones, repo_name):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = check_workflows.PlainArgumentParser(
         description="Reject workflow-level write scopes in GitHub workflows."
     )
     parser.add_argument("root", nargs="?", default=".", help="root of the repository to check")
@@ -478,12 +471,16 @@ def main(argv=None):
         default=None,
         help="path to contract.json (default <root>/contract/contract.json)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % check_workflows.short_text(error, 240), file=sys.stderr)
+        return 1
 
     root = os.path.abspath(args.root)
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
     try:
-        findings = check(root, repo_name)
+        findings = check_findings(root, repo_name)
         if args.clones:
             contract = args.contract or os.path.join(root, CONTRACT)
             clones = os.path.abspath(args.clones)
@@ -494,12 +491,21 @@ def main(argv=None):
                 clone = find_clone(clones, listed)
                 if clone is None or os.path.realpath(clone) == root_real:
                     continue
-                findings.extend(check(clone, listed))
+                findings.extend(check_findings(clone, listed))
+        findings.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
-        traceback.print_exc()
-        findings = [failed(error)]
-    for finding_line in findings:
-        print(finding_line)
+        findings = [
+            (
+                "checker",
+                1,
+                RULE,
+                "the check itself failed (%s: %s). A run that fails is not a clean run. "
+                "Read the log and fix scripts/check_workflow_permissions.py."
+                % (type(error).__name__, check_workflows.short_text(error)),
+            )
+        ]
+    for label, line, rule, message in findings:
+        print("%s:%d: %s %s" % (label, line, rule, message))
     print("%d findings" % len(findings))
     return 1 if findings else 0
 

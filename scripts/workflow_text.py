@@ -199,8 +199,93 @@ def _unquote_double(body):
     return "".join(out)
 
 
-def _scalar(text, anchors=None, line=0):
+def _validate_quoted(text, line, strict):
+    if not text:
+        return
+    if text[0] in "\"'":
+        quote = text[0]
+        index = 1
+        while index < len(text):
+            ch = text[index]
+            if quote == '"' and ch == "\\":
+                index += 2
+                continue
+            if ch == quote:
+                if quote == "'" and index + 1 < len(text) and text[index + 1] == "'":
+                    index += 2
+                    continue
+                if strict and text[index + 1:].strip():
+                    raise WorkflowParseError(
+                        "unexpected text after quoted scalar on line %d" % line
+                    )
+                return
+            index += 1
+        if strict:
+            raise WorkflowParseError("unclosed quoted scalar on line %d" % line)
+
+
+def _validate_flow(text, line, strict):
+    if not strict or not text or text[0] not in "[{":
+        return
+    stack = []
+    quote = None
+    index = 0
+    while index < len(text):
+        ch = text[index]
+        if quote:
+            if quote == '"' and ch == "\\":
+                index += 2
+                continue
+            if ch == quote:
+                if quote == "'" and index + 1 < len(text) and text[index + 1] == "'":
+                    index += 2
+                    continue
+                quote = None
+            index += 1
+            continue
+        if ch in "\"'":
+            quote = ch
+        elif ch in "[{":
+            stack.append(ch)
+        elif ch in "]}":
+            wanted = "[" if ch == "]" else "{"
+            if not stack or stack[-1] != wanted:
+                raise WorkflowParseError(
+                    "unmatched `%s` in flow collection on line %d" % (ch, line)
+                )
+            stack.pop()
+        index += 1
+    if quote:
+        raise WorkflowParseError("unclosed quoted scalar on line %d" % line)
+    if stack:
+        raise WorkflowParseError("unclosed flow collection on line %d" % line)
+
+
+def flow_root_state(text):
+    """Return (is_flow_root, problem) for a flow-style root document."""
+    for line in text.replace("\r\n", "\n").split("\n"):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not stripped.startswith(("{", "[")):
+            return False, None
+        break
+    else:
+        return False, None
+    body = text.strip()
+    try:
+        _validate_flow(body, 1, True)
+    except Exception as error:  # noqa: BLE001 - report the syntax problem plainly
+        return True, short_text(error)
+    if body.count("{") != body.count("}") or body.count("[") != body.count("]"):
+        return True, "unbalanced flow-style root on line 1"
+    return True, None
+
+
+def _scalar(text, anchors=None, line=0, strict=False):
     t = text.strip()
+    _validate_quoted(t, line, strict)
+    _validate_flow(t, line, strict)
     if anchors is not None:
         alias = ALIAS_TOKEN_RE.match(t)
         if alias:
@@ -218,12 +303,12 @@ def _scalar(text, anchors=None, line=0):
                     "YAML anchor &%s on line %d has no value"
                     % (short_text(name, 40), line)
                 )
-            value = _scalar(rest, anchors, line)
+            value = _scalar(rest, anchors, line, strict)
             anchors[name] = copy.deepcopy(value)
             return value
     if t.startswith("[") and t.endswith("]"):
         inner = t[1:-1].strip()
-        return [] if not inner else [_scalar(p, anchors, line) for p in _split_flow(inner)]
+        return [] if not inner else [_scalar(p, anchors, line, strict) for p in _split_flow(inner)]
     if len(t) >= 2 and t[0] == t[-1] and t[0] in "\"'":
         body = t[1:-1]
         if t[0] == "'":
@@ -302,7 +387,7 @@ def _parse_map(recs, idx, indent, path, lines, anchors, strict=False):
                 result[key] = None
                 idx += 1
             continue
-        result[key] = _scalar(rest, anchors, rec.line)
+        result[key] = _scalar(rest, anchors, rec.line, strict)
         idx += 1
     return result, idx
 
@@ -345,7 +430,7 @@ def _parse_list(recs, idx, indent, path, lines, anchors, strict=False):
             )
             result.append(child)
             continue
-        result.append(_scalar(text, anchors, rec.line))
+        result.append(_scalar(text, anchors, rec.line, strict))
         idx += 1
     return result, idx
 
@@ -390,9 +475,9 @@ def load_yaml(text, strict=False):
         content = line.strip()
         lineno = i + 1
         marker = None
-        m = re.search(r":\s*([|>])[+-]?\s*$", content)
+        m = re.search(r":\s*([|>])(?:[+-]?[1-9]|[1-9][+-]?|[+-])?\s*$", content)
         if m is None:
-            m = re.match(r"^-[ ]*([|>])[+-]?\s*$", content)
+            m = re.match(r"^-[ ]*([|>])(?:[+-]?[1-9]|[1-9][+-]?|[+-])?\s*$", content)
         if m is not None:
             marker = m.group(1)
             body = []
@@ -584,11 +669,17 @@ def workflow_structure_problem(doc):
         shown = short_text(job_name, 60) or "unnamed"
         if not isinstance(job, dict):
             return "workflow job `%s` is not a mapping" % shown
+        has_uses = isinstance(job.get("uses"), str) and bool(job.get("uses").strip())
         steps = job.get("steps")
-        if steps is not None and not isinstance(steps, list):
+        if steps is None or steps == []:
+            if has_uses and "steps" not in job:
+                continue
+            return "workflow job `%s` has no steps" % shown
+        if not isinstance(steps, list):
             return "workflow job `%s` has a `steps` value that is not a list" % shown
-        if isinstance(steps, list):
-            for step in steps:
-                if not isinstance(step, dict):
-                    return "workflow job `%s` has a step that is not a mapping" % shown
+        for step in steps:
+            if not isinstance(step, dict):
+                return "workflow job `%s` has a step that is not a mapping" % shown
+            if not step or not (step.get("run") or step.get("uses")):
+                return "workflow job `%s` has an empty step" % shown
     return None

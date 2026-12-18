@@ -30,14 +30,12 @@ Plain Python 3, no third-party packages.
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
 import sys
-import traceback
 
-import check_workflows
+import workflow_text as check_workflows
 
 RULE = "P43"
 CAUSE = "K-28"
@@ -75,7 +73,7 @@ def _top_level_problem(line):
     stripped = line.strip()
     if not stripped or stripped.startswith("#"):
         return None
-    if len(line) - len(line.lstrip(" ")) > 0:
+    if line[:1].isspace():
         return None
     if stripped in DOCUMENT_MARKERS or stripped.startswith(("%YAML", "%TAG")):
         return None
@@ -93,45 +91,68 @@ def _is_flow_root(lines):
     return False
 
 
+def _flow_root_problem(text):
+    """Return a plain problem when a flow-style root is malformed."""
+    try:
+        check_workflows._validate_flow(text.strip(), 1, True)
+    except Exception as error:  # noqa: BLE001 - report the syntax problem plainly
+        return str(error)
+    if text.count("{") != text.count("}") or text.count("[") != text.count("]"):
+        return "unbalanced flow-style root on line 1"
+    return None
+
+
 def _check_workflow(root, path, repo_name):
     findings = []
     rel = os.path.relpath(path, root).replace(os.sep, "/")
     try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-    except OSError as error:
+        text = check_workflows.read_workflow_file(path)
+    except check_workflows.WorkflowReadError as error:
         return [
             finding_tuple(
                 rel,
                 1,
-                "workflow cannot be read (%s). Its YAML structure cannot be checked."
-                % (error.strerror or error),
+                "workflow %s Its YAML structure cannot be checked (%s)."
+                % (error, CAUSE),
                 repo_name,
             )
         ]
     lines = text.replace("\r\n", "\n").split("\n")
     if _is_flow_root(lines):
+        problem = _flow_root_problem("\n".join(lines))
+        if problem:
+            return [
+                finding_tuple(
+                    rel,
+                    1,
+                    "workflow cannot be parsed (%s). Fix the YAML before it reaches "
+                    "main (%s)." % (problem, CAUSE),
+                    repo_name,
+                )
+            ]
         return findings
+    parse_lines = list(lines)
     for number, line in enumerate(lines, 1):
         stray = _top_level_problem(line)
         if stray is None:
             continue
+        parse_lines[number - 1] = ""
         message = (
             "line %d starts at column 1 with `%s` instead of a `key:` pair; "
             "GitHub rejects the workflow with a YAML syntax error. Put a `#` in "
             "front of a comment or indent content under its key (%s)."
-            % (number, stray, CAUSE)
+            % (number, check_workflows.short_text(stray, 80), CAUSE)
         )
         findings.append(finding_tuple(rel, number, message, repo_name))
     try:
-        doc = check_workflows.load_yaml(text)
+        doc = check_workflows.load_yaml("\n".join(parse_lines), strict=True)
     except Exception as error:  # noqa: BLE001 - a bad workflow must still get a finding
         findings.append(
             finding_tuple(
                 rel,
                 1,
                 "workflow cannot be parsed (%s). Fix the YAML before it reaches "
-                "main (%s)." % (error, CAUSE),
+                "main (%s)." % (check_workflows.short_text(error), CAUSE),
                 repo_name,
             )
         )
@@ -170,6 +191,18 @@ def _check_workflow(root, path, repo_name):
                 repo_name,
             )
         )
+    else:
+        problem = check_workflows.workflow_structure_problem(doc)
+        if problem:
+            findings.append(
+                finding_tuple(
+                    rel,
+                    jobs_line,
+                    "%s. Fix the YAML before it reaches main (%s)."
+                    % (problem, CAUSE),
+                    repo_name,
+                )
+            )
     return findings
 
 
@@ -177,8 +210,35 @@ def check_findings(root, repo_name=""):
     """Return every P43 finding in one checkout as tuples for check_all.py."""
     root = os.path.abspath(root)
     findings = []
-    for path in check_workflows.workflow_files(root):
-        findings.extend(_check_workflow(root, path, repo_name))
+    paths, problems = check_workflows.workflow_scan(root)
+    for rel, problem in problems:
+        findings.append(
+            finding_tuple(
+                rel,
+                1,
+                "%s Its YAML structure cannot be checked (%s)." % (problem, CAUSE),
+                repo_name,
+            )
+        )
+    for path in paths:
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
+        try:
+            findings.extend(_check_workflow(root, path, repo_name))
+        except Exception as error:  # noqa: BLE001 - one bad file must not stop the rest
+            findings.append(
+                finding_tuple(
+                    rel,
+                    1,
+                    "workflow check failed (%s: %s). Its YAML structure cannot be "
+                    "checked (%s)."
+                    % (
+                        type(error).__name__,
+                        check_workflows.short_text(error),
+                        CAUSE,
+                    ),
+                    repo_name,
+                )
+            )
     unique, seen = [], set()
     for item in findings:
         key = (item[0], item[1], item[2], item[3])
@@ -226,7 +286,7 @@ def find_clone(clones, repo_name):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = check_workflows.PlainArgumentParser(
         description="Check that workflow YAML is parseable and has a trigger and jobs."
     )
     parser.add_argument("root", nargs="?", default=".", help="root of the repository to check")
@@ -241,7 +301,11 @@ def main(argv=None):
         default=None,
         help="path to contract.json (default <root>/contract/contract.json)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % check_workflows.short_text(error, 240), file=sys.stderr)
+        return 1
 
     root = os.path.abspath(args.root)
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
@@ -258,8 +322,8 @@ def main(argv=None):
                 if clone is None or os.path.realpath(clone) == root_real:
                     continue
                 findings.extend(check_findings(clone, listed))
+        findings.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
-        traceback.print_exc()
         findings = [failed(error)]
     for label, line, rule, message in findings:
         print("%s:%d: %s %s" % (label, line, rule, message))

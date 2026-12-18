@@ -61,18 +61,18 @@ class GateToolsTest(unittest.TestCase):
         return path
 
     def workflow(self, steps, runs_on="runs-on: ubuntu-latest", job_extra="", name="ci.yml"):
+        header = BASE_HEADER % runs_on
+        if job_extra:
+            # Put a job-level key at the same indent as runs-on, before steps.
+            header = header.replace(
+                "    steps:\n",
+                textwrap.indent(job_extra.strip("\n"), "    ") + "\n    steps:\n",
+            )
         text = (
-            BASE_HEADER % runs_on
-            + textwrap.indent(job_extra, "    ")
+            header
             + textwrap.indent(textwrap.dedent(steps).strip("\n"), "      ")
             + "\n"
         )
-        if job_extra:
-            # Put a job-level key at the same indent as runs-on.
-            text = BASE_HEADER % runs_on
-            lines = textwrap.dedent(steps).strip("\n").splitlines()
-            body = "\n".join("      " + line for line in lines)
-            text += textwrap.indent(job_extra.strip("\n"), "    ") + "\n" + body + "\n"
         self.write(".github/workflows/" + name, text)
         return text
 
