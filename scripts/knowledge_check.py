@@ -122,11 +122,19 @@ def parse_entries(text):
         block = text[match.end():end]
         parsed_heading = HEADING_RE.match(heading)
         num_match = K_HEADING_RE.match(heading)
-        number = int(parsed_heading.group("num") if parsed_heading else num_match.group("num"))
+        if parsed_heading:
+            number = int(parsed_heading.group("num"))
+        elif num_match:
+            number = int(num_match.group("num"))
+        else:
+            fallback = re.search(r"\(K-(\d+)\b", heading)
+            if not fallback:
+                continue
+            number = int(fallback.group(1))
         title = (
             parsed_heading.group("title").strip()
             if parsed_heading
-            else re.sub(r"\(K-\d+\).*$", "", heading.lstrip("# ")).strip()
+            else re.sub(r"\(K-\d+\b.*$", "", heading.lstrip("# ")).strip()
         )
         date = parsed_heading.group("date") if parsed_heading else ""
         repos = parsed_heading.group("repos").strip() if parsed_heading else ""

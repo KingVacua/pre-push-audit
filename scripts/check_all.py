@@ -192,7 +192,11 @@ def check_repo(
     if os.path.isfile(causes_path) and os.path.isfile(rules_path):
         import knowledge_check
 
-        findings += knowledge_check.check_repo(root, repo_name)
+        with open(rules_path, encoding="utf-8") as handle:
+            rules_text = handle.read()
+        rows, malformed = knowledge_check._scan_rules(rules_text)
+        if rows or malformed:
+            findings += knowledge_check.check_repo(root, repo_name)
     unique, seen = [], set()
     for finding in findings:
         if finding in seen:
