@@ -1,4 +1,4 @@
-"""Tests for the failing-test lines printed by hooks/pre-push-audit.sh."""
+"""Tests for hooks/pre-push-audit.sh failure lines and optional Godot gate."""
 
 import os
 import shutil
@@ -37,6 +37,44 @@ class HookFailureOutputTest(unittest.TestCase):
         result = run(["git", "commit", "-q", "-m", "test"], self.repo)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def commit_files(self, paths):
+        for rel in paths:
+            path = os.path.join(self.repo, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("extends Node\n")
+        result = run(["git", "add", "--"] + paths, self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = run(["git", "commit", "-q", "-m", "game checks"], self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def hook_env(self):
+        env = os.environ.copy()
+        env.pop("GODOT_BIN", None)
+        env.pop("PRE_PUSH_AUDIT_SKIP_GODOT", None)
+        return env
+
+    def fake_godot(self, source):
+        bin_dir = os.path.join(self.tmp, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        path = os.path.join(bin_dir, "fake-godot")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(source)
+        os.chmod(path, 0o755)
+        return path
+
+    def commit_game_checks(self):
+        self.commit_files(
+            [
+                "game/tests/play_through_check.gd",
+                "game/tests/guide_drift_check.gd",
+            ]
+        )
+
+    def test_hook_shell_syntax(self):
+        result = run(["bash", "-n", HOOK], ROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_blocked_output_names_the_failing_test_and_reason(self):
         self.commit(
             "import unittest\n\n"
@@ -63,6 +101,91 @@ class HookFailureOutputTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("PUSH ALLOWED", result.stdout)
         self.assertNotIn("failing tests:", result.stdout)
+
+    def test_godot_gate_runs_both_checks_when_present(self):
+        self.commit_game_checks()
+        log = os.path.join(self.tmp, "godot.log")
+        fake = self.fake_godot(
+            "#!/usr/bin/env bash\n"
+            "printf '%s\\n' \"$*\" >> \"$FAKE_GODOT_LOG\"\n"
+            "case \"$*\" in\n"
+            "  *play_through_check.gd*) echo 'PLAY THROUGH OK'; exit 0 ;;\n"
+            "  *guide_drift_check.gd*) echo 'GUIDE OK'; exit 0 ;;\n"
+            "esac\n"
+            "exit 1\n"
+        )
+        env = self.hook_env()
+        env["GODOT_BIN"] = fake
+        env["FAKE_GODOT_LOG"] = log
+        result = run(["bash", self.hook, "--check"], self.repo, env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("play through check passed", result.stdout)
+        self.assertIn("play guide drift check passed", result.stdout)
+        self.assertIn("PUSH ALLOWED", result.stdout)
+        with open(log, encoding="utf-8") as handle:
+            calls = handle.read().splitlines()
+        self.assertEqual(len(calls), 2)
+        self.assertIn("--headless --path game --script res://tests/play_through_check.gd", calls[0])
+        self.assertIn("--headless --path game --script res://tests/guide_drift_check.gd", calls[1])
+
+    def test_godot_gate_failure_blocks_the_push(self):
+        self.commit_game_checks()
+        fake = self.fake_godot(
+            "#!/usr/bin/env bash\n"
+            "echo 'PLAY THROUGH FAILED'\n"
+            "exit 1\n"
+        )
+        env = self.hook_env()
+        env["GODOT_BIN"] = fake
+        result = run(["bash", self.hook, "--check"], self.repo, env=env)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("play through check failed:", result.stdout)
+        self.assertIn("PUSH BLOCKED", result.stdout)
+
+    def test_godot_gate_skips_without_game_checks(self):
+        self.commit_files(["README.md"])
+        log = os.path.join(self.tmp, "godot.log")
+        fake = self.fake_godot(
+            "#!/usr/bin/env bash\n"
+            "touch \"$FAKE_GODOT_LOG\"\n"
+            "exit 1\n"
+        )
+        env = self.hook_env()
+        env["GODOT_BIN"] = fake
+        env["FAKE_GODOT_LOG"] = log
+        result = run(["bash", self.hook, "--check"], self.repo, env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("game checks not found", result.stdout)
+        self.assertIn("PUSH ALLOWED", result.stdout)
+        self.assertFalse(os.path.exists(log))
+
+    def test_godot_gate_skips_when_godot_is_absent(self):
+        self.commit_game_checks()
+        env = self.hook_env()
+        env["PATH"] = "/usr/bin:/bin"
+        if shutil.which("godot", path=env["PATH"]) or shutil.which("godot4", path=env["PATH"]):
+            self.skipTest("Godot is installed on PATH")
+        result = run(["bash", self.hook, "--check"], self.repo, env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("godot not found", result.stdout)
+        self.assertIn("PUSH ALLOWED", result.stdout)
+
+    def test_godot_gate_can_be_disabled(self):
+        self.commit_game_checks()
+        log = os.path.join(self.tmp, "godot.log")
+        fake = self.fake_godot(
+            "#!/usr/bin/env bash\n"
+            "touch \"$FAKE_GODOT_LOG\"\n"
+            "exit 1\n"
+        )
+        env = self.hook_env()
+        env["GODOT_BIN"] = fake
+        env["FAKE_GODOT_LOG"] = log
+        env["PRE_PUSH_AUDIT_SKIP_GODOT"] = "1"
+        result = run(["bash", self.hook, "--check"], self.repo, env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("disabled by config", result.stdout)
+        self.assertFalse(os.path.exists(log))
 
 
 if __name__ == "__main__":
