@@ -8,7 +8,8 @@ checkout has `plans/knowledge/ci-causes.md` and a P rule table), P28 in
 `check_test_customers.py`, P36 in `check_workflow_commands.py`, P37 in
 `check_workflow_permissions.py`, P38 in `check_workflow_arguments.py`,
 P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
-`check_doc_commands.py`, P43 in `check_workflow_yaml.py`, P44 in `check_workflow_shell.py`, P45 in `check_workflow_git.py`, P46 in
+`check_doc_commands.py`, P43 in `check_workflow_yaml.py`, P44 in
+`check_workflow_shell.py`, P45 in `check_workflow_git.py`, P46 in
 `check_self_check_guard.py`, P47 in `check_vacuainterval_registry.py`, P48 in
 `check_privileged_writers.py`, P49 in `check_roles_bot.py`, P50 in
 `check_playwright_runner.py`, P51 in `check_dependabot_manifest.py`, P52 in
@@ -19,15 +20,26 @@ run. This file runs all of them and prints one
 list.
 
 Usage:
-    python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name] [--skip-p25] [--skip-p26]
+    python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name]
+        [--skip-p25] [--skip-p26] [--skip P25|P26]
+        [--scripts-dir DIR]
 
 Output: one line per finding, `repo/file.yml:line: P<n> what is wrong and how to
 fix it`, then a count. P26 also prints a plain line for each unknown schedule
 when it is not a finding. Exit 1 when there are findings or the check itself
-fails, 0 when clean.
+fails, 0 when clean. An unknown skip name exits 2 with one plain line.
 
-When the check itself fails, it prints a `P1-P20` finding and the traceback to
-stderr, because a run that fails must never look clean.
+`--scripts-dir DIR` runs the rule scripts in DIR as separate processes instead
+of the built-in rule modules. Each script gets `<checkout> --repo-name <name>`
+and runs against a temporary copy of the checkout, so a script cannot change
+the checkout or another rule's result. This is used to test the runner with
+fake rule scripts.
+
+A finding line is `<label>:<line>: P<n> <message>` (or `P<n>-P<m>`). Leading
+or trailing spaces and CRLF endings are accepted. A line that only contains
+`P1` inside a file name is not a finding. A rule that fails, times out, prints
+garbage or returns no usable result gets a plain finding naming its rule; a
+rule that fails does not stop the other rules.
 
 Plain Python 3, no third-party packages.
 """
@@ -35,34 +47,195 @@ Plain Python 3, no third-party packages.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import os
+import re
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import traceback
 
-import check_doc_commands
-import check_privileged_writers
-import check_self_check_guard
-import check_gate_tools
-import check_playwright_runner
-import check_dependabot_manifest
-import check_unittest_discover
-import check_workflow_paths
-import check_roles_bot
-import check_schedule_freshness
-import check_test_customers
-import check_workflow_arguments
-import check_workflow_commands
-import check_workflow_git
-import check_workflow_permissions
-import check_workflow_secrets
-import check_workflow_shell
-import check_workflow_state
-import check_workflow_yaml
-import check_vacuainterval_registry
-import check_workflows
-import collect_rules
-import hardening_rules
+DEFAULT_RULE_TIMEOUT = 300.0
+RULE_SCRIPTS = (
+    ("P1-P9", "check_workflows.py"),
+    ("P11-P19", "hardening_rules.py"),
+    ("P20", "collect_rules.py"),
+    ("P28", "check_test_customers.py"),
+    ("P36", "check_workflow_commands.py"),
+    ("P38", "check_workflow_arguments.py"),
+    ("P37", "check_workflow_permissions.py"),
+    ("P39", "check_workflow_secrets.py"),
+    ("P41", "check_gate_tools.py"),
+    ("P42", "check_doc_commands.py"),
+    ("P43", "check_workflow_yaml.py"),
+    ("P44", "check_workflow_shell.py"),
+    ("P45", "check_workflow_git.py"),
+    ("P46", "check_self_check_guard.py"),
+    ("P47", "check_vacuainterval_registry.py"),
+    ("P48", "check_privileged_writers.py"),
+    ("P49", "check_roles_bot.py"),
+    ("P50", "check_playwright_runner.py"),
+    ("P51", "check_dependabot_manifest.py"),
+    ("P52", "check_unittest_discover.py"),
+    ("P53", "check_workflow_paths.py"),
+    ("P25", "check_workflow_state.py"),
+    ("P26", "check_schedule_freshness.py"),
+    ("P27", "knowledge_check.py"),
+)
+
+_IMPORT_ERRORS = {}
+
+
+def _import_failed(module_name, rules, script, error):
+    _IMPORT_ERRORS[module_name] = (rules, script, error)
+    return None
+
+
+try:
+    import check_doc_commands
+except (Exception, SystemExit) as error:  # noqa: BLE001 - keep the runner alive
+    check_doc_commands = _import_failed(
+        "check_doc_commands", "P42", "check_doc_commands.py", error
+    )
+try:
+    import check_privileged_writers
+except (Exception, SystemExit) as error:
+    check_privileged_writers = _import_failed(
+        "check_privileged_writers", "P48", "check_privileged_writers.py", error
+    )
+try:
+    import check_self_check_guard
+except (Exception, SystemExit) as error:
+    check_self_check_guard = _import_failed(
+        "check_self_check_guard", "P46", "check_self_check_guard.py", error
+    )
+try:
+    import check_gate_tools
+except (Exception, SystemExit) as error:
+    check_gate_tools = _import_failed(
+        "check_gate_tools", "P41", "check_gate_tools.py", error
+    )
+try:
+    import check_playwright_runner
+except (Exception, SystemExit) as error:
+    check_playwright_runner = _import_failed(
+        "check_playwright_runner", "P50", "check_playwright_runner.py", error
+    )
+try:
+    import check_dependabot_manifest
+except (Exception, SystemExit) as error:
+    check_dependabot_manifest = _import_failed(
+        "check_dependabot_manifest", "P51", "check_dependabot_manifest.py", error
+    )
+try:
+    import check_unittest_discover
+except (Exception, SystemExit) as error:
+    check_unittest_discover = _import_failed(
+        "check_unittest_discover", "P52", "check_unittest_discover.py", error
+    )
+try:
+    import check_workflow_paths
+except (Exception, SystemExit) as error:
+    check_workflow_paths = _import_failed(
+        "check_workflow_paths", "P53", "check_workflow_paths.py", error
+    )
+try:
+    import check_roles_bot
+except (Exception, SystemExit) as error:
+    check_roles_bot = _import_failed(
+        "check_roles_bot", "P49", "check_roles_bot.py", error
+    )
+try:
+    import check_schedule_freshness
+except (Exception, SystemExit) as error:
+    check_schedule_freshness = _import_failed(
+        "check_schedule_freshness", "P26", "check_schedule_freshness.py", error
+    )
+try:
+    import check_test_customers
+except (Exception, SystemExit) as error:
+    check_test_customers = _import_failed(
+        "check_test_customers", "P28", "check_test_customers.py", error
+    )
+try:
+    import check_workflow_arguments
+except (Exception, SystemExit) as error:
+    check_workflow_arguments = _import_failed(
+        "check_workflow_arguments", "P38", "check_workflow_arguments.py", error
+    )
+try:
+    import check_workflow_commands
+except (Exception, SystemExit) as error:
+    check_workflow_commands = _import_failed(
+        "check_workflow_commands", "P36", "check_workflow_commands.py", error
+    )
+try:
+    import check_workflow_git
+except (Exception, SystemExit) as error:
+    check_workflow_git = _import_failed(
+        "check_workflow_git", "P45", "check_workflow_git.py", error
+    )
+try:
+    import check_workflow_permissions
+except (Exception, SystemExit) as error:
+    check_workflow_permissions = _import_failed(
+        "check_workflow_permissions", "P37", "check_workflow_permissions.py", error
+    )
+try:
+    import check_workflow_secrets
+except (Exception, SystemExit) as error:
+    check_workflow_secrets = _import_failed(
+        "check_workflow_secrets", "P39", "check_workflow_secrets.py", error
+    )
+try:
+    import check_workflow_shell
+except (Exception, SystemExit) as error:
+    check_workflow_shell = _import_failed(
+        "check_workflow_shell", "P44", "check_workflow_shell.py", error
+    )
+try:
+    import check_workflow_state
+except (Exception, SystemExit) as error:
+    check_workflow_state = _import_failed(
+        "check_workflow_state", "P25", "check_workflow_state.py", error
+    )
+try:
+    import check_workflow_yaml
+except (Exception, SystemExit) as error:
+    check_workflow_yaml = _import_failed(
+        "check_workflow_yaml", "P43", "check_workflow_yaml.py", error
+    )
+try:
+    import check_vacuainterval_registry
+except (Exception, SystemExit) as error:
+    check_vacuainterval_registry = _import_failed(
+        "check_vacuainterval_registry", "P47", "check_vacuainterval_registry.py", error
+    )
+try:
+    import check_workflows
+except (Exception, SystemExit) as error:
+    check_workflows = _import_failed(
+        "check_workflows", "P1-P9", "check_workflows.py", error
+    )
+try:
+    import collect_rules
+except (Exception, SystemExit) as error:
+    collect_rules = _import_failed("collect_rules", "P20", "collect_rules.py", error)
+try:
+    import hardening_rules
+except (Exception, SystemExit) as error:
+    hardening_rules = _import_failed(
+        "hardening_rules", "P11-P19", "hardening_rules.py", error
+    )
+try:
+    import knowledge_check
+except (Exception, SystemExit) as error:
+    knowledge_check = _import_failed(
+        "knowledge_check", "P27", "knowledge_check.py", error
+    )
 
 INTAKE_REHEARSAL_FILES = (
     "scripts/intake_rehearsal.py",
@@ -75,6 +248,263 @@ INTAKE_REHEARSAL_HINT = (
     "Run python3 scripts/intake_rehearsal.py "
     "--site-file tests/fixtures/site_payload/app_intake.py by hand."
 )
+
+FINDING_LINE_RE = re.compile(
+    r"^(?P<label>.+?):(?P<line>\d+): (?P<rule>P\d+(?:-P\d+)?)(?P<sep>[ \t]|$)(?P<message>.*)$"
+)
+SUMMARY_LINE_RE = re.compile(
+    r"^(?:\d+ findings?|\d+ knowledge finding\(s\)\.|P26 unknown .+: .+)$"
+)
+
+
+class _RuleTimeout(Exception):
+    """Raised when one in-process rule runs beyond its time budget."""
+
+
+def _rule_timeout(value=None):
+    if value is not None:
+        return float(value)
+    raw = os.environ.get("CHECK_ALL_RULE_TIMEOUT", "").strip()
+    if not raw:
+        return DEFAULT_RULE_TIMEOUT
+    try:
+        return float(raw)
+    except ValueError:
+        return DEFAULT_RULE_TIMEOUT
+
+
+def _failure(rules, message):
+    return ("checker", 1, rules, message)
+
+
+def _import_error(module_name):
+    if module_name not in _IMPORT_ERRORS:
+        return None
+    rules, script, error = _IMPORT_ERRORS[module_name]
+    if isinstance(error, SyntaxError):
+        detail = "SyntaxError: %s (line %s)" % (error.msg, error.lineno)
+        message = "rule script %s cannot be imported because of %s." % (script, detail)
+    else:
+        message = "rule script %s cannot be imported (%s: %s)." % (
+            script,
+            type(error).__name__,
+            error,
+        )
+    return _failure(rules, message)
+
+
+def _parse_output_lines(text):
+    """Parse finding lines from rule output.
+
+    Leading and trailing spaces and CRLF endings are stripped. A finding needs
+    `label:line: P<n> <message>` (or `P<n>-P<m>`), with the rule followed by
+    space or end of line. A line that only mentions `P1` inside a file name is
+    not a finding and is ignored here. Summary and notice lines are ignored.
+    """
+    findings = []
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if not line or SUMMARY_LINE_RE.match(line):
+            continue
+        match = FINDING_LINE_RE.match(line)
+        if not match:
+            continue
+        findings.append(
+            (
+                match.group("label"),
+                int(match.group("line")),
+                match.group("rule"),
+                match.group("message").strip(),
+            )
+        )
+    return findings
+
+
+def _unexpected_lines(text):
+    unexpected = []
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if not line or SUMMARY_LINE_RE.match(line) or FINDING_LINE_RE.match(line):
+            continue
+        unexpected.append(line)
+    return unexpected
+
+
+def _garbage_finding(rules, script, lines):
+    first = lines[0] if lines else "unexpected output"
+    if len(first) > 160:
+        first = first[:157] + "..."
+    return _failure(
+        rules,
+        "rule script %s printed output that is not a finding: %s" % (script, first),
+    )
+
+
+def _script_failure(rules, script, code, stdout, stderr):
+    detail = ""
+    combined = [line.strip() for line in str(stderr or "").splitlines() if line.strip()]
+    combined += [line.strip() for line in str(stdout or "").splitlines() if line.strip()]
+    for line in reversed(combined):
+        if line.startswith("Traceback"):
+            continue
+        detail = " ".join(line.split())
+        if len(detail) > 180:
+            detail = detail[:177] + "..."
+        break
+    if "SyntaxError" in str(stderr or "") or "SyntaxError" in str(stdout or ""):
+        message = "rule script %s cannot be imported because of SyntaxError%s." % (
+            script,
+            (": " + detail) if detail else "",
+        )
+    elif detail:
+        message = (
+            "rule script %s did not run (exit %s: %s). A run that fails is not a clean run."
+            % (script, code, detail)
+        )
+    else:
+        message = (
+            "rule script %s did not run (exit %s). A run that fails is not a clean run."
+            % (script, code)
+        )
+    return _failure(rules, message)
+
+
+def _parse_script_result(rules, script, code, stdout, stderr):
+    """Turn one rule script result into findings."""
+    findings = _parse_output_lines(stdout) + _parse_output_lines(stderr)
+    if code == 0:
+        if findings:
+            return findings
+        unexpected = _unexpected_lines(stdout) + _unexpected_lines(stderr)
+        if unexpected:
+            return [_garbage_finding(rules, script, unexpected)]
+        return []
+    if findings:
+        # A finding line explains a nonzero exit; do not add a second finding.
+        return findings
+    # A failing script must not leak a traceback or pass as clean.
+    return [_script_failure(rules, script, code, stdout, stderr)]
+
+
+def _run_with_timeout(func, timeout):
+    if not timeout or timeout <= 0 or not hasattr(signal, "SIGALRM"):
+        return func()
+    try:
+        old_handler = signal.getsignal(signal.SIGALRM)
+
+        def timed_out(_signum, _frame):
+            raise _RuleTimeout()
+
+        signal.signal(signal.SIGALRM, timed_out)
+        old_timer = signal.setitimer(signal.ITIMER_REAL, timeout)
+    except (ValueError, OSError):
+        return func()
+    try:
+        return func()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old_handler)
+        if old_timer and old_timer[0] > 0:
+            signal.setitimer(signal.ITIMER_REAL, max(0.001, old_timer[0]), old_timer[1])
+
+
+def _invoke(func, rules, script, timeout):
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            result = _run_with_timeout(func, timeout)
+    except _RuleTimeout:
+        return (
+            None,
+            [
+                _failure(
+                    rules,
+                    "rule script %s timed out after %s seconds. A run that fails is not a clean run."
+                    % (script, timeout),
+                )
+            ],
+            True,
+        )
+    except (Exception, SystemExit) as error:
+        return (
+            None,
+            [
+                _failure(
+                    rules,
+                    "rule script %s failed (%s: %s). A run that fails is not a clean run."
+                    % (script, type(error).__name__, error),
+                )
+            ],
+            True,
+        )
+    output_findings = _parse_output_lines(out.getvalue()) + _parse_output_lines(
+        err.getvalue()
+    )
+    if not output_findings:
+        unexpected = _unexpected_lines(out.getvalue()) + _unexpected_lines(
+            err.getvalue()
+        )
+        if unexpected:
+            output_findings = [_garbage_finding(rules, script, unexpected)]
+    return result, output_findings, False
+
+
+def _coerce_finding(item):
+    if not isinstance(item, (tuple, list)) or len(item) != 4:
+        return None
+    label, line, rule, message = item
+    try:
+        return (str(label), int(line), str(rule), str(message))
+    except (TypeError, ValueError):
+        return None
+
+
+def _call_checker(
+    module_name,
+    module_obj,
+    attr,
+    rules,
+    script,
+    args=(),
+    kwargs=None,
+    timeout=None,
+):
+    if module_obj is None:
+        error = _import_error(module_name)
+        return [error] if error else [_failure(rules, "rule script %s is not available." % script)]
+    finder = getattr(module_obj, attr, None)
+    if not callable(finder):
+        return [
+            _failure(rules, "rule script %s has no %s entry point." % (script, attr))
+        ]
+    result, output_findings, failed = _invoke(
+        lambda: finder(*args, **(kwargs or {})), rules, script, timeout
+    )
+    if failed:
+        return output_findings
+    findings = list(output_findings)
+    if not isinstance(result, (list, tuple)):
+        findings.append(
+            _failure(
+                rules,
+                "rule script %s returned a non-list result (%s)."
+                % (script, type(result).__name__),
+            )
+        )
+        return findings
+    for item in result:
+        finding = _coerce_finding(item)
+        if finding is None:
+            findings.append(
+                _failure(
+                    rules,
+                    "rule script %s returned a malformed finding; a clean result must be a list of findings."
+                    % script,
+                )
+            )
+            return findings
+        findings.append(finding)
+    return findings
 
 
 def _last_nonempty_line(text):
@@ -139,6 +569,116 @@ def check_intake_rehearsal(root, repo_name):
     ]
 
 
+def _run_script_script(rules, script_name, scripts_dir, root, repo_name, timeout):
+    """Run one fake or external rule script and turn its result into findings."""
+    if not script_name:
+        return [
+            _failure(
+                rules,
+                "rule %s in the rule table has no matching script in the scripts folder."
+                % rules,
+            )
+        ]
+    script_path = os.path.join(scripts_dir, script_name)
+    if not os.path.isfile(script_path):
+        return [
+            _failure(
+                rules,
+                "rule %s: script %s is missing from the scripts folder %s."
+                % (rules, script_name, scripts_dir),
+            )
+        ]
+    try:
+        with open(script_path, encoding="utf-8") as handle:
+            compile(handle.read(), script_path, "exec")
+    except SyntaxError as error:
+        return [
+            _failure(
+                rules,
+                "rule script %s cannot be imported because of SyntaxError: %s (line %s)."
+                % (script_name, error.msg, error.lineno),
+            )
+        ]
+    except (OSError, UnicodeError) as error:
+        return [
+            _failure(
+                rules,
+                "rule script %s cannot be read (%s: %s)."
+                % (script_name, type(error).__name__, error),
+            )
+        ]
+    sandbox = tempfile.mkdtemp(prefix="check-all-sandbox-")
+    try:
+        copy_root = os.path.join(
+            sandbox, os.path.basename(os.path.normpath(root)) or "repo"
+        )
+        shutil.copytree(root, copy_root, symlinks=True)
+        try:
+            result = subprocess.run(
+                [sys.executable, script_path, copy_root, "--repo-name", repo_name],
+                cwd=copy_root,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return [
+                _failure(
+                    rules,
+                    "rule script %s timed out after %s seconds. A run that fails is not a clean run."
+                    % (script_name, timeout),
+                )
+            ]
+        except OSError as error:
+            return [
+                _failure(
+                    rules,
+                    "rule script %s could not start (%s: %s)."
+                    % (script_name, type(error).__name__, error),
+                )
+            ]
+    finally:
+        shutil.rmtree(sandbox, ignore_errors=True)
+    return _parse_script_result(
+        rules, script_name, result.returncode, result.stdout, result.stderr
+    )
+
+
+def run_rule_scripts(
+    table,
+    scripts_dir,
+    root,
+    repo_name="",
+    *,
+    timeout=None,
+    skip=(),
+):
+    """Run rule scripts from a table through the subprocess runner."""
+    timeout = _rule_timeout(timeout)
+    skipped = {str(name).strip().lower() for name in skip}
+    findings = []
+    for rules, script_name in table:
+        if rules.lower() in skipped:
+            continue
+        findings.extend(
+            _run_script_script(
+                rules, script_name, scripts_dir, root, repo_name, timeout
+            )
+        )
+    return findings
+
+
+def _unique_sorted(findings):
+    unique, seen = [], set()
+    for finding in findings:
+        if finding in seen:
+            continue
+        seen.add(finding)
+        unique.append(finding)
+    unique.sort(key=lambda f: (f[0], f[1], f[2]))
+    return unique
+
+
 def check_repo(
     root,
     repo_name,
@@ -148,63 +688,326 @@ def check_repo(
     token=None,
     client=None,
     notices=None,
+    scripts_dir=None,
+    skip_rules=(),
+    rule_timeout=None,
 ):
     """Every finding in one checkout, from every rule set, in one sorted list.
 
     P26 plain lines for unknown results that are not findings are appended to
     `notices` when a list is given.
     """
-    findings = (
-        check_workflows.check_repo(root, repo_name)
-        + hardening_rules.check_repo(root, repo_name)
-        + collect_rules.check_repo(root, repo_name)
-        + check_test_customers.check_repo(root, repo_name)
-        + check_workflow_commands.check_findings(root, repo_name)
-        + check_workflow_arguments.check_findings(root, repo_name)
-        + check_workflow_permissions.check_findings(root, repo_name)
-        + check_workflow_secrets.check_findings(root, repo_name)
-        + check_gate_tools.check_findings(root, repo_name)
-        + check_doc_commands.check_findings(root, repo_name)
-        + check_workflow_yaml.check_findings(root, repo_name)
-        + check_workflow_shell.check_findings(root, repo_name)
-        + check_workflow_git.check_findings(root, repo_name)
-        + check_self_check_guard.check_findings(root, repo_name)
-        + check_vacuainterval_registry.check_findings(root, repo_name)
-        + check_privileged_writers.check_findings(root, repo_name)
-        + check_roles_bot.check_findings(root, repo_name)
-        + check_playwright_runner.check_findings(root, repo_name)
-        + check_dependabot_manifest.check_findings(root, repo_name)
-        + check_unittest_discover.check_findings(root, repo_name)
-        + check_workflow_paths.check_findings(root, repo_name)
-        + check_intake_rehearsal(root, repo_name)
-    )
-    if include_state:
-        findings += check_workflow_state.check_findings(root, repo_name)
-    if include_freshness:
-        records = check_schedule_freshness.evaluate(
-            root, repo_name, now=now, token=token, client=client
+    timeout = _rule_timeout(rule_timeout)
+    skipped = {str(name).strip().lower() for name in skip_rules}
+    if scripts_dir is not None:
+        if not include_state:
+            skipped.add("p25")
+        if not include_freshness:
+            skipped.add("p26")
+        findings = run_rule_scripts(
+            RULE_SCRIPTS,
+            scripts_dir,
+            root,
+            repo_name,
+            timeout=timeout,
+            skip=skipped,
         )
-        findings += [record["finding"] for record in records if record.get("finding")]
-        if notices is not None:
-            notices.extend(check_schedule_freshness.notice_lines(records))
+        return _unique_sorted(findings)
+
+    findings = []
+    findings += _call_checker(
+        "check_workflows",
+        check_workflows,
+        "check_repo",
+        "P1-P9",
+        "check_workflows.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "hardening_rules",
+        hardening_rules,
+        "check_repo",
+        "P11-P19",
+        "hardening_rules.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "collect_rules",
+        collect_rules,
+        "check_repo",
+        "P20",
+        "collect_rules.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_test_customers",
+        check_test_customers,
+        "check_repo",
+        "P28",
+        "check_test_customers.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_workflow_commands",
+        check_workflow_commands,
+        "check_findings",
+        "P36",
+        "check_workflow_commands.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_workflow_arguments",
+        check_workflow_arguments,
+        "check_findings",
+        "P38",
+        "check_workflow_arguments.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_workflow_permissions",
+        check_workflow_permissions,
+        "check_findings",
+        "P37",
+        "check_workflow_permissions.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_workflow_secrets",
+        check_workflow_secrets,
+        "check_findings",
+        "P39",
+        "check_workflow_secrets.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_gate_tools",
+        check_gate_tools,
+        "check_findings",
+        "P41",
+        "check_gate_tools.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_doc_commands",
+        check_doc_commands,
+        "check_findings",
+        "P42",
+        "check_doc_commands.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_workflow_yaml",
+        check_workflow_yaml,
+        "check_findings",
+        "P43",
+        "check_workflow_yaml.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_workflow_shell",
+        check_workflow_shell,
+        "check_findings",
+        "P44",
+        "check_workflow_shell.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_workflow_git",
+        check_workflow_git,
+        "check_findings",
+        "P45",
+        "check_workflow_git.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_self_check_guard",
+        check_self_check_guard,
+        "check_findings",
+        "P46",
+        "check_self_check_guard.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_vacuainterval_registry",
+        check_vacuainterval_registry,
+        "check_findings",
+        "P47",
+        "check_vacuainterval_registry.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_privileged_writers",
+        check_privileged_writers,
+        "check_findings",
+        "P48",
+        "check_privileged_writers.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_roles_bot",
+        check_roles_bot,
+        "check_findings",
+        "P49",
+        "check_roles_bot.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_playwright_runner",
+        check_playwright_runner,
+        "check_findings",
+        "P50",
+        "check_playwright_runner.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_dependabot_manifest",
+        check_dependabot_manifest,
+        "check_findings",
+        "P51",
+        "check_dependabot_manifest.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_unittest_discover",
+        check_unittest_discover,
+        "check_findings",
+        "P52",
+        "check_unittest_discover.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_workflow_paths",
+        check_workflow_paths,
+        "check_findings",
+        "P53",
+        "check_workflow_paths.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += check_intake_rehearsal(root, repo_name)
+    if include_state and "p25" not in skipped:
+        findings += _call_checker(
+            "check_workflow_state",
+            check_workflow_state,
+            "check_findings",
+            "P25",
+            "check_workflow_state.py",
+            (root, repo_name),
+            timeout=timeout,
+        )
+    if include_freshness and "p26" not in skipped:
+        if check_schedule_freshness is None:
+            error = _import_error("check_schedule_freshness")
+            findings.append(
+                error
+                if error
+                else _failure("P26", "rule script check_schedule_freshness.py is not available.")
+            )
+        else:
+            result, output_findings, failed = _invoke(
+                lambda: check_schedule_freshness.evaluate(
+                    root, repo_name, now=now, token=token, client=client
+                ),
+                "P26",
+                "check_schedule_freshness.py",
+                timeout,
+            )
+            findings += output_findings
+            if not failed:
+                if not isinstance(result, (list, tuple)):
+                    findings.append(
+                        _failure(
+                            "P26",
+                            "rule script check_schedule_freshness.py returned a non-list result.",
+                        )
+                    )
+                else:
+                    records = []
+                    bad = False
+                    for record in result:
+                        if not isinstance(record, dict):
+                            bad = True
+                            break
+                        value = record.get("finding")
+                        if value is not None and _coerce_finding(value) is None:
+                            bad = True
+                            break
+                        if value is not None:
+                            record = dict(record)
+                            record["finding"] = _coerce_finding(value)
+                        records.append(record)
+                    if bad:
+                        findings.append(
+                            _failure(
+                                "P26",
+                                "rule script check_schedule_freshness.py returned a malformed result.",
+                            )
+                        )
+                    else:
+                        findings += [
+                            record["finding"]
+                            for record in records
+                            if record.get("finding")
+                        ]
+                        if notices is not None:
+                            notices.extend(
+                                check_schedule_freshness.notice_lines(records)
+                            )
     causes_path = os.path.join(root, "plans", "knowledge", "ci-causes.md")
     rules_path = os.path.join(root, "README.md")
     if os.path.isfile(causes_path) and os.path.isfile(rules_path):
-        import knowledge_check
-
-        with open(rules_path, encoding="utf-8") as handle:
-            rules_text = handle.read()
-        rows, malformed = knowledge_check._scan_rules(rules_text)
-        if rows or malformed:
-            findings += knowledge_check.check_repo(root, repo_name)
-    unique, seen = [], set()
-    for finding in findings:
-        if finding in seen:
-            continue
-        seen.add(finding)
-        unique.append(finding)
-    unique.sort(key=lambda f: (f[0], f[1], f[2]))
-    return unique
+        if knowledge_check is None:
+            error = _import_error("knowledge_check")
+            findings.append(
+                error
+                if error
+                else _failure("P27", "rule script knowledge_check.py is not available.")
+            )
+        else:
+            try:
+                with open(rules_path, encoding="utf-8") as handle:
+                    rules_text = handle.read()
+                rows, malformed = knowledge_check._scan_rules(rules_text)
+            except Exception as error:  # noqa: BLE001
+                findings.append(
+                    _failure(
+                        "P27",
+                        "rule script knowledge_check.py failed (%s: %s)."
+                        % (type(error).__name__, error),
+                    )
+                )
+            else:
+                if rows or malformed:
+                    findings += _call_checker(
+                        "knowledge_check",
+                        knowledge_check,
+                        "check_repo",
+                        "P27",
+                        "knowledge_check.py",
+                        (root, repo_name),
+                        timeout=timeout,
+                    )
+    return _unique_sorted(findings)
 
 
 def failed(error):
@@ -221,6 +1024,23 @@ def failed(error):
 
 
 def main(argv=None):
+    raw = list(sys.argv[1:] if argv is None else argv)
+    for index, arg in enumerate(raw):
+        if arg == "--skip":
+            if index + 1 >= len(raw) or raw[index + 1].startswith("-"):
+                print(
+                    "check_all.py: --skip needs a rule name; only P25 and P26 are supported.",
+                    file=sys.stderr,
+                )
+                return 2
+            continue
+        if arg.startswith("--skip-") and arg not in ("--skip-p25", "--skip-p26"):
+            print(
+                "check_all.py: unknown skip rule %s; only --skip-p25 and --skip-p26 are supported."
+                % arg,
+                file=sys.stderr,
+            )
+            return 2
     parser = argparse.ArgumentParser(description="Check GitHub workflows for CI mistakes.")
     parser.add_argument("repo", help="path to a repository checkout")
     parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")
@@ -234,11 +1054,50 @@ def main(argv=None):
         action="store_true",
         help="skip P26 schedule freshness check",
     )
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--skip",
+        action="append",
+        default=[],
+        metavar="P25|P26",
+        help="skip one rule by name (P25 or P26)",
+    )
+    parser.add_argument(
+        "--scripts-dir",
+        default=None,
+        help="run rule scripts from this folder instead of the built-in modules",
+    )
+    parser.add_argument(
+        "--rule-timeout",
+        type=float,
+        default=None,
+        help="seconds each rule may run before it fails",
+    )
+    args = parser.parse_args(raw)
+
+    for value in args.skip:
+        name = value.strip().lower()
+        if name.startswith("--skip-"):
+            name = name[7:]
+        if name in ("p25", "p26"):
+            if name == "p25":
+                args.skip_p25 = True
+            else:
+                args.skip_p26 = True
+        else:
+            print(
+                "check_all.py: unknown skip rule %s; only --skip-p25 and --skip-p26 are supported."
+                % value,
+                file=sys.stderr,
+            )
+            return 2
 
     root = os.path.abspath(args.repo)
     if not os.path.isdir(root):
         print("not a directory: %s" % root, file=sys.stderr)
+        return 2
+    scripts_dir = os.path.abspath(args.scripts_dir) if args.scripts_dir else None
+    if scripts_dir is not None and not os.path.isdir(scripts_dir):
+        print("not a scripts directory: %s" % scripts_dir, file=sys.stderr)
         return 2
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
     notices = []
@@ -249,6 +1108,8 @@ def main(argv=None):
             include_state=not args.skip_p25,
             include_freshness=not args.skip_p26,
             notices=notices,
+            scripts_dir=scripts_dir,
+            rule_timeout=args.rule_timeout,
         )
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
         traceback.print_exc()

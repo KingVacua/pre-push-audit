@@ -173,11 +173,14 @@ jobs:
             fi
             p_all_report="$(mktemp)"
             p_all_code=0
-            python3 scripts/check_all.py "$target" "${p_all_args[@]}" \
+            p_all_timeout="${CHECK_ALL_TIMEOUT:-600}"
+            timeout --kill-after=10s "$p_all_timeout" python3 scripts/check_all.py "$target" "${p_all_args[@]}" \
               > "$p_all_report" 2>&1 || p_all_code=$?
-            # Only a line with a rule name counts as a finding.
-            grep -E ": P[0-9]+(-P[0-9]+)? " "$p_all_report" >> findings.txt || true
-            if [ "$p_all_code" -ne 0 ] && ! grep -qE ": P[0-9]+(-P[0-9]+)? " "$p_all_report"; then
+            # Only a line with a rule name counts as a finding. Leading and trailing
+            # spaces and CRLF endings are accepted and normalized in findings.txt.
+            grep -E ": P[0-9]+(-P[0-9]+)?([[:space:]]|$)" "$p_all_report" \
+              | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' >> findings.txt || true
+            if [ "$p_all_code" -ne 0 ] && ! grep -qE ": P[0-9]+(-P[0-9]+)?([[:space:]]|$)" "$p_all_report"; then
               printf '%s\n' "$repo:1: P1-P20 the check did not run (exit $p_all_code). A run that fails is not a clean run. Read the log and fix scripts/check_all.py." >> findings.txt
             fi
             cat "$p_all_report"
