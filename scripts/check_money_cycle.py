@@ -11,7 +11,8 @@ same skip rules as `owner_dues.py`: dotfiles and the made-up `EXAMPLE-` folder
 are skipped. For the month it checks:
 
 1. `customers/<folder>/reports/<YYYY-MM>.md` exists and is not empty;
-2. `customers/<folder>/reports/<YYYY-MM>.json` exists and is not empty;
+2. `customers/<folder>/reports/<YYYY-MM>.json` exists, is not empty and is
+   valid JSON;
 3. `customers/<folder>/reports/<YYYY-MM>-mail.txt` exists and is not empty,
    and holds the ready-to-send header, the subject for the month, the due or
    paid payment line, the report attached line, the cancel line and no internal
@@ -54,7 +55,7 @@ from customers_watch import MONTHLY_PRICE, mail_problems
 API = "https://api.github.com"
 DEFAULT_OWNER = "KingVacua"
 DEFAULT_REPO = "KingVacua/pre-push-audit"
-MONTH = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
+MONTH = re.compile(r"^(?!0000)\d{4}-(?:0[1-9]|1[0-2])$")
 MARKER = "money-watchdog:%s"
 SUMMARY_MARKER = "money-summary:%s"
 TITLE = "Money cycle gap for %s"
@@ -313,6 +314,20 @@ def customer_checks(customers_dir, month, folder):
         checks["json"].append(
             "Report JSON missing or empty: %s/%s.json." % (reports, month)
         )
+    else:
+        try:
+            with open(json_path, encoding="utf-8") as handle:
+                json.load(handle)
+        except OSError as error:
+            checks["json"].append(
+                "Report JSON cannot be read: %s/%s.json: %s."
+                % (reports, month, _reason(error))
+            )
+        except ValueError as error:
+            checks["json"].append(
+                "Report JSON corrupt: %s/%s.json: %s."
+                % (reports, month, _reason(error))
+            )
     mail_path = os.path.join(
         customers_dir, folder, "reports", month + "-mail.txt"
     )
@@ -1056,7 +1071,12 @@ def main(argv=None, client=None, month=None):
     args = parser.parse_args(argv)
 
     try:
-        chosen = parse_month(month or args.month or current_month())
+        raw_month = (
+            month
+            if month is not None
+            else (args.month if args.month is not None else current_month())
+        )
+        chosen = parse_month(raw_month)
     except ValueError as error:
         print("money cycle: %s" % error, file=sys.stderr)
         return 2

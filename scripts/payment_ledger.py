@@ -47,14 +47,16 @@ import owner_dues
 
 LEDGER_DIR = "payments"
 SCHEMA_VERSION = 1
-MONTH_RE = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
+MONTH_RE = re.compile(r"^(?!0000)\d{4}-(?:0[1-9]|1[0-2])$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 AMOUNT_RE = re.compile(r"^\d+\.\d{2}$")
 FIELDS = ("schema_version", "customer", "month", "amount", "date", "note")
 START_DATE_LINE = re.compile(
     r"(?im)^\s*(?:[-*]\s*)?Start date\s*:\s*(\S+)"
 )
-REPORT_MONTH_FILE = re.compile(r"^(\d{4}-(?:0[1-9]|1[0-2]))\.md$")
+REPORT_MONTH_FILE = re.compile(
+    r"^(?!0000)(\d{4}-(?:0[1-9]|1[0-2]))\.md$"
+)
 
 
 def _one_line(value):
@@ -269,6 +271,7 @@ def scan_ledgers(customers_dir, customers=None, require_folder=True):
             continue
 
         seen_months = {}
+        duplicated_months = set()
         for entry_name, full in _payments_entries(payments_dir):
             rel = "customers/%s/%s/%s" % (name, LEDGER_DIR, entry_name)
             filename_month = None
@@ -313,15 +316,21 @@ def scan_ledgers(customers_dir, customers=None, require_folder=True):
                         "Duplicate ledger month %s for customer %s: %s and %s."
                         % (hint, name, seen_months[hint], rel)
                     )
+                    duplicated_months.add(hint)
+                    records.get(name, {}).pop(hint, None)
                 else:
                     seen_months[hint] = rel
-            if not misplaced and not reasons:
+            if (
+                not misplaced
+                and not reasons
+                and filename_month not in duplicated_months
+            ):
                 records.setdefault(name, {})[filename_month] = data
     return records, findings
 
 
-def customer_start_month(customers_dir, folder):
-    """Return the customer's active start month from its README, or None."""
+def customer_start_date(customers_dir, folder):
+    """Return the customer's README start date as YYYY-MM-DD, or None."""
     path = os.path.join(customers_dir, folder, "README.md")
     try:
         with open(path, encoding="utf-8") as handle:
@@ -332,10 +341,15 @@ def customer_start_month(customers_dir, folder):
     if not match:
         return None
     try:
-        started = parse_date(match.group(1))
+        return parse_date(match.group(1))
     except ValueError:
         return None
-    return started[:7]
+
+
+def customer_start_month(customers_dir, folder):
+    """Return the customer's active start month from its README, or None."""
+    started = customer_start_date(customers_dir, folder)
+    return started[:7] if started else None
 
 
 def report_months(customers_dir, folder):

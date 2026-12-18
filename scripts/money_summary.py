@@ -387,9 +387,16 @@ def main(argv=None, client=None, month=None):
     args = parser.parse_args(argv)
 
     try:
-        chosen = check_money_cycle.parse_month(
-            month or args.month or check_money_cycle.current_month()
+        raw_month = (
+            month
+            if month is not None
+            else (
+                args.month
+                if args.month is not None
+                else check_money_cycle.current_month()
+            )
         )
+        chosen = check_money_cycle.parse_month(raw_month)
     except ValueError as error:
         print("money summary: %s" % error, file=sys.stderr)
         return 2

@@ -507,9 +507,12 @@ def _run_money_status(args):
     import check_money_cycle
 
     try:
-        chosen = check_money_cycle.parse_month(
-            args.month or check_money_cycle.current_month()
+        raw_month = (
+            args.month
+            if args.month is not None
+            else check_money_cycle.current_month()
         )
+        chosen = check_money_cycle.parse_month(raw_month)
     except ValueError as error:
         print("customer status: %s" % error, file=sys.stderr)
         return 2

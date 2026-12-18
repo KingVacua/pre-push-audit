@@ -35,12 +35,14 @@ import customer_status
 CANCEL_FILE = "cancel.json"
 SCHEMA_VERSION = 1
 FIELDS = ("schema_version", "customer", "month", "date", "note")
-MONTH_RE = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
+MONTH_RE = re.compile(r"^(?!0000)\d{4}-(?:0[1-9]|1[0-2])$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 START_DATE_LINE = re.compile(
     r"(?im)^\s*(?:[-*]\s*)?Start date\s*:\s*(\S+)"
 )
-REPORT_MONTH_FILE = re.compile(r"^(\d{4}-(?:0[1-9]|1[0-2]))\.md$")
+REPORT_MONTH_FILE = re.compile(
+    r"^(?!0000)(\d{4}-(?:0[1-9]|1[0-2]))\.md$"
+)
 PAYMENTS_DIR = "payments"
 
 
@@ -168,6 +170,23 @@ def _payment_months(customers_dir, folder, records=None):
         if MONTH_RE.match(month):
             months.append(month)
     return sorted(set(months))
+
+
+def customer_start_date(customers_dir, folder):
+    """Return the customer's README start date as YYYY-MM-DD, or None."""
+    readme_path = os.path.join(customers_dir, folder, "README.md")
+    try:
+        with open(readme_path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    match = START_DATE_LINE.search(text)
+    if not match:
+        return None
+    try:
+        return parse_date(match.group(1))
+    except ValueError:
+        return None
 
 
 def first_recorded_month(customers_dir, folder, records=None):
