@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-18T06:47:55Z",
+  "changed_at": "2026-12-18T11:22:07Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -40,48 +40,48 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2026-12-18T02:14:41Z",
-      "maintenance": false,
-      "newest": {
-        "workflow": "self-check",
-        "sha": "b5c8d9c",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-18T02:14:14Z"
-      },
+      "checked_at": "2026-12-18T08:34:24Z",
+      "maintenance": true,
+      "newest": null,
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": []
+      "skipped": [
+        {
+          "workflow": "-",
+          "reason": "maintenance window: status only"
+        }
+      ]
     },
     {
       "repo": "KingVacua/VacuaInterval",
       "state": "ok",
-      "checked_at": "2026-12-18T01:45:08Z",
+      "checked_at": "2026-12-18T07:23:14Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "2e8cd69",
+        "sha": "bcb3e20",
         "conclusion": "in_progress",
-        "started_at": "2026-12-18T01:44:45Z"
+        "started_at": "2026-12-18T07:23:02Z"
       },
       "failed": [],
       "late": [
         {
-          "workflow": "CI incident reporting",
-          "file": "ci-response-events.yml",
-          "last": "2026-12-18T00:44:43Z",
-          "reason": "quiet for 60 minutes"
-        },
-        {
-          "workflow": "Database hygiene audit",
-          "file": "database-hygiene-audit.yml",
+          "workflow": "Apollyon OPEN world writing batch",
+          "file": "apollyon-world-work.yml",
           "last": null,
           "reason": "no run on main"
+        },
+        {
+          "workflow": "CI incident reporting",
+          "file": "ci-response-events.yml",
+          "last": "2026-12-18T05:57:54Z",
+          "reason": "quiet for 85 minutes"
         }
       ],
       "healed": [
         {
-          "workflow": "Database hygiene audit",
+          "workflow": "Apollyon OPEN world writing batch",
           "action": "dispatch"
         }
       ],
@@ -90,13 +90,13 @@
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-18T01:41:44Z",
+      "checked_at": "2026-12-18T07:18:24Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "cb36b6c",
+        "sha": "54d2a8e",
         "conclusion": "in_progress",
-        "started_at": "2026-12-18T01:41:33Z"
+        "started_at": "2026-12-18T07:18:16Z"
       },
       "failed": [],
       "late": [],
@@ -121,21 +121,21 @@
     {
       "repo": "KingVacua/automations",
       "state": "ok",
-      "checked_at": "2026-12-18T01:45:30Z",
+      "checked_at": "2026-12-18T07:24:08Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "9803054",
+        "sha": "e0e0289",
         "conclusion": "in_progress",
-        "started_at": "2026-12-18T01:45:22Z"
+        "started_at": "2026-12-18T07:23:57Z"
       },
       "failed": [],
       "late": [
         {
           "workflow": "schedule",
           "file": "scheduled-job.yml",
-          "last": "2026-12-17T22:42:56Z",
-          "reason": "quiet for 182 minutes"
+          "last": "2026-12-18T02:02:01Z",
+          "reason": "quiet for 322 minutes"
         }
       ],
       "healed": [],
@@ -244,18 +244,18 @@
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-18T02:10:24Z",
-      "maintenance": false,
-      "newest": {
-        "workflow": "self-check",
-        "sha": "957b99b",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-18T02:09:59Z"
-      },
+      "checked_at": "2026-12-18T08:29:55Z",
+      "maintenance": true,
+      "newest": null,
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": []
+      "skipped": [
+        {
+          "workflow": "-",
+          "reason": "maintenance window: status only"
+        }
+      ]
     },
     {
       "repo": "KingVacua/vacua-inbox",
