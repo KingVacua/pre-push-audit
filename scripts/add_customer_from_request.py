@@ -5,10 +5,11 @@ Usage:
     python3 scripts/add_customer_from_request.py --request request.json
     python3 scripts/add_customer_from_request.py --repository owner/repo
 
-The request is one JSON object with `name`, `email`, `repository` and `note`
-fields, like one stored row from the vacua-site service request form. It may
-also have the optional `site_reference_id` field. A missing required key or an
-unknown key is refused with one plain line naming the key. The repository
+The request is one JSON object with the required keys `email` and `repository`,
+like one stored row from the vacua-site service request form. The `name`,
+`note` and `site_reference_id` keys are optional, and their values may be
+empty. A missing required key or an unknown key is refused with one plain line
+naming the key. The repository
 address may be a GitHub URL, an `owner/repo` value, a URL with a trailing
 slash, or a URL ending in `.git`.
 
@@ -43,10 +44,11 @@ WAITING = "waiting for a first report"
 NEEDS_ACCESS = "needs access"
 READY = "ready to send"
 STATES = (WAITING, NEEDS_ACCESS, READY)
-# Service request contract with the public site. The site sends the four form
-# fields; the intake workflow keeps the optional site_reference_id.
-REQUEST_FIELDS = ("name", "email", "repository", "note")
-OPTIONAL_REQUEST_FIELDS = ("site_reference_id",)
+# Service request contract with the public site. The site sends the form
+# fields; email and repository are required, while name, note and
+# site_reference_id are optional and may be empty.
+REQUEST_FIELDS = ("email", "repository")
+OPTIONAL_REQUEST_FIELDS = ("name", "note", "site_reference_id")
 EXAMPLE_PREFIX = "EXAMPLE-"
 REPOSITORY_LINE = re.compile(r"(?m)^-\s*Repository:\s*(.*?)\s*$")
 

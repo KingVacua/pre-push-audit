@@ -463,11 +463,11 @@ def _drift_payloads(sample):
     extra = dict(sample)
     extra["phone"] = "555-0100"
     missing = dict(sample)
-    missing.pop("note", None)
+    missing.pop("repository", None)
     return (
         ("drift_renamed_key", renamed, ("email", "email_address")),
         ("drift_extra_key", extra, ("phone",)),
-        ("drift_missing_key", missing, ("note",)),
+        ("drift_missing_key", missing, ("repository",)),
     )
 
 

@@ -112,8 +112,8 @@ class SitePayloadTest(unittest.TestCase):
 
     def test_renamed_intake_field_fails(self):
         broken = self.intake_text.replace(
-            'REQUEST_FIELDS = ("name", "email", "repository", "note")',
-            'REQUEST_FIELDS = ("name", "email_address", "repository", "note")',
+            'REQUEST_FIELDS = ("email", "repository")',
+            'REQUEST_FIELDS = ("email_address", "repository")',
         )
         self.assertNotEqual(broken, self.intake_text)
         result = self.run_check("--intake-file", self.write("intake.py", broken))
