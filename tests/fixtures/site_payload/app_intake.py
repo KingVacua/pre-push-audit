@@ -1,5 +1,5 @@
-# Pinned copy of KingVacua/vacua-site app/intake.py at site commit 371c37e687bbc57c10c87af9a461fdb409bd663f.
-# Source blob sha: 5bbabdf01638332ba3c9056870a3427996fe3135. Refresh when the public site changes this payload.
+# Pinned copy of KingVacua/vacua-site app/intake.py at site commit 9da0150182dd7166d4bbebde043f5c567e65a2a5.
+# Source blob sha: 75ca4f3468300bf1be540e840ad9e7c74d3a91f5. Refresh when the public site changes this payload.
 """Send one service request dispatch to the checker repository.
 
 The token comes from ``VACUA_INTAKE_TOKEN``. When that value is empty, intake
@@ -37,6 +37,11 @@ def repo() -> str:
     )
 
 
+def configured() -> bool:
+    """True when the intake token and target repository are set."""
+    return bool(token() and repo())
+
+
 def dispatch_url() -> str:
     return "https://api.github.com/repos/%s/dispatches" % repo()
 
@@ -62,18 +67,30 @@ def _payload(
     }
 
 
-def send_request(
+def _code_text(value) -> str:
+    """Return an HTTP status code as digits only, or an empty string."""
+    try:
+        return str(int(value))
+    except (TypeError, ValueError):
+        return ""
+
+
+def send_request_outcome(
     name: str,
     email: str,
     repository: str,
     note: str = "",
     site_reference_id=None,
-) -> bool:
-    """Send one dispatch. Return True on success and False on any failure."""
+) -> tuple[str, str]:
+    """Send one dispatch and return (state, HTTP status code).
+
+    State is "sent", "off" when the token is not set, or "failed". The code is
+    digits only for an HTTP error, and empty when there is no HTTP status.
+    """
     secret = token()
     if not secret:
         logger.warning("service request intake is off")
-        return False
+        return "off", ""
     try:
         request = urllib.request.Request(
             dispatch_url(),
@@ -92,24 +109,40 @@ def send_request(
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             status = int(getattr(response, "status", 204) or 204)
     except urllib.error.HTTPError as error:
+        code = _code_text(getattr(error, "code", None))
         logger.warning(
             "service request intake failed: status %s",
-            getattr(error, "code", None),
+            code or "unknown",
         )
-        return False
+        return "failed", code
     except TimeoutError:
         logger.warning("service request intake failed: timeout")
-        return False
+        return "failed", ""
     except urllib.error.URLError as error:
         if isinstance(getattr(error, "reason", None), TimeoutError):
             logger.warning("service request intake failed: timeout")
         else:
             logger.warning("service request intake failed: status unknown")
-        return False
+        return "failed", ""
     except Exception:
         logger.warning("service request intake failed: status unknown")
-        return False
+        return "failed", ""
     if status >= 300:
-        logger.warning("service request intake failed: status %s", status)
-        return False
-    return True
+        code = _code_text(status)
+        logger.warning("service request intake failed: status %s", code or status)
+        return "failed", code
+    return "sent", ""
+
+
+def send_request(
+    name: str,
+    email: str,
+    repository: str,
+    note: str = "",
+    site_reference_id=None,
+) -> bool:
+    """Send one dispatch. Return True on success and False on any failure."""
+    state, _code = send_request_outcome(
+        name, email, repository, note, site_reference_id=site_reference_id
+    )
+    return state == "sent"
