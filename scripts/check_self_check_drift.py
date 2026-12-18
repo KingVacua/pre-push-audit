@@ -5,11 +5,15 @@ Usage:
     python3 scripts/check_self_check_drift.py <repo-root> --canonical <path> [--repo-name owner/name] [--contract <path>]
 
 The rule is P22. A repository that has the self-check script at
-`.github/self-check/self_check.py`, or a second copy at `scripts/self_check.py`
-as this repository does, must have `.github/workflows/self-check.yml` equal to
-what `workflow_text(cron, keepalive_cron)` renders from the two cron lines in
-that workflow. Each copy must also match the canonical `scripts/self_check.py`
-in KingVacua/pre-push-audit, byte for byte, so a stale copy cannot pass. A
+`.github/self-check/self_check.py`, the self-check workflow, or the contract
+`self-check` need is checked. A second copy at `scripts/self_check.py` is also
+checked when the repository is a self-check repository, as this repository is;
+an app script named `scripts/self_check.py` in a repository without the
+workflow, the local template or the contract need is skipped (K-40). A checked
+repository must have `.github/workflows/self-check.yml` equal to what
+`workflow_text(cron, keepalive_cron)` renders from the two cron lines in that
+workflow. Each copy must also match the canonical `scripts/self_check.py` in
+KingVacua/pre-push-audit, byte for byte, so a stale copy cannot pass. A
 repository with the self-check must also hold
 `.github/self-check/heal_missed_schedules.py`, byte for byte equal to the
 canonical `scripts/heal_missed_schedules.py` beside the canonical self-check
@@ -201,7 +205,10 @@ def check(root, canonical, repo_name="", contract=None):
         except (ValueError, TypeError) as error:
             canon_findings.append(unusable_contract(str(error), contract_path))
 
-    if required and not os.path.isfile(os.path.join(root, TEMPLATES[0])):
+    workflow_path = os.path.join(root, WORKFLOW)
+    has_workflow = os.path.isfile(workflow_path)
+    has_local_template = os.path.isfile(os.path.join(root, TEMPLATES[0]))
+    if not has_local_template and required:
         canon_findings.append(
             finding(
                 TEMPLATES[0],
@@ -217,6 +224,12 @@ def check(root, canonical, repo_name="", contract=None):
                 repo_name,
             )
         )
+
+    # A repository without the self-check workflow, the local template or the
+    # contract need is not a self-check repository. Its scripts/self_check.py
+    # can be an app script with the same name, so leave it alone (K-40).
+    if not (required or has_workflow or has_local_template):
+        return canon_findings
 
     templates = [rel for rel in TEMPLATES if os.path.isfile(os.path.join(root, rel))]
     if not templates:
@@ -290,8 +303,7 @@ def check(root, canonical, repo_name="", contract=None):
                     )
                 )
 
-    workflow_path = os.path.join(root, WORKFLOW)
-    if not os.path.isfile(workflow_path):
+    if not has_workflow:
         return canon_findings + [
             finding(
                 WORKFLOW,
