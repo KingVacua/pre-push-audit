@@ -13,8 +13,9 @@ are skipped. For the month it checks:
 1. `customers/<folder>/reports/<YYYY-MM>.md` exists and is not empty;
 2. `customers/<folder>/reports/<YYYY-MM>.json` exists and is not empty;
 3. `customers/<folder>/reports/<YYYY-MM>-mail.txt` exists and is not empty,
-   and holds the amount line for the month, the customer repository name, and
-   the payment-link line;
+   and holds the ready-to-send header, the subject for the month, the due or
+   paid payment line, the report attached line, the cancel line and no internal
+   names, paths, workflow names or tokens;
 4. an owner dues issue for the month exists, open or closed, found through the
    GitHub issues API by the `owner-dues:<month>` marker, is assigned to
    KingVacua, has the expected title built from `MONTHLY_PRICE`, and lists
@@ -48,7 +49,7 @@ import urllib.request
 import customer_cancel
 import owner_dues
 import payment_ledger
-from customers_watch import MONTHLY_PRICE
+from customers_watch import MONTHLY_PRICE, mail_problems
 
 API = "https://api.github.com"
 DEFAULT_OWNER = "KingVacua"
@@ -57,7 +58,6 @@ MONTH = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])$")
 MARKER = "money-watchdog:%s"
 SUMMARY_MARKER = "money-summary:%s"
 TITLE = "Money cycle gap for %s"
-PAYMENT_LINK_LINE = "The owner will follow up with a payment link."
 REPOSITORY_LINE = re.compile(
     r"(?im)^\s*(?:[-*]\s*)?Repository\s*:\s*(\S+)"
 )
@@ -150,11 +150,6 @@ def customer_repository(customers_dir, folder):
         owner, name = folder.split("-", 1)
         return "%s/%s" % (owner, name)
     return folder
-
-
-def due_line(month):
-    """Return the exact amount line the mail body must hold for one month."""
-    return "Amount due for %s: %s." % (month, MONTHLY_PRICE)
 
 
 def issue_assigned_to(issue, owner):
@@ -334,21 +329,9 @@ def customer_checks(customers_dir, month, folder):
             "Mail body cannot be read: %s/%s-mail.txt." % (reports, month)
         )
         return checks
-    repository = customer_repository(customers_dir, folder)
-    if due_line(month) not in mail_text:
+    for problem in mail_problems(month, mail_text):
         checks["mail"].append(
-            "Mail body missing amount line for %s: %s/%s-mail.txt."
-            % (month, reports, month)
-        )
-    if repository not in mail_text:
-        checks["mail"].append(
-            "Mail body missing customer repo name %s: %s/%s-mail.txt."
-            % (repository, reports, month)
-        )
-    if PAYMENT_LINK_LINE not in mail_text:
-        checks["mail"].append(
-            "Mail body missing payment-link line: %s/%s-mail.txt."
-            % (reports, month)
+            "Mail body %s: %s/%s-mail.txt." % (problem, reports, month)
         )
     return checks
 

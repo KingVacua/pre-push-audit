@@ -24,6 +24,7 @@
     "detail": "Advice only. The top permission block is not empty (contents: read), so it gives permissions to every job. Read-only permissions at the top are a common style choice.",
     "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
   },
+  "payment_line": "Payment: $19.77 due for 2026-12.",
   "customer_line": "KingVacua/pre-push-audit for 2026-12: 6 findings (0 High, 0 Medium, 6 Low). This is the first monthly report; there is no previous monthly report to compare with. Findings fixed: 0. Findings still open: 0. Findings new: 6. Worst finding: Low \u2014 Top permission block is not empty (advice) in `.github/workflows/check-workflows.yml`, line 28.",
   "findings": [
     {

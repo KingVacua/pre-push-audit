@@ -26,14 +26,15 @@ def repo_for_folder(folder):
 
 
 def good_mail(name, month=MONTH):
-    repository = repo_for_folder(name)
     return (
+        "Status: ready to send. Not sent.\n"
+        "Subject: Your monthly report for %s\n\n"
         "Hello,\n\n"
-        "Your monthly report for %s for %s is ready. Read it in %s.md.\n\n"
-        "Amount due for %s: %s.\n\n"
-        "The owner will follow up with a payment link.\n\n"
+        "Your monthly report for %s is ready. The report is attached.\n\n"
+        "Payment: $19.77 due for %s.\n\n"
+        "To cancel, reply to this email before the 1st of next month.\n\n"
         "Thank you.\n"
-    ) % (repository, month, month, month, check_money_cycle.MONTHLY_PRICE)
+    ) % (month, month, month)
 
 
 class FakeClient:
@@ -245,15 +246,7 @@ class MoneyCycleTest(unittest.TestCase):
     def test_real_2026_12_mail_body_passes(self):
         self.add_customer(
             "KingVacua-pre-push-audit",
-            mail_text=(
-                "Hello,\n\n"
-                "Your monthly report for KingVacua/pre-push-audit for 2026-12 is ready. "
-                "Read it in 2026-12.md.\n\n"
-                "Amount due for 2026-12: %s.\n\n"
-                "The owner will follow up with a payment link.\n\n"
-                "Thank you.\n"
-            )
-            % check_money_cycle.MONTHLY_PRICE,
+            mail_text=good_mail("KingVacua-pre-push-audit"),
         )
         client = FakeClient([due_issue(MONTH, customers=["KingVacua-pre-push-audit"])])
         code, out, err = self.run_main(client)
@@ -271,20 +264,19 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
-            "Mail body missing amount line for 2026-12: "
+            "Mail body is missing the subject for 2026-12: "
             "customers/acme-widgets/reports/2026-12-mail.txt.",
             body,
         )
-        self.assertNotIn("Mail body missing customer repo name", body)
-        self.assertNotIn("Mail body missing payment-link line", body)
+        self.assertIn(
+            "Mail body does not hold the due line `Payment: $19.77 due for 2026-12.`: "
+            "customers/acme-widgets/reports/2026-12-mail.txt.",
+            body,
+        )
 
     def test_missing_amount_line_fails(self):
-        mail = (
-            "Hello,\n\n"
-            "Your monthly report for acme/widgets for 2026-12 is ready. "
-            "Read it in 2026-12.md.\n\n"
-            "The owner will follow up with a payment link.\n\n"
-            "Thank you.\n"
+        mail = good_mail("acme-widgets").replace(
+            "Payment: $19.77 due for 2026-12.\n\n", ""
         )
         self.add_customer("acme-widgets", mail_text=mail)
         client = FakeClient([due_issue(MONTH)])
@@ -293,19 +285,16 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
-            "Mail body missing amount line for 2026-12: "
+            "Mail body does not hold the due line `Payment: $19.77 due for 2026-12.`: "
             "customers/acme-widgets/reports/2026-12-mail.txt.",
             body,
         )
 
-    def test_missing_repo_name_fails(self):
-        mail = (
-            "Hello,\n\n"
-            "Your monthly report for 2026-12 is ready. Read it in 2026-12.md.\n\n"
-            "Amount due for 2026-12: %s.\n\n"
-            "The owner will follow up with a payment link.\n\n"
-            "Thank you.\n"
-        ) % check_money_cycle.MONTHLY_PRICE
+    def test_internal_term_in_mail_fails(self):
+        mail = good_mail("acme-widgets").replace(
+            "To cancel, reply to this email before the 1st of next month.",
+            "See customers/acme-widgets/reports/2026-12.md.",
+        )
         self.add_customer("acme-widgets", mail_text=mail)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
@@ -313,19 +302,16 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
-            "Mail body missing customer repo name acme/widgets: "
+            "Mail body has internal term `customers/`: "
             "customers/acme-widgets/reports/2026-12-mail.txt.",
             body,
         )
 
-    def test_missing_payment_link_line_fails(self):
-        mail = (
-            "Hello,\n\n"
-            "Your monthly report for acme/widgets for 2026-12 is ready. "
-            "Read it in 2026-12.md.\n\n"
-            "Amount due for 2026-12: %s.\n\n"
-            "Thank you.\n"
-        ) % check_money_cycle.MONTHLY_PRICE
+    def test_missing_cancel_line_fails(self):
+        mail = good_mail("acme-widgets").replace(
+            "To cancel, reply to this email before the 1st of next month.\n\n",
+            "",
+        )
         self.add_customer("acme-widgets", mail_text=mail)
         client = FakeClient([due_issue(MONTH)])
         code, out, err = self.run_main(client)
@@ -333,7 +319,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertEqual(len(client.opened), 1)
         body = client.opened[0]["body"]
         self.assertIn(
-            "Mail body missing payment-link line: "
+            "Mail body is missing the cancel line: "
             "customers/acme-widgets/reports/2026-12-mail.txt.",
             body,
         )
@@ -705,7 +691,7 @@ class MoneyCycleTest(unittest.TestCase):
         self.assertIn("cron: '15 12 1 * *'", workflow)
         self.assertIn("cron: '15 18 1 * *'", workflow)
         self.assertIn(".json", workflow)
-        self.assertIn("payment-link line", workflow)
+        self.assertIn("mail body", workflow)
         self.assertIn("python3 scripts/check_money_cycle.py", workflow)
         self.assertIn("--owner KingVacua", workflow)
         self.assertIn("group: money-watchdog", workflow)
@@ -730,7 +716,7 @@ class MoneyCycleTest(unittest.TestCase):
         )
         self.assertIn("day 1 at 06:15 and 12:15", operations)
         self.assertIn("report JSON", operations)
-        self.assertIn("payment-link line", operations)
+        self.assertIn("cancel line", operations)
         self.assertIn("wrong title", operations)
         self.assertIn("customer list", operations)
         with open(
@@ -739,7 +725,7 @@ class MoneyCycleTest(unittest.TestCase):
             runbook = handle.read()
         self.assertIn("12:15 UTC and 18:15 UTC", runbook)
         self.assertIn(".json", runbook)
-        self.assertIn("payment-link line", runbook)
+        self.assertIn("cancel line", runbook)
         self.assertIn("assigned to KingVacua", runbook)
         self.assertIn("lists every real customer folder", runbook)
 

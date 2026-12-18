@@ -35,15 +35,13 @@ from decimal import Decimal, InvalidOperation
 
 import customer_cancel
 import customer_status
-from customers_watch import MONTHLY_PRICE
+from customers_watch import MONTHLY_PRICE, mail_problems
 
 API = "https://api.github.com"
 DEFAULT_OWNER = "KingVacua"
 DEFAULT_REPO = "KingVacua/pre-push-audit"
 PRICE_AMOUNT = re.compile(r"\$([0-9]+(?:\.[0-9]+)?)")
 MARKER = "owner-dues:%s"
-PAYMENT_LINK_LINE = "The owner will follow up with a payment link."
-MAIL_AMOUNT_LINE = "Amount due for %s: %s."
 
 
 class ApiError(Exception):
@@ -192,24 +190,10 @@ def customer_problems(customers_dir, month):
                 % (folder, _reason(error))
             )
             continue
-        if PAYMENT_LINK_LINE not in mail_text:
+        for problem in mail_problems(month, mail_text):
             problems.append(
-                "customer %s mail body is missing the payment-link line: "
-                "customers/%s/reports/%s-mail.txt."
-                % (folder, folder, month)
-            )
-        if (MAIL_AMOUNT_LINE % (month, MONTHLY_PRICE)) not in mail_text:
-            problems.append(
-                "customer %s mail body has wrong or missing amount line for %s: "
-                "customers/%s/reports/%s-mail.txt."
-                % (folder, month, folder, month)
-            )
-        repository = repository_name(record.get("repository"))
-        if repository and repository not in mail_text:
-            problems.append(
-                "customer %s mail body is missing the customer repo name %s: "
-                "customers/%s/reports/%s-mail.txt."
-                % (folder, repository, folder, month)
+                "customer %s mail body %s: customers/%s/reports/%s-mail.txt."
+                % (folder, problem, folder, month)
             )
     return problems
 

@@ -27,14 +27,15 @@ def repo_for_folder(folder):
 
 
 def good_mail(name, month=MONTH):
-    repository = repo_for_folder(name)
     return (
+        "Status: ready to send. Not sent.\n"
+        "Subject: Your monthly report for %s\n\n"
         "Hello,\n\n"
-        "Your monthly report for %s for %s is ready. Read it in %s.md.\n\n"
-        "Amount due for %s: %s.\n\n"
-        "The owner will follow up with a payment link.\n\n"
+        "Your monthly report for %s is ready. The report is attached.\n\n"
+        "Payment: $19.77 due for %s.\n\n"
+        "To cancel, reply to this email before the 1st of next month.\n\n"
         "Thank you.\n"
-    ) % (repository, month, month, month, check_money_cycle.MONTHLY_PRICE)
+    ) % (month, month, month)
 
 
 class FakeClient:

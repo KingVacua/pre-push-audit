@@ -154,13 +154,10 @@ class MonthlyMoneyCycleTest(unittest.TestCase):
             report = handle.read()
         with open(mail_path, encoding="utf-8") as handle:
             mail = handle.read()
-        self.assertIn(
-            "Payment: $19.77 a month is due for 2026-12. "
-            "The owner will send a payment link.",
-            report,
-        )
-        self.assertIn("Amount due for 2026-12: $19.77 a month.", mail)
-        self.assertIn("The owner will follow up with a payment link.", mail)
+        self.assertIn("Payment: $19.77 due for 2026-12.", report)
+        self.assertTrue(mail.startswith(customers_watch.READY_TO_SEND_LINE + "\n"))
+        self.assertIn("Payment: $19.77 due for 2026-12.", mail)
+        self.assertIn(customers_watch.CANCEL_LINE, mail)
         self.assertFalse(os.path.exists(os.path.join(example, "reports")))
 
         # Run owner_dues with a fake GitHub client.

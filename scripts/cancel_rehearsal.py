@@ -106,21 +106,8 @@ def _repository(folder):
 
 
 def _mail(folder, month):
-    repository = _repository(folder)
-    return (
-        "Hello,\n\n"
-        "Your monthly report for %s for %s is ready. Read it in "
-        "customers/%s/reports/%s.md.\n\n"
-        "Amount due for %s: %s.\n\n"
-        "The owner will follow up with a payment link.\n\n"
-        "Thank you.\n"
-    ) % (
-        repository,
-        month,
-        folder,
-        month,
-        month,
-        customers_watch.MONTHLY_PRICE,
+    return customers_watch.render_mail(
+        {"month": month, "payment_line": customers_watch.payment_line(month)}
     )
 
 

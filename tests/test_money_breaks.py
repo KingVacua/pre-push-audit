@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "scripts")
 CUSTOMERS_DIR_NAME = "custom" + "ers"
 MONTHLY_PRICE = "$19.77 a month"
-PAYMENT_LINK_LINE = "The owner will follow up with a payment link."
+CANCEL_LINE = "To cancel, reply to this email before the 1st of next month."
 SKIP_NAMES = {".git", "__pycache__", ".pytest_cache", "node_modules", ".venv"}
 
 DRIVER = r'''
@@ -189,23 +189,16 @@ def folder_line(folder, month):
 
 
 def good_mail(repository, month, price=MONTHLY_PRICE):
-    folder = repository.replace("/", "-")
+    amount = price.split()[0]
     return (
+        "Status: ready to send. Not sent.\n"
+        "Subject: Your monthly report for %s\n\n"
         "Hello,\n\n"
-        "Your monthly report for %s for %s is ready. Read it in %s/%s/reports/%s.md.\n\n"
-        "Amount due for %s: %s.\n\n"
-        "%s\n\n"
+        "Your monthly report for %s is ready. The report is attached.\n\n"
+        "Payment: %s due for %s.\n\n"
+        "To cancel, reply to this email before the 1st of next month.\n\n"
         "Thank you.\n"
-    ) % (
-        repository,
-        month,
-        CUSTOMERS_DIR_NAME,
-        folder,
-        month,
-        month,
-        price,
-        PAYMENT_LINK_LINE,
-    )
+    ) % (month, month, amount, month)
 
 
 def customer_readme(repository, start_month="2026-12", price=MONTHLY_PRICE):
@@ -573,10 +566,10 @@ class MoneyBreakTest(unittest.TestCase):
         self.assert_bad(completed, "price")
         self.assertEqual(result["posts"], [])
 
-    def test_owner_dues_missing_payment_link_line_fails(self):
+    def test_owner_dues_missing_cancel_line_fails(self):
         self.write_customer(
             mail_text=good_mail("acme/widgets", "2026-12").replace(
-                PAYMENT_LINK_LINE, "No link here."
+                CANCEL_LINE, "No cancel line here."
             )
         )
         completed, result = self.run_case(
@@ -592,7 +585,7 @@ class MoneyBreakTest(unittest.TestCase):
             client="issue",
             issues=[],
         )
-        self.assert_bad(completed, "payment-link")
+        self.assert_bad(completed, "cancel line")
         self.assertEqual(result["posts"], [])
 
     def test_owner_dues_missing_customer_in_existing_issue_fails(self):
@@ -1328,6 +1321,25 @@ class MoneyBreakTest(unittest.TestCase):
             },
         )
         self.assert_bad(completed, "failed at step customers_watch")
+
+    def test_month_rehearsal_wrong_payment_line_fails(self):
+        for label, line in (
+            ("wrong amount", "Payment: $0.00 due for 2026-12."),
+            ("wrong month", "Payment: $19.77 due for 2026-11."),
+        ):
+            with self.subTest(case=label):
+                completed, _ = self.run_case(
+                    "month_rehearsal",
+                    ["--month", "2026-12"],
+                    patch={
+                        "target": "month_rehearsal.customers_watch.payment_line",
+                        "mode": "return",
+                        "value": line,
+                    },
+                )
+                self.assert_bad(
+                    completed, "failed at step customers_watch"
+                )
 
     def test_month_rehearsal_good_passes(self):
         completed, _ = self.run_case("month_rehearsal", ["--month", "2026-12"])

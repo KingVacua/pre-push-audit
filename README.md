@@ -219,10 +219,13 @@ name `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py`, a
 workflow calls the report script. The check fails when any is missing.
 P31 is in `tests/test_customers_watch.py`; `scripts/customers_watch.py` keeps the
 monthly price in one `MONTHLY_PRICE` constant, each new monthly report has a
-`Payment:` line with the amount due and a payment-link note, and each report has a
-ready-to-send `<YYYY-MM>-mail.txt` body next to it under the customer `reports/`
-folder. The tests fail when the line, mail body, `EXAMPLE-` skip, or reports-folder
-confinement is missing.
+`Payment:` line that says `$19.77 due for <YYYY-MM>`, or `paid` when the ledger
+shows that month paid, and each report has a mail body next to it under the customer
+`reports/` folder. The mail header says `Status: ready to send. Not sent.` and the
+body has a subject, the month, the payment line, the report attached line and the
+cancel line, with no internal names, paths, workflow names, tokens, card data or
+payment link. The tests fail when the line, mail body, paid or cancelled case,
+`EXAMPLE-` skip, or reports-folder confinement is missing.
 P32 is in `tests/test_owner_dues.py`; `scripts/owner_dues.py` lists every real
 customer folder except `EXAMPLE-`, opens one issue per month assigned to KingVacua
 with the amount due from `MONTHLY_PRICE` and the total due, and opens no second
@@ -237,9 +240,10 @@ minute or hour field of a `schedule:` cron (`9-54/15`, `3-23/6`, `0-23/6`). GitH
 run such a cron once and then stop. List the values (`9,24,39,54`, `3,9,15,21`) or use
 the wildcard step (`*/6`). A finding names K-15 and the exact cron field.
 P35 is in `scripts/operations_check.py`; every customer monthly report
-`reports/<YYYY-MM>.md` has a matching `reports/<YYYY-MM>-mail.txt` with the due line
-`Amount due for <YYYY-MM>: $19.77 a month.` from `MONTHLY_PRICE`. A missing mail body
-or a missing due line fails with K-26. `scripts/owner_dues.py` also lists any missing
+`reports/<YYYY-MM>.md` has a matching `reports/<YYYY-MM>-mail.txt` with the
+ready-to-send header, subject, due or paid payment line from `MONTHLY_PRICE`,
+report attached line and cancel line, and no internal terms. A missing mail body
+or a bad mail body fails with K-26. `scripts/owner_dues.py` also lists any missing
 mail body in the owner dues issue under `Mail body missing: <path>`.
 P36 is in `scripts/check_workflow_commands.py`; it reads every `.github/workflows/*.yml`
 file and fails when a `run:` line expands an untrusted GitHub event field inline with
@@ -426,11 +430,11 @@ updates the issue.
 | P28 | No test in `tests/` reads the live `customers/` folder or real customer data from the repo. Build a temporary folder with a copy of `customers/EXAMPLE-owner-repo` or a small fixture, and keep `EXAMPLE-` out of customer counts, status output and strict overdue checks. A finding names K-20 and the rule (`check_test_customers.py`). |
 | P29 | Every scheduled workflow that pushes to `main` uses concurrency group `status-writers-main` on each pushing job and retries the push once after a refusal (`tests/test_workflow_writers.py`). |
 | P30 | `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py`, and the workflow calls the report script; `operations_check.py` fails when any is missing. |
-| P31 | Every new monthly customer report has a `Payment:` line with the monthly price and a payment-link note, and a ready-to-send `<YYYY-MM>-mail.txt` body sits next to it under the customer `reports/` folder; `EXAMPLE-` folders are skipped and no file is written outside `reports/` (`tests/test_customers_watch.py`). |
+| P31 | Every new monthly customer report has a `Payment:` line with `$19.77 due for <YYYY-MM>` from `MONTHLY_PRICE` or `paid`, and a `<YYYY-MM>-mail.txt` body sits next to it under the customer `reports/` folder with a ready-to-send, not sent header, subject, payment line, report attached line and cancel line, no internal terms, card data or payment link; cancelled months get no report, `EXAMPLE-` folders are skipped and no file is written outside `reports/` (`tests/test_customers_watch.py`). |
 | P32 | `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` open one issue per month for real customer folders, skip `EXAMPLE-`, use `MONTHLY_PRICE`, assign KingVacua, and open no duplicate; `tests/test_owner_dues.py` checks the list, skip, second run, no-customer line, and workflow and docs references. |
 | P33 | When the nightly checker clones `KingVacua/VacuaInterval`, `.github/workflows/book-vacua-registry-baseline.yml` must run `refresh_registry.py --check` and `test_refresh_registry.py` must contain `test_stale_source_commit_fails_even_when_sources_match_head`; a finding names K-19 (`hardening_rules.py`). |
 | P34 | No minute or hour field in a `schedule:` cron uses a range with a step (`a-b/s`). List the values or use the wildcard step (`*/6`); a finding names K-15 (`hardening_rules.py`). |
-| P35 | Every customer monthly report `reports/<YYYY-MM>.md` has a matching `reports/<YYYY-MM>-mail.txt` holding `Amount due for <YYYY-MM>: $19.77 a month.` from `MONTHLY_PRICE`; `owner_dues.py` lists each missing mail body under `Mail body missing: <path>` in the monthly issue; a finding names K-26 (`operations_check.py`). |
+| P35 | Every customer monthly report `reports/<YYYY-MM>.md` has a matching `reports/<YYYY-MM>-mail.txt` holding the ready-to-send header, subject, due or paid payment line from `MONTHLY_PRICE`, report attached line and cancel line with no internal terms; `owner_dues.py` lists each missing mail body under `Mail body missing: <path>` in the monthly issue; a finding names K-26 (`operations_check.py`). |
 | P36 | No `run:` block expands an untrusted GitHub event field (`github.event.issue.title`, `github.event.issue.body`, `github.event.comment.body`, `github.head_ref` and similar) inline with `${{ ... }}`. Put the value in an `env:` variable and use `"$VAR"` in the shell. A true exception is listed in `.github/workflow-command-allowlist.txt` as `<file> | <field> | <reason>`; a stale or unreasoned entry fails (`check_workflow_commands.py`). |
 | P37 | No workflow-level `permissions:` block grants a write scope (`write`, `write-all` or a top-level mapping with `write`). Set top-level `permissions: {}` or read-only scopes and grant write scopes on the job that needs them; job-level write scopes pass. A finding names K-13 and the scope (`check_workflow_permissions.py`). |
 | P38 | Every workflow `run:` command that calls a script under `scripts/` passes arguments its `argparse` parser accepts: top-level options come before the subcommand, flags are known, option values and required arguments are present, positionals fit, and the subcommand exists. Findings name the file, line, command and K-18 (`check_workflow_arguments.py`). |
