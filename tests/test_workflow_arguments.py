@@ -61,6 +61,12 @@ parser.add_argument("--canonical", required=True)
 parser.parse_args()
 """
 
+NO_HELP = """import argparse
+parser = argparse.ArgumentParser(add_help=False)
+parser.add_argument("--contract", default="contract/contract.json")
+parser.parse_args()
+"""
+
 
 class WorkflowArgumentsTest(unittest.TestCase):
     def setUp(self):
@@ -113,6 +119,24 @@ class WorkflowArgumentsTest(unittest.TestCase):
             "python3 scripts/top.py --verbose --contract contract/contract.json report clones --json --out out.json"
         )
         self.assertEqual(self.check(), [])
+
+    def test_builtin_help_passes_for_top_level_subcommand_and_required_options(self):
+        self.workflow(
+            "python3 scripts/top.py --help && "
+            "python3 scripts/top.py report --help && "
+            "python3 scripts/top.py report clones --help && "
+            "python3 scripts/req.py --help"
+        )
+        self.assertEqual(self.check(), [])
+
+    def test_help_is_rejected_when_disabled(self):
+        self.write("scripts/nohelp.py", NO_HELP)
+        self.workflow("python3 scripts/nohelp.py --help")
+        found = self.check()
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("--help", found[0])
+        self.assertIn("not accepted", found[0])
+        self.assertIn("K-18", found[0])
 
     def test_unknown_option_fails(self):
         self.workflow("python3 scripts/top.py report clones --bogus value")
