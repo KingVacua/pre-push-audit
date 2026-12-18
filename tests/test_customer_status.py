@@ -60,7 +60,7 @@ class CustomerStatusTest(unittest.TestCase):
         err = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = customer_status.main(
-                ["--customers-dir", self.tmp.name] + list(args),
+                ["--customers-dir", self.tmp.name, "--reports"] + list(args),
                 today=today,
             )
         return code, out.getvalue(), err.getvalue()

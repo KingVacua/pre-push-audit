@@ -13,6 +13,7 @@ Customer folder: `customers/<owner>-<repo>/`. Copy `customers/README.md` to
 - Sending and payment stay with the owner: this service never sends mail and never takes money. Each new monthly report has a Payment line and a ready-to-send mail body at `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt`; the owner sends the mail body, sends the payment link, and collects the $19.77 payment by hand. The monthly `owner dues` issue reminds the owner to collect.
 - When a payment arrives: run `python3 scripts/record_payment.py --customer <folder> --month YYYY-MM --amount 19.77 --date YYYY-MM-DD --note "payment link reference"` to write `customers/<owner>-<repo>/payments/<YYYY-MM>.json` with the month, amount, date and free-text note; add `--replace` to replace that month or `--dry-run` to check without writing, and note that the ledger stores no card or bank data and sends no mail, issue or charge.
 - When a customer cancels: run `python3 scripts/cancel_customer.py --customer <folder> --month YYYY-MM --date YYYY-MM-DD --note "reason"` (add `--dry-run` to check without writing, or `--undo` to remove the cancellation and say so plainly). It writes `customers/<owner>-<repo>/cancel.json` with `schema_version` 1, `customer`, `month` as `YYYY-MM` (the stop month), `date` as `YYYY-MM-DD` (compact dates are normalized), and a plain `note`. It refuses with one plain line and a nonzero exit for an unknown customer, an `EXAMPLE-` folder, a bad month or date, a missing field, a stop month before the customer's first recorded month, and an existing cancellation unless `--undo` is given. From the stop month onward that customer is not counted in `owner_dues`, `money_summary`, arrears or repeat unpaid reminders; earlier months still show what was owed or paid up to the month before the stop month. `customers_watch` writes no new reports from the stop month onward and keeps earlier reports. `check_money_cycle` checks that a cancel file belongs to a real customer, has the right shape and a valid month and date, is not before the first recorded month, and that no month at or after the stop month lists that customer as owing or as a customer in the dues issue, while earlier months still may; a corrupt or misplaced cancel file is a finding. It never deletes the customer folder, its reports, its payments or its issues, never sends mail, never touches another repo, and stores no card or bank data.
+- Check where customers stand: run `python3 scripts/customer_status.py --month YYYY-MM` (or omit `--month` for the current UTC month) to print one plain block per real customer folder, in folder name order and skipping `EXAMPLE-` and dotfiles, showing the repository, folder, first month seen, last report committed, last month paid and amount, month now due and amount, and a standing line: `paid up`, `due this month`, `behind since <month>`, `cancelled from <month>`, or `not started`. After the blocks it prints totals for customers, active, cancelled, paid current month, collected this month, due this month, and behind from earlier months, matching `money_summary`. Add `--json` for the same facts in a stable shape or `--customer <folder>` to show one customer only; an unknown or `EXAMPLE-` folder is refused. It only reads and prints: it never writes a file, opens or edits an issue, sends mail, touches GitHub or stores card data, and exits nonzero with a plain line naming the file only on a broken or corrupt ledger, cancel file or unreadable folder.
 
 ## Run from the GitHub app
 
@@ -107,8 +108,8 @@ Customer folder: `customers/<owner>-<repo>/`. Copy `customers/README.md` to
   body and collect the $19.77 payment by hand.
 - Send the customer the Markdown report and this line: "This month's report:
   read N workflow files, found N findings, worst level X."
-- Run `python3 scripts/customer_status.py --strict` once a month; it exits 1
-  if any customer is overdue.
+- Run `python3 scripts/customer_status.py --reports --strict` once a month; it
+  exits 1 if any customer is overdue.
 - Worked: the scan prints the summary and report paths; the status line shows
   the new report date and no `OVERDUE`.
 - If it fails: if the scan says `GitHub returned HTTP 404`, check the
@@ -117,8 +118,8 @@ Customer folder: `customers/<owner>-<repo>/`. Copy `customers/README.md` to
 
 ## 5. When to stop
 
-- Run: `python3 scripts/customer_status.py` or read the `## Customers` section
-  of the weekly ecosystem report.
+- Run: `python3 scripts/customer_status.py --reports` or read the `## Customers`
+  section of the weekly ecosystem report.
 - Stop line: drop a customer when the repository is private or deleted, has no
   workflow files, or the customer asks to stop.
 - Worked: the customer line shows a recent last report and no `OVERDUE`.

@@ -1,24 +1,32 @@
 #!/usr/bin/env python3
-"""Read every customer folder and show who is overdue for a monthly report.
+"""Show where every customer stands, using the shared money facts.
 
 Usage:
     python3 scripts/customer_status.py
-    python3 scripts/customer_status.py --strict
-    python3 scripts/customer_status.py --customers-dir customers --today 2026-12-16
+    python3 scripts/customer_status.py --month 2026-12
+    python3 scripts/customer_status.py --month 2026-12 --json
+    python3 scripts/customer_status.py --customer acme-widgets
+    python3 scripts/customer_status.py --reports --strict
 
-Each customer folder is `customers/<owner>-<repo>/` with a `README.md`.
-The README holds the repository address, start date, price, day 1 findings,
-the fixed items, and the date of the last monthly report.
+By default the command reads the same customer folders, README start dates,
+reports, payment ledgers and cancellation files as the other money scripts. It
+prints one plain block per real customer folder in folder name order, skipping
+`EXAMPLE-` folders and dotfiles. Each block names the repository, folder, first
+month seen, last report committed, last month paid and amount, month now due
+and amount, and a one line standing: `paid up`, `due this month`, `behind
+since <month>`, `cancelled from <month>`, or `not started`. The totals section
+matches `money_summary` for the same month.
 
-The command prints one line per customer: start date, number of fixes, and
-last report date. The made-up `EXAMPLE-` folder is skipped in status output
-and counts. A customer with no report, or with a last report more than 32 days
-old, is marked `OVERDUE`. A customer with no report file in `reports/` for the
-current month, or with a last report from an earlier month when the folder has
-no `reports/` folder, is marked `NO REPORT FOR YYYY-MM`. Without `--strict` the
-command exits 0 even when a customer needs a report. With `--strict` it exits 1
-when any customer is overdue or has no report for the current month. A folder
-with a missing or invalid field exits 2 and names the folder.
+`--json` prints the same facts in a stable shape. `--customer <folder>` shows
+one customer only and refuses an unknown or `EXAMPLE-` folder. The script only
+reads and prints: it never writes a file, opens or edits an issue, sends mail,
+touches GitHub or stores card data. It exits nonzero with a plain line naming
+the file only on a broken or corrupt ledger, cancel file or unreadable folder.
+
+`--reports` keeps the older report-freshness view with `OVERDUE` and
+`NO REPORT FOR YYYY-MM`. Without `--strict` that view exits 0 when a report is
+needed; with `--strict` it exits 1. A folder with a missing or invalid field
+exits 2 and names the folder.
 
 Plain Python 3, no third-party packages.
 """
@@ -27,9 +35,11 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import os
 import re
 import sys
+from decimal import Decimal
 
 CUSTOMERS_DIR = "customers"
 OVERDUE_DAYS = 32
@@ -290,27 +300,240 @@ def format_line(record, today):
     return line
 
 
-def main(argv=None, today=None):
-    parser = argparse.ArgumentParser(
-        description="Show every customer and flag overdue monthly reports."
-    )
-    parser.add_argument(
-        "--customers-dir",
-        default=CUSTOMERS_DIR,
-        help="customer folder root (default: %s)" % CUSTOMERS_DIR,
-    )
-    parser.add_argument(
-        "--strict",
-        action="store_true",
-        help="exit 1 when any customer is overdue",
-    )
-    parser.add_argument(
-        "--today",
-        default=None,
-        help="date to compare reports with, as YYYY-MM-DD (default: today in UTC)",
-    )
-    args = parser.parse_args(argv)
+class MoneySourceError(Exception):
+    """A broken, corrupt or unreadable customer source file."""
 
+
+def _one_line(value):
+    return " ".join(str(value or "").split())
+
+
+def _reason(error):
+    return _one_line(error) or type(error).__name__
+
+
+def _money_helpers():
+    import check_money_cycle
+    import customer_cancel
+    import owner_dues
+    import payment_ledger
+
+    return check_money_cycle, customer_cancel, owner_dues, payment_ledger
+
+
+def collect_money_status(customers_dir, month, customer=None):
+    """Return the plain money status facts for every shown customer."""
+    (
+        check_money_cycle,
+        customer_cancel,
+        owner_dues,
+        payment_ledger,
+    ) = _money_helpers()
+    month = check_money_cycle.parse_month(month)
+    try:
+        all_customers = owner_dues.list_customers(customers_dir)
+    except OSError as error:
+        raise MoneySourceError(
+            "cannot read customer folder %s: %s"
+            % (customers_dir, _reason(error))
+        ) from error
+    if customer is not None:
+        if is_example_folder(customer):
+            raise ValueError("EXAMPLE- folders cannot be shown: %s" % customer)
+        if customer not in all_customers:
+            raise ValueError("unknown customer: %s" % customer)
+        shown = [customer]
+    else:
+        shown = list(all_customers)
+    for folder in shown:
+        folder_path = os.path.join(customers_dir, folder)
+        try:
+            os.listdir(folder_path)
+        except OSError as error:
+            raise MoneySourceError(
+                "cannot read customer folder %s: %s"
+                % (folder_path, _reason(error))
+            ) from error
+
+    records, ledger_findings = payment_ledger.scan_ledgers(
+        customers_dir, all_customers
+    )
+    if ledger_findings:
+        raise MoneySourceError("; ".join(ledger_findings))
+    cancels, cancel_findings = customer_cancel.scan_cancels(
+        customers_dir, all_customers, records=records
+    )
+    if cancel_findings:
+        raise MoneySourceError("; ".join(cancel_findings))
+
+    scanned = (records, ledger_findings)
+    month_state = payment_ledger.month_state(
+        customers_dir,
+        month,
+        shown,
+        scanned=scanned,
+        cancels=cancels,
+    )
+    arrears = payment_ledger.arrears_state(
+        customers_dir,
+        month,
+        shown,
+        scanned=scanned,
+        cancels=cancels,
+    )
+    paid_by_folder = {
+        row["folder"]: row["paid"] for row in month_state["customers"]
+    }
+    arrears_by_folder = {
+        row["folder"]: row for row in arrears["customers"]
+    }
+    price = owner_dues.monthly_amount()
+    zero = owner_dues.format_amount(price * 0)
+    rows = []
+    for folder in shown:
+        repository = check_money_cycle.customer_repository(
+            customers_dir, folder
+        )
+        first_month = customer_cancel.first_recorded_month(
+            customers_dir, folder, records=records
+        )
+        report_months = payment_ledger.report_months(customers_dir, folder)
+        last_report = report_months[-1] if report_months else None
+        paid_records = records.get(folder) or {}
+        last_paid = max(paid_records) if paid_records else None
+        last_paid_amount = None
+        if last_paid is not None:
+            last_paid_amount = owner_dues.format_amount(
+                Decimal(str(paid_records[last_paid].get("amount") or "0"))
+            )
+        stopped = str((cancels.get(folder) or {}).get("month") or "")
+        cancelled_for_month = customer_cancel.is_cancelled(
+            cancels, folder, month
+        )
+        if cancelled_for_month:
+            standing = "cancelled from %s" % stopped
+            month_due = None
+            amount_due = zero
+        else:
+            month_due = month
+            paid_current = bool(paid_by_folder.get(folder))
+            amount_due = (
+                zero if paid_current else owner_dues.format_amount(price)
+            )
+            arrears_row = arrears_by_folder.get(folder) or {}
+            months = list(arrears_row.get("months") or [])
+            if not report_months:
+                standing = "not started"
+            elif months:
+                standing = "behind since %s" % months[0]
+            elif paid_current:
+                standing = "paid up"
+            else:
+                standing = "due this month"
+        rows.append(
+            {
+                "folder": folder,
+                "repository": repository,
+                "first_month_seen": first_month,
+                "last_report_committed": last_report,
+                "last_month_paid": last_paid,
+                "last_paid_amount": last_paid_amount,
+                "month_now_due": month_due,
+                "amount_due": amount_due,
+                "standing": standing,
+            }
+        )
+    totals = {
+        "customers": len(shown),
+        "active": len(month_state["customers"]),
+        "cancelled": len(shown) - len(month_state["customers"]),
+        "paid_current_month": len(month_state["paid"]),
+        "collected_current_month": month_state["collected_text"],
+        "due_current_month": month_state["still_due_text"],
+        "behind_earlier_months": arrears["total_text"],
+    }
+    return {
+        "schema_version": 1,
+        "month": month,
+        "customers": rows,
+        "totals": totals,
+    }
+
+
+def format_money_status(status):
+    """Build the plain blocks and totals for the money status view."""
+    lines = []
+    for row in status["customers"]:
+        paid = "none"
+        if row["last_month_paid"] is not None:
+            paid = "%s (%s)" % (
+                row["last_month_paid"],
+                row["last_paid_amount"],
+            )
+        due = "none (%s)" % row["amount_due"]
+        if row["month_now_due"] is not None:
+            due = "%s (%s)" % (row["month_now_due"], row["amount_due"])
+        lines.extend(
+            [
+                "Folder: %s" % row["folder"],
+                "Repository: %s" % row["repository"],
+                "First month seen: %s" % (row["first_month_seen"] or "none"),
+                "Last report committed: %s"
+                % (row["last_report_committed"] or "none"),
+                "Last month paid: %s" % paid,
+                "Month now due: %s" % due,
+                "Standing: %s" % row["standing"],
+                "",
+            ]
+        )
+    totals = status["totals"]
+    lines.extend(
+        [
+            "Totals:",
+            "Customers: %d" % totals["customers"],
+            "Active: %d" % totals["active"],
+            "Cancelled: %d" % totals["cancelled"],
+            "Paid this month: %d" % totals["paid_current_month"],
+            "Collected this month: %s" % totals["collected_current_month"],
+            "Due this month: %s" % totals["due_current_month"],
+            "Behind from earlier months: %s"
+            % totals["behind_earlier_months"],
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _run_money_status(args):
+    import check_money_cycle
+
+    try:
+        chosen = check_money_cycle.parse_month(
+            args.month or check_money_cycle.current_month()
+        )
+    except ValueError as error:
+        print("customer status: %s" % error, file=sys.stderr)
+        return 2
+    try:
+        status = collect_money_status(
+            args.customers_dir, chosen, customer=args.customer
+        )
+    except MoneySourceError as error:
+        print("customer status: %s" % _reason(error), file=sys.stderr)
+        return 1
+    except ValueError as error:
+        print("customer status: %s" % _reason(error), file=sys.stderr)
+        return 2
+    except Exception as error:  # noqa: BLE001 - one plain error line
+        print("customer status: %s" % _reason(error), file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(status, indent=2))
+    else:
+        print(format_money_status(status))
+    return 0
+
+
+def _run_reports(args, today):
     if today is None:
         if args.today is not None:
             try:
@@ -344,6 +567,58 @@ def main(argv=None, today=None):
     if args.strict and needing_report:
         return 1
     return 0
+
+
+def main(argv=None, today=None):
+    parser = argparse.ArgumentParser(
+        description="Show where every customer stands: paid, due, behind, cancelled or not started."
+    )
+    parser.add_argument(
+        "--customers-dir",
+        default=CUSTOMERS_DIR,
+        help="customer folder root (default: %s)" % CUSTOMERS_DIR,
+    )
+    parser.add_argument(
+        "--month",
+        default=None,
+        help="month as YYYY-MM (default: current month in UTC)",
+    )
+    parser.add_argument(
+        "--customer",
+        default=None,
+        help="show one customer folder only",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print the same facts as JSON",
+    )
+    parser.add_argument(
+        "--reports",
+        action="store_true",
+        help="show the older monthly report overdue view",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="with --reports, exit 1 when any customer is overdue",
+    )
+    parser.add_argument(
+        "--today",
+        default=None,
+        help="with --reports, date as YYYY-MM-DD (default: today in UTC)",
+    )
+    args = parser.parse_args(argv)
+    if args.reports or args.strict or args.today is not None or today is not None:
+        if args.json or args.customer is not None or args.month is not None:
+            print(
+                "customer status: --reports, --strict and --today cannot be "
+                "combined with --json, --customer or --month.",
+                file=sys.stderr,
+            )
+            return 2
+        return _run_reports(args, today)
+    return _run_money_status(args)
 
 
 if __name__ == "__main__":
