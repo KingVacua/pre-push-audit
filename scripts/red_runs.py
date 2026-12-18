@@ -108,6 +108,7 @@ CAUSE_PATTERNS = (
         r"TEST_NOT_PASS:test_checkout_tree_freshness",
         r"freshness:\s*FAIL",
         r"registry baseline drift",
+        r"registry\.json is stale:",
     )),
     ("K-3", (
         r"No module named ['\"]?pytest['\"]?",
@@ -129,7 +130,10 @@ CAUSE_PATTERNS = (
         r"can't open file[^\n]*self_check\.py",
         r"pathspec 'status' did not match",
     )),
-    ("K-11", (r"\bP22\b[^\n]*self_check\.py differs",)),
+    ("K-11", (
+        r"\bP22\b[^\n]*self_check\.py differs",
+        r"does not render \.github/workflows/self-check\.yml",
+    )),
     ("K-2", (r"\bP21\b[^\n]*differs", r"red on main after a green PR")),
     ("K-12", (r"\bP24\b[^\n]*pins",)),
     ("K-18", (r"unrecognized arguments: --contract",)),
@@ -138,9 +142,64 @@ CAUSE_PATTERNS = (
         r"EXAMPLE-owner-repo.*pre-push-audit",
         r"customer tests read live customers folder",
     )),
+    ("K-53", (
+        r"refusing to allow a GitHub App to create or update workflow",
+    )),
+    ("K-51", (
+        r"gzip: stdin: (?:invalid compressed data|unexpected end of file)",
+        r"binascii\.Error: Incorrect padding",
+        r"(?m)^/tmp/[^\s:]+\.b64: FAILED$",
+    )),
+    ("K-52", (
+        r"error: the following file has local modifications:",
+        r"error: patch failed:",
+        r"(?m)^\s*error: [^\n]*: patch does not apply$",
+        r"(?m)^\s*missing expected text:",
+    )),
+    ("K-54", (
+        r"NameError: name 'replace' is not defined",
+        r"SyntaxError: Non-UTF-8 code starting with",
+        r"File \"[^\"]*_(?:branch_)?patch(?:_\d+)?\.py\"",
+    )),
+    ("K-50", (
+        r"\u2717\s+shellcheck failed:",
+        r"\u2717\s+linters\s+shellcheck FAILED",
+        r"(?m)^\[FAIL\]\s+Linter:\s+(?:shellcheck|ruff)\b",
+    )),
+    ("K-55", (
+        r"ERROR: file or directory not found:\s*tests/[\w./-]+",
+        r"can't open file '[^']*scripts/[\w./-]+': \[Errno 2\] No such file or directory",
+    )),
+    ("K-56", (
+        r"(?m)^\d+ problem\(s\):\n- (?:docs/|plans/|scripts/)[^\n]+(?:does not exist now|not run by)",
+    )),
+    ("K-57", (
+        r"SystemExit: missing required settings?:",
+    )),
+    ("K-58", (
+        r"ImportError: Start directory is not importable: 'tests'",
+    )),
+    ("K-59", (
+        r"(?m)^README\.md:\d+: P42 path `[^`]+` does not exist\.",
+    )),
+    ("K-60", (
+        r"\|\s*dependency_file_not_found\s*\|",
+        r"/action\.yml or /\.github/workflows/<anything>\.yml not found",
+    )),
+    ("K-61", (
+        r"RuntimeError: Readiness not reported ready",
+    )),
+    ("K-62", (
+        r"urllib\.error\.HTTPError: HTTP Error 502: Bad Gateway",
+    )),
+    ("K-30", (
+        r"canon source cannot be reached:\s*HTTP 403",
+    )),
     ("K-48", (
         r"Error:\s*Compiler run failed:",
         r"\b[1-9]\d* failed tests\b",
+        r"\b[1-9]\d* failing tests\b",
+        r"(?m)^\s*Failing tests:",
     )),
     ("K-49", (r"resources still in use at exit",)),
     ("K-42", (
@@ -163,10 +222,12 @@ CAUSE_PATTERNS = (
         r"\u2717\s+tests\s+(?:unittest|pytest|make test|npm test|go test|cargo test)(?:\s*\([^)]*\))?\s+exited\s+[1-9]",
     )),
     ("K-47", (
-        r"(?m)^\s*FAILED\s+(?:tests?/|test_)",
+        r"(?m)^\s*(?:FAILED|ERROR)\s+(?:tests?/|test_)",
         r"(?m)^\s*(?:FAIL|ERROR):\s+test_\w+",
         r"(?m)^\s*FAILED\s+\((?:failures|errors)=\d+\)",
         r"(?m)^\s*FAIL:\s+\w+",
+        r"(?m)^\s*TEST_NOT_PASS:test_\w+",
+        r"(?m)^\s*TEST_IMPORT_FAILED\b",
     )),
 )
 
@@ -911,7 +972,10 @@ def is_approval_expired(text):
 
 
 def classify_cause(text, causes):
-    text = str(text or "")
+    text = "\n".join(
+        quota_failure.clean_log_line(raw)
+        for raw in str(text or "").splitlines()
+    )
     if is_approval_expired(text):
         return {
             "key": "approval-expired",

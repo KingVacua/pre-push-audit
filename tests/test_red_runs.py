@@ -387,6 +387,62 @@ class RedRunsTest(unittest.TestCase):
         for cause_id, _key_part in expected.values():
             self.assertIn(cause_id, markdown)
 
+    def test_leftover_causes_and_expansions_classify_with_fixture(self):
+        json_path = self.path("closeout.json")
+        md_path = self.path("closeout.md")
+        code, out, err = run_fixture(
+            "causes_closeout", ["--json", json_path, "--write", md_path]
+        )
+        self.assertEqual(code, 0, out + err)
+        with open(json_path, encoding="utf-8") as handle:
+            report = json.load(handle)
+        self.assertEqual(report["repos_checked"], 1)
+        self.assertEqual(report["runs_collected"], 24)
+        self.assertEqual(report["included_runs"], 24)
+        self.assertEqual(len(report["groups"]), 24)
+        expected = {
+            7011: ("K-50", "PUSH BLOCKED"),
+            7012: ("K-50", "Push blocked"),
+            7013: ("K-51", "Process completed"),
+            7014: ("K-51", "Incorrect padding"),
+            7015: ("K-52", "local modifications"),
+            7016: ("K-52", "patch does not apply"),
+            7017: ("K-53", "failed to push"),
+            7018: ("K-54", "NameError"),
+            7019: ("K-54", "unterminated string literal"),
+            7020: ("K-55", "file or directory not found"),
+            7021: ("K-55", "Process completed"),
+            7022: ("K-56", "Process completed"),
+            7023: ("K-57", "Process completed"),
+            7024: ("K-58", "Start directory is not importable"),
+            7025: ("K-59", "Process completed"),
+            7026: ("K-60", "The updater encountered"),
+            7027: ("K-61", "Readiness not reported ready"),
+            7028: ("K-62", "HTTP Error 502"),
+            7029: ("K-11", "Process completed"),
+            7030: ("K-19", "Process completed"),
+            7031: ("K-30", "canon source cannot be reached"),
+            7032: ("K-47", "SyntaxError"),
+            7033: ("K-47", "Process completed"),
+            7034: ("K-48", "Process completed"),
+        }
+        seen = {}
+        for group in report["groups"]:
+            self.assertFalse(group["new"], group)
+            self.assertEqual(len(group["run_ids"]), 1)
+            run_id = group["run_ids"][0]
+            cause_id, key_part = expected[run_id]
+            self.assertIn(cause_id, group["cause"])
+            self.assertIn(cause_id, group["known_causes"])
+            self.assertIn(key_part, group["key_line"])
+            seen[run_id] = group["cause"]
+        self.assertEqual(sorted(seen), sorted(expected))
+        self.assertNotIn("new - unclassified failure", out)
+        with open(md_path, encoding="utf-8") as handle:
+            markdown = handle.read()
+        for cause_id, _key_part in expected.values():
+            self.assertIn(cause_id, markdown)
+
     def test_workflow_is_weekly_least_privilege_pinned_and_uploads_artifact(self):
         path = os.path.join(ROOT, ".github", "workflows", "red-runs.yml")
         with open(path, encoding="utf-8") as handle:
