@@ -27,38 +27,11 @@ blocks, quoted scalars and flow lists.
 from __future__ import annotations
 
 import argparse
-import copy
 import os
 import re
 import shlex
 import subprocess
 import sys
-
-
-MAX_WORKFLOW_BYTES = 1024 * 1024
-
-
-class WorkflowParseError(ValueError):
-    """A workflow uses malformed or unsupported YAML syntax."""
-
-
-class WorkflowReadError(Exception):
-    """A workflow file cannot be read safely."""
-
-
-def short_text(value, limit=160):
-    """Collapse text to one bounded line for a finding message."""
-    text = " ".join(str("" if value is None else value).split())
-    if len(text) > limit:
-        text = text[: max(0, limit - 3)].rstrip() + "..."
-    return text
-
-
-class PlainArgumentParser(argparse.ArgumentParser):
-    """Argument parser whose errors can be printed as one plain Error: line."""
-
-    def error(self, message):
-        raise ValueError(short_text(message, 240))
 
 
 class Rec:
@@ -91,67 +64,29 @@ class Doc:
 def _strip_comment(text):
     out = []
     quote = None
-    index = 0
-    while index < len(text):
-        ch = text[index]
-        if quote == '"':
+    for ch in text:
+        if quote:
             out.append(ch)
-            if ch == "\\" and index + 1 < len(text):
-                out.append(text[index + 1])
-                index += 2
-                continue
-            if ch == '"':
+            if ch == quote:
                 quote = None
-            index += 1
-            continue
-        if quote == "'":
-            out.append(ch)
-            if ch == "'":
-                if index + 1 < len(text) and text[index + 1] == "'":
-                    out.append("'")
-                    index += 2
-                    continue
-                quote = None
-            index += 1
-            continue
-        if ch in "\"'":
+        elif ch in "\"'":
             quote = ch
             out.append(ch)
-            index += 1
-            continue
-        if ch == "#":
+        elif ch == "#":
             break
-        out.append(ch)
-        index += 1
+        else:
+            out.append(ch)
     return "".join(out).rstrip()
 
 
 def _split_flow(text):
     parts, buf, quote = [], [], None
-    index = 0
-    while index < len(text):
-        ch = text[index]
-        if quote == '"':
+    for ch in text:
+        if quote:
             buf.append(ch)
-            if ch == "\\" and index + 1 < len(text):
-                buf.append(text[index + 1])
-                index += 2
-                continue
-            if ch == '"':
+            if ch == quote:
                 quote = None
-            index += 1
-            continue
-        if quote == "'":
-            buf.append(ch)
-            if ch == "'":
-                if index + 1 < len(text) and text[index + 1] == "'":
-                    buf.append("'")
-                    index += 2
-                    continue
-                quote = None
-            index += 1
-            continue
-        if ch in "\"'":
+        elif ch in "\"'":
             quote = ch
             buf.append(ch)
         elif ch == ",":
@@ -159,116 +94,32 @@ def _split_flow(text):
             buf = []
         else:
             buf.append(ch)
-        index += 1
     if "".join(buf).strip():
         parts.append("".join(buf))
     return [p.strip() for p in parts]
 
 
-ANCHOR_TOKEN_RE = re.compile(r"^&([A-Za-z0-9_.-]+)(?:\s+(.*))?$")
-ALIAS_TOKEN_RE = re.compile(r"^\*([A-Za-z0-9_.-]+)$")
-
-
-def _unquote_double(body):
-    escapes = {
-        "0": "\0",
-        "a": "\a",
-        "b": "\b",
-        "t": "\t",
-        "n": "\n",
-        "v": "\v",
-        "f": "\f",
-        "r": "\r",
-        "e": "\x1b",
-        " ": " ",
-        '"': '"',
-        "/": "/",
-        "\\": "\\",
-    }
-    out = []
-    index = 0
-    while index < len(body):
-        ch = body[index]
-        if ch == "\\" and index + 1 < len(body):
-            nxt = body[index + 1]
-            if nxt in escapes:
-                out.append(escapes[nxt])
-                index += 2
-                continue
-            if nxt == "u" and index + 6 <= len(body):
-                try:
-                    out.append(chr(int(body[index + 2:index + 6], 16)))
-                    index += 6
-                    continue
-                except ValueError:
-                    pass
-            if nxt == "U" and index + 10 <= len(body):
-                try:
-                    out.append(chr(int(body[index + 2:index + 10], 16)))
-                    index += 10
-                    continue
-                except (ValueError, OverflowError):
-                    pass
-            out.append(ch)
-            index += 1
-            continue
-        out.append(ch)
-        index += 1
-    return "".join(out)
-
-
-def _scalar(text, anchors=None, line=0):
+def _scalar(text):
     t = text.strip()
-    if anchors is not None:
-        alias = ALIAS_TOKEN_RE.match(t)
-        if alias:
-            name = alias.group(1)
-            if name not in anchors:
-                raise WorkflowParseError(
-                    "unknown YAML alias *%s on line %d" % (short_text(name, 40), line)
-                )
-            return copy.deepcopy(anchors[name])
-        anchor = ANCHOR_TOKEN_RE.match(t)
-        if anchor:
-            name, rest = anchor.group(1), anchor.group(2)
-            if rest is None or not rest.strip():
-                raise WorkflowParseError(
-                    "YAML anchor &%s on line %d has no value"
-                    % (short_text(name, 40), line)
-                )
-            value = _scalar(rest, anchors, line)
-            anchors[name] = copy.deepcopy(value)
-            return value
     if t.startswith("[") and t.endswith("]"):
         inner = t[1:-1].strip()
-        return [] if not inner else [_scalar(p, anchors, line) for p in _split_flow(inner)]
+        return [] if not inner else [_scalar(p) for p in _split_flow(inner)]
     if len(t) >= 2 and t[0] == t[-1] and t[0] in "\"'":
         body = t[1:-1]
         if t[0] == "'":
             return body.replace("''", "'")
-        return _unquote_double(body)
+        return body.replace('\\"', '"').replace("\\n", "\n")
     return t
 
 
-def _parse_map(recs, idx, indent, path, lines, anchors, strict=False):
+def _parse_map(recs, idx, indent, path, lines):
     result = {}
-    while idx < len(recs) and recs[idx].indent == indent and not (
-        recs[idx].text == "-" or recs[idx].text.startswith("- ")
-    ):
+    while idx < len(recs) and recs[idx].indent == indent and not recs[idx].text.startswith("- "):
         rec = recs[idx]
         m = re.match(r"^([^:]+):(?:[ ](.*))?$", rec.text)
         if not m:
-            if not strict and indent == 0:
-                # check_workflow_yaml reports stray top-level text as its own
-                # finding; other top-level keys can still be read.
-                idx += 1
-                continue
-            if not strict:
-                idx += 1
-                continue
-            raise WorkflowParseError(
-                "line %d is not a valid mapping entry" % rec.line
-            )
+            idx += 1
+            continue
         key = m.group(1).strip().strip("\"'")
         rest = m.group(2)
         lines[path + (key,)] = rec.line
@@ -277,130 +128,80 @@ def _parse_map(recs, idx, indent, path, lines, anchors, strict=False):
             lines[path + (key, "#block")] = rec.line + 1
             idx += 1
             continue
-        # An anchor can label a nested block: `steps: &steps`.
-        anchor_name = None
-        if rest is not None:
-            anchor = re.fullmatch(r"&([A-Za-z0-9_.-]+)", rest.strip())
-            if anchor:
-                anchor_name = anchor.group(1)
-        has_child = idx + 1 < len(recs) and (
-            recs[idx + 1].indent > indent
-            or (
-                recs[idx + 1].indent == indent
-                and (recs[idx + 1].text == "-" or recs[idx + 1].text.startswith("- "))
+        # An anchor can label a nested block: `paths: &paths`.
+        if (
+            rest is not None
+            and re.fullmatch(r"&[A-Za-z0-9_-]+", rest.strip())
+            and idx + 1 < len(recs)
+            and (
+                recs[idx + 1].indent > indent
+                or (recs[idx + 1].indent == indent and recs[idx + 1].text.startswith("- "))
             )
-        )
-        if anchor_name is not None and has_child:
-            child, idx = _parse_block(
-                recs, idx + 1, recs[idx + 1].indent, path + (key,), lines, anchors, strict
-            )
-            anchors[anchor_name] = copy.deepcopy(child)
+        ):
+            child, idx = _parse_block(recs, idx + 1, recs[idx + 1].indent, path + (key,), lines)
             result[key] = child
-            continue
-        if anchor_name is not None:
-            if strict:
-                raise WorkflowParseError(
-                    "YAML anchor &%s on line %d has no value"
-                    % (short_text(anchor_name, 40), rec.line)
-                )
-            result[key] = rest
-            idx += 1
             continue
         if rest is None or rest.strip() == "":
             # A block sequence can start at the same indent as its key:
             #
             #     branches:
             #     - main
-            if has_child:
-                child, idx = _parse_block(
-                    recs, idx + 1, recs[idx + 1].indent, path + (key,), lines, anchors, strict
-                )
+            if idx + 1 < len(recs) and (
+                recs[idx + 1].indent > indent
+                or (recs[idx + 1].indent == indent and recs[idx + 1].text.startswith("- "))
+            ):
+                child, idx = _parse_block(recs, idx + 1, recs[idx + 1].indent, path + (key,), lines)
                 result[key] = child
             else:
                 result[key] = None
                 idx += 1
             continue
-        result[key] = _scalar(rest, anchors, rec.line)
+        result[key] = _scalar(rest)
         idx += 1
     return result, idx
 
 
-def _parse_list(recs, idx, indent, path, lines, anchors, strict=False):
+def _parse_list(recs, idx, indent, path, lines):
     result = []
     while idx < len(recs) and recs[idx].indent == indent and recs[idx].text.startswith("-"):
         rec = recs[idx]
         item_path = path + (len(result),)
         text = rec.text[1:].lstrip()
-        lines[item_path] = rec.line
         if text == "":
             if idx + 1 < len(recs) and recs[idx + 1].indent > indent:
-                child, idx = _parse_block(
-                    recs, idx + 1, recs[idx + 1].indent, item_path, lines, anchors, strict
-                )
+                child, idx = _parse_block(recs, idx + 1, recs[idx + 1].indent, item_path, lines)
                 result.append(child)
             else:
                 result.append(None)
                 idx += 1
             continue
-        anchor_only = re.fullmatch(r"&([A-Za-z0-9_.-]+)", text)
-        if anchor_only and idx + 1 < len(recs) and recs[idx + 1].indent > indent:
-            child, idx = _parse_block(
-                recs, idx + 1, recs[idx + 1].indent, item_path, lines, anchors, strict
-            )
-            anchors[anchor_only.group(1)] = copy.deepcopy(child)
-            result.append(child)
-            continue
-        if anchor_only and strict:
-            raise WorkflowParseError(
-                "YAML anchor &%s on line %d has no value"
-                % (short_text(anchor_only.group(1), 40), rec.line)
-            )
         if re.match(r"^[^:]+:(?:[ ].*)?$", text):
             # A list item that starts a mapping: `- name: value`.
+            lines[item_path] = rec.line
             recs[idx] = Rec(indent + 2, text, rec.line, rec.block)
-            child, idx = _parse_map(
-                recs, idx, indent + 2, item_path, lines, anchors, strict
-            )
+            child, idx = _parse_map(recs, idx, indent + 2, item_path, lines)
             result.append(child)
             continue
-        result.append(_scalar(text, anchors, rec.line))
+        result.append(_scalar(text))
+        lines[item_path] = rec.line
         idx += 1
     return result, idx
 
 
-def _parse_block(recs, idx, indent, path, lines, anchors, strict=False):
+def _parse_block(recs, idx, indent, path, lines):
     if idx >= len(recs):
         return None, idx
-    if recs[idx].text == "-" or recs[idx].text.startswith("- "):
-        return _parse_list(recs, idx, indent, path, lines, anchors, strict)
-    return _parse_map(recs, idx, indent, path, lines, anchors, strict)
+    if recs[idx].text.startswith("- "):
+        return _parse_list(recs, idx, indent, path, lines)
+    return _parse_map(recs, idx, indent, path, lines)
 
 
-def load_yaml(text, strict=False):
-    text = str(text)
-    raw = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+def load_yaml(text):
+    raw = text.replace("\r\n", "\n").split("\n")
     recs = []
     i = 0
     while i < len(raw):
-        raw_line = raw[i]
-        stripped_line = raw_line.strip()
-        if not stripped_line or stripped_line.startswith("#"):
-            i += 1
-            continue
-        if stripped_line in ("---", "..."):
-            i += 1
-            continue
-        leading = raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]
-        if "\t" in leading:
-            raise WorkflowParseError(
-                "tab indentation on line %d; YAML indentation must use spaces"
-                % (i + 1)
-            )
-        if not recs and stripped_line.startswith(("{", "[")):
-            raise WorkflowParseError(
-                "flow-style root mapping on line %d is not supported" % (i + 1)
-            )
-        line = _strip_comment(raw_line)
+        line = _strip_comment(raw[i])
         if not line.strip():
             i += 1
             continue
@@ -444,12 +245,7 @@ def load_yaml(text, strict=False):
     lines = {}
     if not recs:
         return Doc({}, lines)
-    anchors = {}
-    data, end = _parse_block(recs, 0, recs[0].indent, (), lines, anchors, strict)
-    if strict and end < len(recs):
-        raise WorkflowParseError(
-            "unexpected indentation or content on line %d" % recs[end].line
-        )
+    data, _ = _parse_block(recs, 0, recs[0].indent, (), lines)
     return Doc(data if isinstance(data, dict) else {}, lines)
 
 
@@ -1127,110 +923,6 @@ def workflow_files(root):
     if not os.path.isdir(base):
         return []
     return [os.path.join(base, n) for n in sorted(os.listdir(base)) if n.endswith((".yml", ".yaml"))]
-
-
-def _inside(root_real, target_real):
-    try:
-        return os.path.commonpath([root_real, target_real]) == root_real
-    except ValueError:
-        return False
-
-
-def workflow_scan(root):
-    """Return (workflow paths, (relative path, problem) pairs) without leaving root."""
-    root = os.path.abspath(root)
-    root_real = os.path.realpath(root)
-    base = os.path.join(root, ".github", "workflows")
-    base_rel = ".github/workflows"
-    if not os.path.lexists(base):
-        return [], []
-    try:
-        base_real = os.path.realpath(base)
-        if not _inside(root_real, base_real):
-            return [], [
-                (
-                    base_rel,
-                    "workflows folder is a symlink or resolves outside the repository; "
-                    "refusing to read it.",
-                )
-            ]
-        if not os.path.isdir(base):
-            return [], [
-                (base_rel, "workflows folder cannot be read because it is not a directory.")
-            ]
-        names = sorted(os.listdir(base))
-    except OSError as error:
-        return [], [
-            (
-                base_rel,
-                "workflows folder cannot be read (%s)." % (error.strerror or error),
-            )
-        ]
-    paths = []
-    problems = []
-    for name in names:
-        if not name.endswith((".yml", ".yaml")):
-            continue
-        path = os.path.join(base, name)
-        rel = os.path.relpath(path, root).replace(os.sep, "/")
-        if not _inside(root_real, os.path.realpath(path)):
-            problems.append(
-                (
-                    rel,
-                    "workflow is a symlink or resolves outside the repository; "
-                    "refusing to read it.",
-                )
-            )
-            continue
-        paths.append(path)
-    return paths, problems
-
-
-def read_workflow_file(path):
-    """Read one workflow with a size cap and plain error messages."""
-    try:
-        with open(path, "rb") as handle:
-            raw = handle.read(MAX_WORKFLOW_BYTES + 1)
-    except OSError as error:
-        raise WorkflowReadError("cannot be read (%s)." % (error.strerror or error))
-    if len(raw) > MAX_WORKFLOW_BYTES:
-        size = len(raw)
-        try:
-            size = os.path.getsize(path)
-        except OSError:
-            pass
-        raise WorkflowReadError(
-            "is %d bytes, larger than the %d-byte size limit; refusing to read it."
-            % (size, MAX_WORKFLOW_BYTES)
-        )
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        raise WorkflowReadError("is not valid UTF-8 text.")
-
-
-def workflow_structure_problem(doc):
-    """Return a plain problem when jobs or steps cannot be checked safely."""
-    data = doc.data if isinstance(doc.data, dict) else {}
-    if not data:
-        return "workflow is empty or has no `jobs:` mapping"
-    if "jobs" not in data or data.get("jobs") is None:
-        return "workflow has no `jobs:` mapping"
-    jobs = data.get("jobs")
-    if not isinstance(jobs, dict) or not jobs:
-        return "workflow `jobs:` is not a non-empty mapping"
-    for job_name, job in jobs.items():
-        shown = short_text(job_name, 60) or "unnamed"
-        if not isinstance(job, dict):
-            return "workflow job `%s` is not a mapping" % shown
-        steps = job.get("steps")
-        if steps is not None and not isinstance(steps, list):
-            return "workflow job `%s` has a `steps` value that is not a list" % shown
-        if isinstance(steps, list):
-            for step in steps:
-                if not isinstance(step, dict):
-                    return "workflow job `%s` has a step that is not a mapping" % shown
-    return None
 
 
 def check_repo(root, repo_name):

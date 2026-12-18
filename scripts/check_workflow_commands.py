@@ -36,7 +36,7 @@ import os
 import re
 import sys
 
-import check_workflows
+import workflow_text as check_workflows
 
 RULE = "P36"
 CAUSE = "K-25"
