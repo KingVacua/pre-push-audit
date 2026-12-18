@@ -1171,13 +1171,13 @@ Cause (K-60): Dependabot's GitHub Actions updater looked for an `action.yml` or 
 
 Evidence: run 49387853044, `dynamic/dependabot/dependabot-updates`, 2026-12-14T20:41:42Z, log lines `| dependency_file_not_found | {`, `"message": "/action.yml or /.github/workflows/<anything>.yml not found"`, and `Error: The updater encountered one or more errors.`.
 
-Fixed by: `scripts/red_runs.py` matches the dependency_file_not_found message and names K-60; fixture `tests/fixtures/red_runs/causes_closeout` covers it. `apollyon-core` gained `.github/workflows/ci.yml` under the K-9 fix; no check was weakened.
+Fixed by: `scripts/red_runs.py` matches the dependency_file_not_found message and names K-60; fixture `tests/fixtures/red_runs/causes_closeout` covers it. Added `scripts/check_dependabot_manifest.py` (P51) and wired it into `scripts/check_all.py` and the nightly workflow checker; fixture tests in `tests/fixtures/dependabot_manifest` and `tests/test_dependabot_manifest.py` cover a bad `github-actions` config with no manifest, a workflow or root action file, a pip-only config and no config; `tests/test_guard_breaks.py` has a passing break row. `apollyon-core` gained `.github/workflows/ci.yml` under the K-9 fix; no check was weakened.
 
 Did not work: relying on Dependabot while the repository had no workflow or action file did not produce an update.
 
-Guard: manual - keep a workflow or action file in any repository that enables Dependabot's GitHub Actions ecosystem; no new rule was added.
+Guard: P51
 
-Prevention (K-60): if a repository enables Dependabot for GitHub Actions, land `.github/workflows/*.yml` (or `action.yml`) before enabling that ecosystem, or remove the ecosystem from `.github/dependabot.yml`.
+Prevention (K-60): if a repository enables Dependabot for GitHub Actions, land `.github/workflows/*.yml` (or `action.yml`) before enabling that ecosystem, or remove the ecosystem from `.github/dependabot.yml`. Run `python3 scripts/check_dependabot_manifest.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones` after changing Dependabot config or workflows; P51 fails a `github-actions` config with no workflow or action manifest.
 
 ## 2026-12-18 - bridge smoke test readiness check failed (K-61) - VacuaInterval
 
