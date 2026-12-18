@@ -28,8 +28,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           cat .tmp-apply/p1.b64 .tmp-apply/p2.b64 .tmp-apply/p3.b64 .tmp-apply/p4.b64 | base64 -d | gzip -d > /tmp/site-payload.diff
-          git apply --index /tmp/site-payload.diff
-          git rm -q .tmp-apply/p1.b64 .tmp-apply/p2.b64 .tmp-apply/p3.b64 .tmp-apply/p4.b64 .github/workflows/tmp-apply-site-payload.yml
+          git apply --index --exclude=.github/workflows/check-workflows.yml /tmp/site-payload.diff
+          git rm -q .tmp-apply/p1.b64 .tmp-apply/p2.b64 .tmp-apply/p3.b64 .tmp-apply/p4.b64
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -m "Add site payload check and scope P46 to self-check templates"
