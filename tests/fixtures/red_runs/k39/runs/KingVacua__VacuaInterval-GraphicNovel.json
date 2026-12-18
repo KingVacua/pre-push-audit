@@ -1,0 +1,122 @@
+{
+  "repo": "KingVacua/VacuaInterval-GraphicNovel",
+  "main_head": "7e0bd84aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "runs": [
+    {
+      "id": 49753602331,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "pull_request",
+      "head_branch": "dependabot/github_actions/github-actions-1a08786932",
+      "head_sha": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:20:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/49753602331"
+    },
+    {
+      "id": 49753602332,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "pull_request",
+      "head_branch": "dependabot/github_actions/github-actions-1a08786932",
+      "head_sha": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:15:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/49753602332"
+    },
+    {
+      "id": 49753593502,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "push",
+      "head_branch": "dependabot/github_actions/github-actions-1a08786932",
+      "head_sha": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:10:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/49753593502"
+    },
+    {
+      "id": 49753593503,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "push",
+      "head_branch": "dependabot/github_actions/github-actions-1a08786932",
+      "head_sha": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:05:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/49753593503"
+    },
+    {
+      "id": 49753602361,
+      "name": "pre-push audit",
+      "path": ".github/workflows/pre-push-audit.yml",
+      "event": "pull_request",
+      "head_branch": "dependabot/github_actions/github-actions-1a08786932",
+      "head_sha": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:21:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/49753602361"
+    },
+    {
+      "id": 49753602362,
+      "name": "pre-push audit",
+      "path": ".github/workflows/pre-push-audit.yml",
+      "event": "pull_request",
+      "head_branch": "dependabot/github_actions/github-actions-1a08786932",
+      "head_sha": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:16:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/49753602362"
+    },
+    {
+      "id": 49753593511,
+      "name": "pre-push audit",
+      "path": ".github/workflows/pre-push-audit.yml",
+      "event": "push",
+      "head_branch": "dependabot/github_actions/github-actions-1a08786932",
+      "head_sha": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:11:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/49753593511"
+    },
+    {
+      "id": 49753593512,
+      "name": "pre-push audit",
+      "path": ".github/workflows/pre-push-audit.yml",
+      "event": "push",
+      "head_branch": "dependabot/github_actions/github-actions-1a08786932",
+      "head_sha": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:06:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/49753593512"
+    }
+  ],
+  "jobs": {
+    "49753602331": [{"id": 9001, "name": "checks", "conclusion": "failure"}],
+    "49753602332": [{"id": 9005, "name": "checks", "conclusion": "failure"}],
+    "49753593502": [{"id": 9002, "name": "checks", "conclusion": "failure"}],
+    "49753593503": [{"id": 9006, "name": "checks", "conclusion": "failure"}],
+    "49753602361": [{"id": 9003, "name": "audit", "conclusion": "failure"}],
+    "49753602362": [{"id": 9007, "name": "audit", "conclusion": "failure"}],
+    "49753593511": [{"id": 9004, "name": "audit", "conclusion": "failure"}],
+    "49753593512": [{"id": 9008, "name": "audit", "conclusion": "failure"}]
+  },
+  "logs": {
+    "9001": "Run roles check\nroles.json: member 'dependabot[bot]' is not listed (missing role)\nProcess completed with exit code 1.\n",
+    "9002": "Run roles check\nroles.json: member 'dependabot[bot]' is not listed (missing role)\nProcess completed with exit code 1.\n",
+    "9003": "Run pre-push audit\nAssertionError: 'FAIL: none' not found\nFAIL: roles (FAILED (failures=4))\nProcess completed with exit code 1.\n",
+    "9004": "Run pre-push audit\nAssertionError: 'FAIL: none' not found\nFAIL: roles (FAILED (failures=4))\nProcess completed with exit code 1.\n",
+    "9005": "Run roles check\nroles.json: member 'dependabot[bot]' is not listed (missing role)\nProcess completed with exit code 1.\n",
+    "9006": "Run roles check\nroles.json: member 'dependabot[bot]' is not listed (missing role)\nProcess completed with exit code 1.\n",
+    "9007": "Run pre-push audit\nAssertionError: 'FAIL: none' not found\nFAIL: roles (FAILED (failures=4))\nProcess completed with exit code 1.\n",
+    "9008": "Run pre-push audit\nAssertionError: 'FAIL: none' not found\nFAIL: roles (FAILED (failures=4))\nProcess completed with exit code 1.\n"
+  }
+}

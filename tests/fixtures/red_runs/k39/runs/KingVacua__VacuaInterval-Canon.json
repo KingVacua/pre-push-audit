@@ -1,0 +1,38 @@
+{
+  "repo": "KingVacua/VacuaInterval-Canon",
+  "main_head": "643f201bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "runs": [
+    {
+      "id": 49779654176,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "pull_request",
+      "head_branch": "dependabot/github_actions/github-actions-d87422eef0",
+      "head_sha": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T09:00:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-Canon/actions/runs/49779654176"
+    },
+    {
+      "id": 49767713169,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "pull_request",
+      "head_branch": "dependabot/github_actions/github-actions-d87422eef0",
+      "head_sha": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:40:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-Canon/actions/runs/49767713169"
+    }
+  ],
+  "jobs": {
+    "49779654176": [{"id": 9101, "name": "checks", "conclusion": "failure"}],
+    "49767713169": [{"id": 9102, "name": "checks", "conclusion": "failure"}]
+  },
+  "logs": {
+    "9101": "Run roles check\nroles.json: member 'dependabot[bot]' is not listed (missing role)\nProcess completed with exit code 1.\n",
+    "9102": "Run roles check\nroles.json: member 'dependabot[bot]' is not listed (missing role)\nProcess completed with exit code 1.\n"
+  }
+}

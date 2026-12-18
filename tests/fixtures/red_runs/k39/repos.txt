@@ -1,0 +1,3 @@
+# K-39 red-runs fixture repositories.
+KingVacua/VacuaInterval-GraphicNovel
+KingVacua/VacuaInterval-Canon
