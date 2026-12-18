@@ -958,3 +958,263 @@ Did not work: looking only at the exit code hid the resource leak line.
 Guard: manual - the branch owner frees nodes and resources before the headless test exits.
 
 Prevention (K-49): free nodes, timers and resources before a headless Godot check exits; run the check with `--verbose` when a leak is reported and fix the script on the branch.
+
+## 2026-12-18 - pre-push linter failed on shellcheck or ruff findings (K-50) - ApollyonCore, Helios, Orca, VacuaInterval-Canon, VacuaInterval-GraphicNovel, db-hygiene-audit, pre-push-audit, vacua-bridge, VacuaInterval-RiftWardens
+
+Seen: 2026-12-18
+
+Symptom: the pre-push audit on `fix/hook-exec-bit` failed with `✗ shellcheck failed:` or `✗ linters shellcheck FAILED;` in eight repositories; VacuaInterval-RiftWardens `audit.yml` push failed with `[FAIL] Linter: ruff check .` and `Push blocked: 1 failing check(s).`.
+
+Status: closed.
+
+Cause (K-50): the pre-push hook's linter gate failed on the branch. Possible causes checked: (1) shellcheck or ruff found a real warning/error in branch code; (2) the linter binary was missing or the wrong version; (3) the hook passed the wrong file list or hid the linter output. Evidence picks (1): the shellcheck logs name `SC2178`/`SC2128` in `hooks/pre-push-audit.sh` lines 361, 365 and 367, and the ruff log names `EXE001 Shebang is present but file is not executable` at `scripts/prepush_audit.py:1:1`; the linters ran and printed findings, and there is no command-not-found or missing-tool line.
+
+Evidence: runs 49263579461, 49263578006, 49263579190, 49263579004, 49263578828, 49263578080, 49263577538 and 49263579011 (shellcheck), and runs 49241151214, 49241084847 and 49232029333 (ruff).
+
+Fixed by: `scripts/red_runs.py` now matches the shellcheck and ruff pre-push lines and names K-50; fixture `tests/fixtures/red_runs/causes_closeout` covers both shapes. The old branches are not on main; no check was weakened.
+
+Did not work: treating every `PUSH BLOCKED` line as K-41 hid these linter-only failures.
+
+Guard: manual - the pre-push hook already runs shellcheck and ruff and blocks the push; the branch owner must fix the warning or executable bit.
+
+Prevention (K-50): run the same shellcheck/ruff gate before pushing, fix `SC2178`/`SC2128` variable warnings and `EXE001` executable-bit errors, and never skip or silence the linter to make a push pass.
+
+## 2026-12-18 - temporary apply workflow patch bundle failed to decode (K-51) - pre-push-audit, VacuaInterval-RiftWardens
+
+Seen: 2026-12-18
+
+Symptom: temporary `apply-*` workflows failed at the decode step with `gzip: stdin: invalid compressed data--format violated`, `gzip: stdin: unexpected end of file`, `gzip: stdin: invalid compressed data--crc error`, `gzip: stdin: invalid compressed data--length error`, `binascii.Error: Incorrect padding`, or `/tmp/<name>.b64: FAILED`.
+
+Status: closed.
+
+Cause (K-51): the temporary apply workflow decoded a base64-compressed patch bundle, and the bundle payload was corrupt or truncated. Possible causes checked: (1) truncated or corrupted base64/gzip/xz payload in the branch file; (2) the workflow used the wrong decoder or compression flag; (3) the source file was empty or missing a required tool. Evidence picks (1): the logs show gzip format/CRC/length errors and `binascii.Error: Incorrect padding` on the same bundle pipeline, and `base64 -d /tmp/arrears.b64` and `/tmp/followup.b64` report `FAILED` while the decoder commands (`gunzip`, `xz -dc`) are present.
+
+Evidence: runs 49993327022, 49993141818, 49993005537, 49992667813 and 49992455511 (gzip format), 49997469670, 49997398336 and 49997325436 (unexpected end), 49721996491 and 50022759474 (`base64 -d` FAILED), 50014114827 (`Incorrect padding`), and 50031800043 (CRC/length errors).
+
+Fixed by: `scripts/red_runs.py` matches the gzip, padding and base64 FAILED lines and names K-51; fixture `tests/fixtures/red_runs/causes_closeout` covers it. The temporary workflows were removed with their branches; no check was weakened.
+
+Did not work: rerunning the same corrupted bundle produced the same decode error.
+
+Guard: manual - a temporary apply workflow must rebuild or re-encode the patch bundle, or be deleted, when its payload cannot be decoded.
+
+Prevention (K-51): encode patch bundles from a clean generated file, check the gzip/xz round trip before committing, and never reuse a truncated base64 file; delete temporary apply workflows after use.
+
+## 2026-12-18 - temporary apply workflow patch did not apply cleanly (K-52) - pre-push-audit
+
+Seen: 2026-12-18
+
+Symptom: temporary apply workflows failed with `error: the following file has local modifications:`, `error: patch failed:` / `patch does not apply`, or `missing expected text:`.
+
+Status: closed.
+
+Cause (K-52): the apply script tried to apply a patch or replace expected text that did not match the branch checkout. Possible causes checked: (1) the patch was generated against a different base and files changed since; (2) the temporary checkout had a modified or untracked patch file that blocked cleanup; (3) the apply script's expected text was stale. Evidence picks each per run: `.p41-patch-1.b64` had local modifications; `docs/OPERATIONS.md:6` patch failed and did not apply; `missing expected text: against rules P1-P39` came from the script's own check; the logs show no missing git or patch tool.
+
+Evidence: runs 49996822769, 49997871776, 49993327168, 49993140258, 49993005727, 49992667832 and 50026510701.
+
+Fixed by: `scripts/red_runs.py` matches local-modification, patch-failure and missing-expected-text lines and names K-52; fixture `tests/fixtures/red_runs/causes_closeout` covers it. The temporary apply branches are gone; no check was weakened.
+
+Did not work: forcing the apply step to reuse the same stale patch or text failed again.
+
+Guard: manual - regenerate the patch from the current base or delete the temporary apply workflow; do not bypass the check it was applying.
+
+Prevention (K-52): generate temporary patches from the current base, keep patch work files out of git, and run the apply script on a clean checkout; remove temporary apply workflows once their change is on its branch.
+
+## 2026-12-18 - GitHub App token refused workflow file push without workflows permission (K-53) - pre-push-audit
+
+Seen: 2026-12-18
+
+Symptom: temporary apply workflows failed to push with `! [remote rejected] ... (refusing to allow a GitHub App to create or update workflow ... without `workflows` permission)`.
+
+Status: closed.
+
+Cause (K-53): a temporary apply workflow committed a change to a file under `.github/workflows/` and pushed it with a token that has no `workflows` permission. Possible causes checked: (1) the GitHub App or `GITHUB_TOKEN` lacks the `workflows` permission; (2) the branch changed a workflow file while the workflow used the default token; (3) a protected-branch rule rejected the push. Evidence picks (1): the rejection explicitly names the missing `workflows` permission and the workflow file (`.github/workflows/check-workflows.yml` or `.github/workflows/customer-intake.yml`); the push reached GitHub, so this was not a local or non-fast-forward error.
+
+Evidence: runs 49997547932, 49996981619, 50027249707 and 50219751629.
+
+Fixed by: `scripts/red_runs.py` matches the GitHub App workflow-permission rejection and names K-53; fixture `tests/fixtures/red_runs/causes_closeout` covers it. The temporary branch changes were not merged; no check was weakened.
+
+Did not work: retrying with the same token did not grant the missing permission.
+
+Guard: manual - grant the GitHub App `workflows` permission or push workflow-file changes with an owner token / reviewed PR; do not remove the workflow permission rule.
+
+Prevention (K-53): when an automation must change `.github/workflows/`, give its GitHub App the `workflows` permission before the push, or leave the workflow change out of the temporary apply branch and make it in a reviewed pull request.
+
+## 2026-12-18 - temporary apply workflow embedded patch script syntax or name error (K-54) - pre-push-audit, Orca
+
+Seen: 2026-12-18
+
+Symptom: temporary `apply-branch-patch` workflows failed with a Python traceback in `_branch_patch.py` / `_branch_patch_NN.py`: `NameError: name 'replace' is not defined`, `SyntaxError: Non-UTF-8 code starting with ...` or `SyntaxError: unterminated string literal`.
+
+Status: closed.
+
+Cause (K-54): the temporary apply workflow wrote an embedded patch script that was malformed or called a string method without its receiver. Possible causes checked: (1) heredoc/YAML quoting or binary encoding corrupted the embedded script; (2) the generated script called `replace` as a bare function instead of a string method; (3) the wrong interpreter or file path ran a binary as Python. Evidence picks (1) and (2): the traceback names the generated `_branch_patch_02.py` line 2 with `NameError: name 'replace' is not defined`; the Non-UTF-8 error points at `_branch_patch.py` line 47; Orca names `_branch_patch_09.py` line 4 with an unterminated quoted string.
+
+Evidence: runs 49706428851, 49706371645, 49706212289, 49707250897 and 49707183830.
+
+Fixed by: `scripts/red_runs.py` matches the embedded apply-script traceback and names K-54; fixture `tests/fixtures/red_runs/causes_closeout` covers it. The temporary apply branches are gone; no check was weakened.
+
+Did not work: rerunning the same generated script failed at the same line.
+
+Guard: manual - regenerate the temporary apply script with correct quoting/encoding or delete the temporary workflow.
+
+Prevention (K-54): keep embedded scripts in a quoted heredoc with an explicit encoding, test the generated script before running it, and delete temporary apply-branch workflows after use.
+
+## 2026-12-18 - CI job referenced a test or script path not in the branch (K-55) - vacua-site
+
+Seen: 2026-12-18
+
+Symptom: vacua-site `ci.yml` failed with `ERROR: file or directory not found: tests/test_host_ready.py`, `python: can't open file '.../scripts/launch_report.py': [Errno 2] No such file or directory` (and the same for `env_check.py` / `launch_check.py`), or `ERROR: file or directory not found: tests/test_look.py`.
+
+Status: closed.
+
+Cause (K-55): a CI job invoked a test or script path that was not present on the branch commit. Possible causes checked: (1) the branch changed the workflow or added a call before adding/renaming the file; (2) the workflow had a wrong path or typo; (3) checkout ran in the wrong directory or was empty. Evidence picks (1)/(2): the error names the exact missing path, while other steps ran from the repository root and checkout succeeded; no checkout error appears.
+
+Evidence: runs 49727142992, 49727093387 and 49727024523 (`tests/test_host_ready.py`); 49747597736, 49745136475 and 49739731207 (`scripts/launch_report.py`, `env_check.py`, `launch_check.py`); 49742439127 (`tests/test_look.py`).
+
+Fixed by: `scripts/red_runs.py` matches pytest's missing-file line and Python's `can't open file ... [Errno 2]` line and names K-55; fixture `tests/fixtures/red_runs/causes_closeout` covers both. The branch changes are gone; no check was weakened.
+
+Did not work: rerunning the workflow did not add the missing file.
+
+Guard: manual - add or restore the named file, or change the workflow to call a path that exists on the branch.
+
+Prevention (K-55): run the workflow command and check the named test/script path exists in the commit before pushing; keep the workflow change and file addition in the same commit.
+
+## 2026-12-18 - CI docs truth or wiring check failed on a branch (K-56) - VacuaInterval-GraphicNovel
+
+Seen: 2026-12-18
+
+Symptom: GraphicNovel `ci.yml` push failed with `3 problem(s): docs/CROSS-CHECK.md:3: names file 'tests/test_check_audit.py', which does not exist now` (three runs) or `1 problem(s): scripts/doc_truth_check.py: check file is not run by any workflow in .github/workflows/` / `scripts/write_status.py: check file is not run by .github/workflows/ci.yml` (two runs).
+
+Status: closed.
+
+Cause (K-56): the branch's documentation references and workflow wiring were out of date. Possible causes checked: (1) a branch deleted or renamed a test file while docs still named it; (2) a new check/status script was not added to a workflow; (3) the problem was only an old branch not on main. Evidence picks (1) and (2): the doc-truth log names the missing `tests/test_check_audit.py` and the wiring log names the unwired script and workflow file; the checks ran to completion and printed the problem lines.
+
+Evidence: runs 49954422936, 49954260647 and 49954145895 (doc truth), and 49752286875 and 49748036948 (wiring).
+
+Fixed by: `scripts/red_runs.py` matches `N problem(s):` followed by a docs/plans/scripts problem line and names K-56; fixture `tests/fixtures/red_runs/causes_closeout` covers it. The branch changes were not merged; no check was weakened.
+
+Did not work: ignoring the old branch's red run did not fix the branch docs/wiring.
+
+Guard: manual - update the doc references or wire the script into a workflow on the branch, then let the existing doc-truth and wiring checks pass.
+
+Prevention (K-56): when renaming a test or adding a script, update every doc/knowledge reference and add the script to the workflow in the same change.
+
+## 2026-12-18 - CI tests failed because required runtime settings were missing (K-57) - vacua-site
+
+Seen: 2026-12-18
+
+Symptom: vacua-site `ci.yml` failed in Unit tests with `SystemExit: missing required settings: DATABASE_URL, VACUA_EMAIL_SENDER, RESEND_API_KEY, VACUA_SECRET_KEY` and seven errors in `tests/test_smoke_live.py`.
+
+Status: closed.
+
+Cause (K-57): `app.main` raises `SystemExit` at import when required settings are absent, and the CI job did not provide them. Possible causes checked: (1) the branch added new required settings without updating the CI environment; (2) the workflow lacked env values or repository secrets; (3) the tests imported the app before providing a test environment. Evidence picks (1) and (3): the branch `feature/owner-customer-list` changed the app to check four settings at import, the log names all four missing values, and the Unit tests job imported the app without those env values. The same branch's Container start job also failed with `FAIL Test signup: GET / answered HTTP 200 but has no form open field`; that is a separate form regression noted in the report.
+
+Evidence: runs 49788972330 (push) and 49789009840 (pull_request), commits on `feature/owner-customer-list`, log `7 errors in tests/test_smoke_live.py` and `SystemExit: missing required settings: DATABASE_URL, VACUA_EMAIL_SENDER, RESEND_API_KEY, VACUA_SECRET_KEY`.
+
+Fixed by: `scripts/red_runs.py` matches `SystemExit: missing required settings:` before the generic K-47 test pattern and names K-57; fixture `tests/fixtures/red_runs/causes_closeout` covers it. The branch was not merged; no check was weakened.
+
+Did not work: adding only one setting would still leave the import check failing on the other required names.
+
+Guard: manual - the branch owner must update the CI/test environment with all required settings (dummy values in CI is a decision for Jermont) or stop the tests importing the app before env is ready.
+
+Prevention (K-57): when adding a required runtime setting, update the CI workflow and test fixtures in the same change with non-secret test values, and keep live smoke tests from importing the server app before the test environment is set.
+
+## 2026-12-18 - unittest discover failed because the tests directory was not importable (K-58) - VacuaInterval-Canon, pre-push-audit
+
+Seen: 2026-12-18
+
+Symptom: `python3 -m unittest discover -s tests` failed with `ImportError: Start directory is not importable: 'tests'`.
+
+Status: closed.
+
+Cause (K-58): unittest discovery could not import the `tests` start directory on the old main commit. Possible causes checked: (1) the old commit lacked `tests/__init__.py` or the `tests` directory; (2) a branch deleted or moved tests; (3) the command ran from the wrong working directory. Evidence picks (1): both runs are older main commits (2026-12-15) whose later commits include the tests package, and the loader failed before finding any test; no branch deletion or working-directory error appears. The older report labelled them OLD-CANON-CI and OLD-PPA-WC-TEST.
+
+Evidence: runs 49240675226 (Canon `ci.yml`, commit `main`) and 49262575504 (pre-push-audit `check-workflows.yml`, commit `main`), log line `ImportError: Start directory is not importable: 'tests'`.
+
+Fixed by: `scripts/red_runs.py` matches the unittest discovery ImportError and names K-58; fixture `tests/fixtures/red_runs/causes_closeout` covers it. Later main commits carry the tests package; no check was weakened.
+
+Did not work: rerunning the old commit could not make its missing/import-unfriendly tests directory discoverable.
+
+Guard: manual - old commits; no automated rule is needed now that main has the tests package, but keep `tests/__init__.py` in the tree.
+
+Prevention (K-58): keep `tests/__init__.py` in the repository and run `python3 -m unittest discover -s tests` from the repository root before pushing a change that moves tests.
+
+## 2026-12-18 - contract P42 reported a README path that does not exist (K-59) - pre-push-audit
+
+Seen: 2026-12-18
+
+Symptom: the nightly workflow checker failed with one finding: `README.md:10: P42 path `docs/scope.md` does not exist.`
+
+Status: open.
+
+Cause (K-59): one of the 18 checked repositories has a README link to `docs/scope.md` but that path is absent from the clone. Possible causes checked: (1) the README link is stale after a rename/removal; (2) the doc was never added when the README merged; (3) P42 checked the wrong repository or path. Evidence picks (1)/(2): the P42 finding names `README.md:10` and the missing path, all other P checks in the run returned 0 findings, and the checker cloned and scanned all 18 repositories without a clone error; a wrong clone path would have failed the repository checkout/check run. The owning repository still needs the README link or doc fixed.
+
+Evidence: run 50004738187, workflow `workflow checker`, job `check`, step `Check every repository`, commit on `main`, log lines `README.md:10: P42 path `docs/scope.md` does not exist.`, `1 findings`, `P1-P20 exit code: 1`, and `- Repositories checked: 18`.
+
+Fixed by: `scripts/red_runs.py` matches the P42 path finding line and names K-59; fixture `tests/fixtures/red_runs/causes_closeout` covers it. No pre-push-audit check was weakened; the owning repo still needs the README/doc fix.
+
+Did not work: rerunning the checker did not change the README path or add the missing doc.
+
+Guard: manual - the workflow checker already runs P42 across all contract repositories; the owning repository must update its README or add `docs/scope.md`.
+
+Prevention (K-59): before linking a repository file from README, add the file in the same change; run the workflow checker or P42 after moving or renaming docs.
+
+## 2026-12-18 - Dependabot updater failed with dependency_file_not_found (K-60) - apollyon-core
+
+Seen: 2026-12-18
+
+Symptom: the apollyon-core Dependabot update run failed with `Dependabot encountered '1' error(s) during execution` and `dependency_file_not_found` with message `/action.yml or /.github/workflows/<anything>.yml not found`.
+
+Status: closed.
+
+Cause (K-60): Dependabot's GitHub Actions updater looked for an `action.yml` or `.github/workflows/*.yml` in `apollyon-core` and found none. Possible causes checked: (1) the repository had no workflow or action file at that time; (2) `.github/dependabot.yml` pointed at the wrong directory/ecosystem; (3) a Dependabot updater bug. Evidence picks (1): K-9 records that `apollyon-core` had no workflow file at all on 2026-12-14 and got `.github/workflows/ci.yml` during the K-9 fix; the updater error names the exact missing files and no config-path error appears.
+
+Evidence: run 49387853044, `dynamic/dependabot/dependabot-updates`, 2026-12-14T20:41:42Z, log lines `| dependency_file_not_found | {`, `"message": "/action.yml or /.github/workflows/<anything>.yml not found"`, and `Error: The updater encountered one or more errors.`.
+
+Fixed by: `scripts/red_runs.py` matches the dependency_file_not_found message and names K-60; fixture `tests/fixtures/red_runs/causes_closeout` covers it. `apollyon-core` gained `.github/workflows/ci.yml` under the K-9 fix; no check was weakened.
+
+Did not work: relying on Dependabot while the repository had no workflow or action file did not produce an update.
+
+Guard: manual - keep a workflow or action file in any repository that enables Dependabot's GitHub Actions ecosystem; no new rule was added.
+
+Prevention (K-60): if a repository enables Dependabot for GitHub Actions, land `.github/workflows/*.yml` (or `action.yml`) before enabling that ecosystem, or remove the ecosystem from `.github/dependabot.yml`.
+
+## 2026-12-18 - bridge smoke test readiness check failed (K-61) - VacuaInterval
+
+Seen: 2026-12-18
+
+Symptom: `book-vacua-bridge-tests.yml` pull request failed with `RuntimeError: Readiness not reported ready` from `projects/BOOK-VACUA/bridge/smoke.py` line 37.
+
+Status: closed.
+
+Cause (K-61): the bridge smoke script checked the readiness response and raised when `status_code != 200` or the JSON `status` was not `'ready'`. Possible causes checked: (1) the bridge server failed to start or crashed; (2) the readiness endpoint answered with a non-200 code or a status other than `ready`; (3) the smoke script hit the wrong address or checked too early. Evidence picks (2): the traceback is raised in the readiness check line after the HTTP request returned, with no earlier connection-refused, startup traceback or timeout line in the log; the response was received but did not report ready. The log does not include the HTTP status or body, so it does not separate bad status from wrong JSON value.
+
+Evidence: run 46108924134, `book-vacua-bridge-tests.yml` pull_request branch `bridge/live-head-check`, commit 2026-11-28T04:44:23Z, log line `RuntimeError: Readiness not reported ready` and `smoke.py` line 37.
+
+Fixed by: `scripts/red_runs.py` matches the readiness RuntimeError and names K-61; fixture `tests/fixtures/red_runs/causes_closeout` covers it. The branch was not merged; no check was weakened.
+
+Did not work: rerunning the branch did not make the bridge report ready.
+
+Guard: manual - the branch owner must check the bridge readiness handler and smoke test setup before merging.
+
+Prevention (K-61): start the bridge and wait for its readiness endpoint to return HTTP 200 with status `ready` before running the smoke test; include the response code/body in the failure message.
+
+## 2026-12-18 - scheduled adaptive run hit HTTP 502 Bad Gateway (K-62) - VacuaInterval
+
+Seen: 2026-12-18
+
+Symptom: `book-vacua-adaptive.yml` scheduled run failed with `urllib.error.HTTPError: HTTP Error 502: Bad Gateway`.
+
+Status: closed.
+
+Cause (K-62): an HTTP request made by the scheduled adaptive workflow received a 502 Bad Gateway response. Possible causes checked: (1) transient upstream/API gateway outage; (2) wrong URL or proxy configuration; (3) a dependency service returning bad gateway. Evidence picks (1): the run is a single older schedule run on `main` (2026-12-06), the exception is the standard urllib `HTTP Error 502: Bad Gateway`, the log has no URL/config error or deployment change, and no repo fix was made for it; later scheduled runs do not carry this signature.
+
+Evidence: run 47717248255, `book-vacua-adaptive.yml` schedule on `main`, created 2026-12-06T23:36:43Z, log line `urllib.error.HTTPError: HTTP Error 502: Bad Gateway`.
+
+Fixed by: `scripts/red_runs.py` matches the HTTP 502 Bad Gateway line and names K-62; fixture `tests/fixtures/red_runs/causes_closeout` covers it. No code change was needed; no check was weakened.
+
+Did not work: no code change could prevent a one-off upstream 502; rerunning later was the only recovery.
+
+Guard: manual - transient external gateway failure; no repository rule can prevent it.
+
+Prevention (K-62): none in repository code beyond keeping the scheduled request retryable; do not add a broad retry that hides a real 4xx or test failure.
