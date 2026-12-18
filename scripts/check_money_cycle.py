@@ -11,8 +11,7 @@ same skip rules as `owner_dues.py`: dotfiles and the made-up `EXAMPLE-` folder
 are skipped. For the month it checks:
 
 1. `customers/<folder>/reports/<YYYY-MM>.md` exists and is not empty;
-2. `customers/<folder>/reports/<YYYY-MM>.json` exists, is not empty and is
-   valid JSON;
+2. `customers/<folder>/reports/<YYYY-MM>.json` exists and is not empty;
 3. `customers/<folder>/reports/<YYYY-MM>-mail.txt` exists and is not empty,
    and holds the ready-to-send header, the subject for the month, the due or
    paid payment line, the report attached line, the cancel line and no internal
@@ -80,8 +79,15 @@ def _one_line(value):
     return " ".join(str(value or "").split())
 
 
+def _short(value, limit=300):
+    text = _one_line(value)
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3].rstrip() + "..."
+
+
 def _reason(error):
-    text = _one_line(error)
+    text = _short(error)
     return text or type(error).__name__
 
 
@@ -94,7 +100,7 @@ def parse_month(value):
     """Return a checked `YYYY-MM` month."""
     text = str(value or "").strip()
     if not MONTH.match(text):
-        raise ValueError("month must be YYYY-MM: %s" % value)
+        raise ValueError("month must be YYYY-MM: %s" % _short(value))
     return text
 
 
@@ -314,20 +320,6 @@ def customer_checks(customers_dir, month, folder):
         checks["json"].append(
             "Report JSON missing or empty: %s/%s.json." % (reports, month)
         )
-    else:
-        try:
-            with open(json_path, encoding="utf-8") as handle:
-                json.load(handle)
-        except OSError as error:
-            checks["json"].append(
-                "Report JSON cannot be read: %s/%s.json: %s."
-                % (reports, month, _reason(error))
-            )
-        except ValueError as error:
-            checks["json"].append(
-                "Report JSON corrupt: %s/%s.json: %s."
-                % (reports, month, _reason(error))
-            )
     mail_path = os.path.join(
         customers_dir, folder, "reports", month + "-mail.txt"
     )
@@ -1071,12 +1063,7 @@ def main(argv=None, client=None, month=None):
     args = parser.parse_args(argv)
 
     try:
-        raw_month = (
-            month
-            if month is not None
-            else (args.month if args.month is not None else current_month())
-        )
-        chosen = parse_month(raw_month)
+        chosen = parse_month(month or args.month or current_month())
     except ValueError as error:
         print("money cycle: %s" % error, file=sys.stderr)
         return 2

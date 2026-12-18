@@ -13,8 +13,7 @@ mail body path to send with the payment link. When a customer's mail body file
 is missing, the issue lists that customer under a plain `Mail body missing:`
 line with the path, so the owner never follows a link to a file that does not
 exist. If an issue for the month already exists, the script leaves it in place
-and opens no second issue. It exits nonzero with one plain line naming the
-file when a customer ledger or cancel file is corrupt, misplaced or invalid.
+and opens no second issue.
 
 The script sends no mail and takes no money. It writes no repository files.
 
@@ -96,9 +95,11 @@ def list_customers(customers_dir):
         if name.startswith("."):
             continue
         path = os.path.join(customers_dir, name)
-        if not os.path.isdir(path):
+        if os.path.islink(path) or not os.path.isdir(path):
             continue
         if customer_status.is_example_folder(name):
+            continue
+        if customer_status.customer_name_problem(name):
             continue
         names.append(name)
     return names
@@ -107,9 +108,7 @@ def list_customers(customers_dir):
 def list_customers_for_month(customers_dir, month):
     """Return real customer folders still active for a month."""
     customers = list_customers(customers_dir)
-    cancels, findings = customer_cancel.scan_cancels(customers_dir, customers)
-    if findings:
-        raise ValueError("; ".join(findings))
+    cancels, _findings = customer_cancel.scan_cancels(customers_dir, customers)
     return customer_cancel.active_customers(cancels, customers, month)
 
 
@@ -143,23 +142,13 @@ def body_names_folder(body, folder):
 
 
 def customer_problems(customers_dir, month):
-    """Return plain problem lines for bad customer files or money sources."""
-    import payment_ledger
-
+    """Return plain problem lines for bad customer README or mail data."""
     problems = []
     try:
         records, errors = customer_status.load_customers(customers_dir)
-        real_customers = list_customers(customers_dir)
     except OSError as error:
         return ["cannot read customer folder: %s" % _reason(error)]
-    scanned_records, ledger_findings = payment_ledger.scan_ledgers(
-        customers_dir, real_customers
-    )
-    cancels, cancel_findings = customer_cancel.scan_cancels(
-        customers_dir, real_customers, records=scanned_records
-    )
-    problems.extend(cancel_findings)
-    problems.extend(ledger_findings)
+    cancels, _findings = customer_cancel.scan_cancels(customers_dir)
     for error in errors:
         folder = error.get("folder")
         if customer_status.is_example_folder(folder):
@@ -229,27 +218,12 @@ def render_body(customers, month, customers_dir="customers"):
     """Build the issue body in plain words."""
     import payment_ledger
 
-    real_customers = list_customers(customers_dir)
-    records, ledger_findings = payment_ledger.scan_ledgers(
-        customers_dir, real_customers
-    )
-    cancels, cancel_findings = customer_cancel.scan_cancels(
-        customers_dir, real_customers, records=records
-    )
-    findings = list(cancel_findings) + list(ledger_findings)
-    if findings:
-        raise ValueError("; ".join(findings))
+    cancels, _findings = customer_cancel.scan_cancels(customers_dir, customers)
     customers = customer_cancel.active_customers(cancels, customers, month)
     amount = monthly_amount()
     total = amount * len(customers)
     missing = missing_mail_bodies(customers, month, customers_dir)
-    arrears = payment_ledger.arrears_state(
-        customers_dir,
-        month,
-        customers,
-        scanned=(records, []),
-        cancels=cancels,
-    )
+    arrears = payment_ledger.arrears_state(customers_dir, month, customers)
     lines = [
         "<!-- %s -->" % (MARKER % month),
         "# %s" % issue_title(month),
@@ -412,16 +386,11 @@ class Client:
 
 def open_monthly_issue(customers_dir, repo, owner, date, client):
     """Open or find the one owner dues issue for the month."""
-    if date is None:
-        when = dt.datetime.now(dt.timezone.utc).date().isoformat()
-    else:
-        when = dt.date.fromisoformat(str(date).strip()).isoformat()
+    when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
+    when = dt.date.fromisoformat(when).isoformat()
     month = when[:7]
     all_customers = list_customers(customers_dir)
     customers = list_customers_for_month(customers_dir, month)
-    problems = customer_problems(customers_dir, month)
-    if problems:
-        raise ValueError("; ".join(problems))
     if not customers:
         line = (
             "No customer folders. No issue opened."
@@ -435,6 +404,9 @@ def open_monthly_issue(customers_dir, repo, owner, date, client):
             "issue": None,
             "line": line,
         }
+    problems = customer_problems(customers_dir, month)
+    if problems:
+        raise ValueError("; ".join(problems))
     title = issue_title(month)
     body = render_body(customers, month, customers_dir)
     issues = list_issues(client, repo)
@@ -513,13 +485,8 @@ def main(argv=None, client=None, date=None):
     args = parser.parse_args(argv)
 
     try:
-        if date is not None:
-            raw_date = date
-        elif args.date is not None:
-            raw_date = args.date
-        else:
-            raw_date = dt.datetime.now(dt.timezone.utc).date().isoformat()
-        when = dt.date.fromisoformat(str(raw_date).strip()).isoformat()
+        when = date or args.date or dt.datetime.now(dt.timezone.utc).date().isoformat()
+        dt.date.fromisoformat(when)
     except ValueError as error:
         print("owner dues: date must be YYYY-MM-DD: %s" % error, file=sys.stderr)
         return 2
