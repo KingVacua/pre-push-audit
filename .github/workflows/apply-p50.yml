@@ -27,6 +27,7 @@ jobs:
           (
             set -euo pipefail
             set -x
+            for f in p50-parts/part-*; do tail -n +2 "$f"; done | base64 -d > /tmp/p50.bundle
             git fetch /tmp/p50.bundle refs/heads/fix/p50-playwright-runner-guard:refs/heads/source-p50
             git checkout -B fix/p50-playwright-runner-guard 6b67e2dc2c3fac01c8bffa20160ec81e3da08541
             git checkout source-p50 -- .
