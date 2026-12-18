@@ -241,7 +241,7 @@ def extract_keywords(text):
 def load_entries(path):
     """Read the existing K entries and their keyword sets."""
     with open(path, encoding="utf-8") as handle:
-        text = handle.read()
+        text = handle.read().lstrip("\ufeff")
     matches = list(HEADING_RE.finditer(text))
     entries = []
     for index, match in enumerate(matches):
@@ -274,11 +274,10 @@ def next_entry_id(entries):
     return "K-%d" % (max(numbers) + 1 if numbers else 1)
 
 
-def match_entry(signature, entries):
-    """Return the entry id when the signature has a plain keyword match."""
+def matching_entries(signature, entries):
+    """Return every entry that matches the signature, best score first."""
     words = extract_keywords(signature)
-    best = None
-    best_score = 0
+    matches = []
     for entry in entries:
         overlap = words & set(entry.get("keywords") or ())
         if not overlap:
@@ -286,10 +285,15 @@ def match_entry(signature, entries):
         if len(overlap) < 2 and not any(len(word) >= 12 for word in overlap):
             continue
         score = len(overlap) + sum(0.1 for word in overlap if len(word) >= 10)
-        if score > best_score:
-            best = entry.get("id")
-            best_score = score
-    return best
+        matches.append((score, str(entry.get("id") or ""), entry))
+    matches.sort(key=lambda item: (-item[0], item[1]))
+    return [entry for _score, _entry_id, entry in matches]
+
+
+def match_entry(signature, entries):
+    """Return the entry id when there is exactly one plain keyword match."""
+    matches = matching_entries(signature, entries)
+    return str(matches[0].get("id")) if len(matches) == 1 else None
 
 
 def fetch_failed_runs(client, repo, start, now):
@@ -358,10 +362,32 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _checked_log_text(raw):
+    if raw is None:
+        raise schedule_reliability.ApiError("job log is missing (empty response)")
+    if isinstance(raw, (bytes, bytearray)):
+        text = raw.decode("utf-8", "replace")
+    else:
+        text = str(raw)
+    if not text.strip():
+        raise schedule_reliability.ApiError("job log is missing (empty response)")
+    return text
+
+
 def fetch_job_log(client, repo, job_id):
     """Return one job log as text, using the existing client and its token."""
     if hasattr(client, "get_log"):
-        return str(client.get_log(repo, job_id))
+        try:
+            raw = client.get_log(repo, job_id)
+        except schedule_reliability.LimitReached:
+            raise
+        except schedule_reliability.ApiError:
+            raise
+        except Exception as error:  # noqa: BLE001 - a bad log becomes a missing read
+            raise schedule_reliability.ApiError(
+                "cannot read job log: %s: %s" % (type(error).__name__, error)
+            )
+        return _checked_log_text(raw)
     path = "/repos/%s/actions/jobs/%s/logs" % (
         urllib.parse.quote(str(repo).strip("/"), safe="/"),
         job_id,
@@ -429,9 +455,7 @@ def fetch_job_log(client, repo, job_id):
         raise schedule_reliability.ApiError(
             "network error: %s" % getattr(error, "reason", error)
         )
-    if isinstance(raw, (bytes, bytearray)):
-        return raw.decode("utf-8", "replace")
-    return str(raw)
+    return _checked_log_text(raw)
 
 
 def failing_job(jobs):
@@ -528,20 +552,34 @@ def group_failures(failures, entries):
         group["repos"].add(failure["repo"])
     groups = []
     for group in grouped.values():
-        entry_id = match_entry(group["signature"], entries)
-        group["status"] = "known" if entry_id else "new"
-        group["entry"] = entry_id
+        matches = matching_entries(group["signature"], entries)
+        if len(matches) == 1:
+            group["status"] = "known"
+            group["entry"] = str(matches[0].get("id"))
+            group["entries"] = [group["entry"]]
+        elif len(matches) > 1:
+            group["status"] = "ambiguous"
+            group["entry"] = None
+            group["entries"] = [str(entry.get("id")) for entry in matches]
+        else:
+            group["status"] = "new"
+            group["entry"] = None
+            group["entries"] = []
         group["repos"] = sorted(group["repos"])
         groups.append(group)
     new_groups = sorted(
         (group for group in groups if group["status"] == "new"),
         key=lambda group: (-group["count"], group["signature"]),
     )
+    ambiguous_groups = sorted(
+        (group for group in groups if group["status"] == "ambiguous"),
+        key=lambda group: (-group["count"], ", ".join(group["entries"]), group["signature"]),
+    )
     known_groups = sorted(
         (group for group in groups if group["status"] == "known"),
         key=lambda group: (-group["count"], group["entry"] or "", group["signature"]),
     )
-    return new_groups + known_groups
+    return new_groups + ambiguous_groups + known_groups
 
 
 def mine(contract, client, now, entries, days=DEFAULT_DAYS):
@@ -681,6 +719,7 @@ def render_report(result, date):
     """Return the monthly learned-causes report."""
     groups = result.get("groups") or []
     new_groups = [group for group in groups if group.get("status") == "new"]
+    ambiguous_groups = [group for group in groups if group.get("status") == "ambiguous"]
     known_groups = [group for group in groups if group.get("status") == "known"]
     lines = [
         "# Learned causes - %s" % date,
@@ -693,7 +732,12 @@ def render_report(result, date):
         "| --- | --- | --- | --- |",
     ]
     for group in groups:
-        status = "known %s" % group["entry"] if group["status"] == "known" else "new"
+        if group["status"] == "known":
+            status = "known %s" % group["entry"]
+        elif group["status"] == "ambiguous":
+            status = "ambiguous %s" % ", ".join(group.get("entries") or [])
+        else:
+            status = "new"
         lines.append(
             "| %s | %s | %d | %s |"
             % (
@@ -735,6 +779,20 @@ def render_report(result, date):
                 "",
             ]
         )
+    lines.extend(["## Ambiguous causes", ""])
+    if not ambiguous_groups:
+        lines.append("No ambiguous causes.")
+    for group in ambiguous_groups:
+        lines.append(
+            "- ambiguous %s: %s (count: %d) - example: %s"
+            % (
+                ", ".join(group.get("entries") or []),
+                group["signature"],
+                group["count"],
+                group.get("example_url") or "none",
+            )
+        )
+
     lines.extend(["## Known causes", ""])
     if not known_groups:
         lines.append("No known causes.")
@@ -801,12 +859,12 @@ def main(argv=None, client=None, now=None):
     now = _utc(now)
     try:
         contract = load_contract(args.contract)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, UnicodeError) as error:
         print("::error title=Learned causes not written::%s" % error, file=sys.stderr)
         return 1
     try:
         entries = load_entries(args.causes)
-    except OSError as error:
+    except (OSError, UnicodeError) as error:
         print("::error title=Learned causes not written::%s" % error, file=sys.stderr)
         return 1
 
@@ -820,6 +878,21 @@ def main(argv=None, client=None, now=None):
     result = mine(contract, client, now, entries, days=args.days)
     markdown = render_report(result, now.strftime("%Y-%m-%d"))
     report_path = os.path.join(args.out_dir, now.strftime("%Y-%m-%d") + ".md")
+    causes_real = os.path.realpath(os.path.abspath(args.causes))
+    if os.path.realpath(os.path.abspath(report_path)) == causes_real:
+        print(
+            "::error title=Learned causes not written::refusing to write the report over the knowledge file: %s"
+            % args.causes,
+            file=sys.stderr,
+        )
+        return 1
+    if args.summary and os.path.realpath(os.path.abspath(args.summary)) == causes_real:
+        print(
+            "::error title=Learned causes not written::refusing to write the summary over the knowledge file: %s"
+            % args.causes,
+            file=sys.stderr,
+        )
+        return 1
     try:
         write_text(report_path, markdown)
     except OSError as error:

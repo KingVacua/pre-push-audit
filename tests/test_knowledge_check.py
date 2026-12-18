@@ -215,6 +215,188 @@ class KnowledgeCheckTest(unittest.TestCase):
         self.assertIn("out of date", stale.stdout)
         self.assertIn("--write-report", stale.stdout)
 
+    def test_entry_shape_failures_are_one_plain_cli_finding(self):
+        second_entry = GOOD[GOOD.index("## "):].replace(
+            "## 2026-12-16 - a sample cause (K-1) - pre-push-audit",
+            "## 2026-12-16 - a second cause (K-1) - pre-push-audit",
+        )
+        duplicate = GOOD + "\n" + second_entry
+        gap = GOOD + "\n" + manual_entry(3, "2026-12-16", "third cause")
+        cases = (
+            ("missing field", without_line(GOOD, "Symptom:"), "missing field 'symptom'"),
+            ("duplicate K", duplicate, "duplicate"),
+            ("gap K", gap, "K-2"),
+            (
+                "empty evidence",
+                GOOD.replace(
+                    "Evidence: run 123456789, job 123, step `Check`.", "Evidence: "
+                ),
+                "missing field 'evidence'",
+            ),
+            (
+                "empty prevention",
+                GOOD.replace(
+                    "Prevention (K-1): test the command in its real argument order.",
+                    "Prevention (K-1): ",
+                ),
+                "missing field 'prevention'",
+            ),
+            ("bad guard P", GOOD.replace("Guard: P1", "Guard: P99"), "P99"),
+            ("empty manual reason", GOOD.replace("Guard: P1", "Guard: manual -"), "manual guard needs a one-line reason"),
+        )
+        for name, broken, needle in cases:
+            with self.subTest(case=name):
+                self.write(self.causes, broken)
+                result = self.run_main()
+                combined = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 1, combined)
+                self.assertNotIn("Traceback", combined)
+                findings = [line for line in result.stdout.splitlines() if ": P27 " in line]
+                self.assertEqual(len(findings), 1, combined)
+                self.assertIn(needle, findings[0])
+                self.assertIn("K-", findings[0])
+
+    def test_report_drift_is_reported_and_write_report_is_idempotent(self):
+        manual = GOOD.replace("Guard: P1", "Guard: manual - no checker rule covers this yet.")
+        self.write(self.causes, manual + "\n" + manual_entry(2, "2026-12-16", "second manual"))
+        first = self.run_main("--write-report")
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        with open(self.report, encoding="utf-8") as handle:
+            original = handle.read()
+        before = os.stat(self.report).st_mtime_ns
+        second = self.run_main("--write-report")
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        with open(self.report, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), original)
+        self.assertEqual(os.stat(self.report).st_mtime_ns, before)
+        missing_row = "\n".join(
+            line for line in original.splitlines() if "K-2" not in line
+        ) + "\n"
+        for name, mutated in (
+            ("stale", original + "stale\n"),
+            ("extra section", original + "\n## Extra section\n\nUnexpected.\n"),
+            ("missing row", missing_row),
+        ):
+            with self.subTest(case=name):
+                self.write(self.report, mutated)
+                result = self.run_main()
+                combined = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 1, combined)
+                self.assertNotIn("Traceback", combined)
+                self.assertIn("out of date", result.stdout)
+                with open(self.report, encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), mutated)
+
+    def test_write_report_never_writes_when_a_finding_exists(self):
+        self.write(self.causes, without_line(GOOD, "Symptom:"))
+        result = self.run_main("--write-report")
+        combined = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, combined)
+        self.assertNotIn("Traceback", combined)
+        self.assertFalse(os.path.exists(self.report))
+        self.write(self.report, "existing report sentinel\n")
+        result = self.run_main("--write-report")
+        self.assertEqual(result.returncode, 1)
+        with open(self.report, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "existing report sentinel\n")
+
+    def test_rule_file_failures_are_one_plain_finding_and_absent_rules_pass(self):
+        self.write(self.rules, RULES + "| P2 | Duplicate rule two. |\n")
+        result = self.run_main()
+        combined = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, combined)
+        self.assertNotIn("Traceback", combined)
+        findings = [line for line in result.stdout.splitlines() if ": P27 " in line]
+        self.assertEqual(len(findings), 1, combined)
+        self.assertIn("duplicate P2", findings[0])
+
+        self.write(
+            self.rules,
+            "# Rules\n\n| Rule | Check |\n| --- | --- |\n| P1 | Rule 1 |\n| P2 broken |\n",
+        )
+        result = self.run_main()
+        combined = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, combined)
+        self.assertNotIn("Traceback", combined)
+        findings = [line for line in result.stdout.splitlines() if ": P27 " in line]
+        self.assertEqual(len(findings), 1, combined)
+        self.assertIn("cannot be parsed", findings[0])
+
+        self.write(
+            os.path.join(self.tmp, "scripts", "check_all.py"),
+            "import check_workflows\nimport hardening_rules\n",
+        )
+        self.write(
+            os.path.join(self.tmp, "scripts", "check_missing.py"),
+            "RULE = 'P2'\n",
+        )
+        self.write(
+            self.rules,
+            "# Rules\n\n| Rule | Check |\n| --- | --- |\n"
+            "| P1 | Check (`check_workflows.py`) |\n"
+            "| P2 | Unwired (`check_missing.py`) |\n"
+            "| P3 | Hardening (`hardening_rules.py`) |\n",
+        )
+        result = self.run_main()
+        combined = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, combined)
+        self.assertNotIn("Traceback", combined)
+        findings = [line for line in result.stdout.splitlines() if ": P27 " in line]
+        self.assertEqual(len(findings), 1, combined)
+        self.assertIn("P2", findings[0])
+        self.assertIn("check_all.py", findings[0])
+
+        os.remove(self.rules)
+        result = self.run_main()
+        combined = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, combined)
+        self.assertNotIn("Traceback", combined)
+
+    def test_check_all_reports_a_rules_table_that_cannot_be_parsed(self):
+        self.write(self.rules, "# Rules\n\nThis is not a rule table.\n")
+        findings = check_all.check_repo(self.tmp, "KingVacua/pre-push-audit")
+        p27 = [finding for finding in findings if finding[2] == "P27"]
+        self.assertTrue(p27, findings)
+        text = "\n".join(finding[3] for finding in p27)
+        self.assertIn("no P rule rows", text)
+
+    def test_unicode_and_odd_markdown_are_not_missed(self):
+        long_line = "x" * 100000
+        good = GOOD.replace(
+            "Evidence: run 123456789, job 123, step `Check`.",
+            "Evidence: " + long_line,
+        ).replace(
+            "## 2026-12-16 - a sample cause (K-1) - pre-push-audit\n",
+            "## 2026-12-16 - a sample cause (K-1) - pre-push-audit   \n",
+        )
+        self.write(self.causes, "\ufeff" + good.replace("\n", "\r\n"))
+        self.write(
+            self.rules,
+            "\ufeff| P1 | Rule 1 |\r\n| P2 | Rule 2 |\r\n| P3 | Rule 3 |\r\n| P4 | Rule 4 |\r\n"
+            "| P5 | Rule 5 |\r\n| P6 | Rule 6 |\r\n| P7 | Rule 7 |\r\n| P8 | Rule 8 |\r\n"
+            "| P9 | Rule 9 |\r\n| P10 | Rule 10 |\r\n| P11 | Rule 11 |\r\n| P12 | Rule 12 |\r\n"
+            "| P13 | Rule 13 |\r\n| P14 | Rule 14 |\r\n| P15 | Rule 15 |\r\n| P16 | Rule 16 |\r\n"
+            "| P17 | Rule 17 |\r\n| P18 | Rule 18 |\r\n| P19 | Rule 19 |\r\n| P20 | Rule 20 |\r\n"
+            "| P21 | Rule 21 |\r\n| P22 | Rule 22 |\r\n| P23 | Rule 23 |\r\n| P24 | Rule 24 |\r\n"
+            "| P25 | Rule 25 |\r\n| P26 | Rule 26 |\r\n",
+        )
+        entries = kc.parse_entries("\ufeff" + good.replace("\n", "\r\n"))
+        self.assertEqual(len(entries), 1, entries)
+        result = self.run_main("--write-report")
+        combined = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, combined)
+        self.assertNotIn("Traceback", combined)
+        result = self.run_main()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        broken = without_line(good, "Symptom:")
+        self.write(self.causes, "\ufeff" + broken.replace("\n", "\r\n"))
+        result = self.run_main()
+        combined = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, combined)
+        self.assertNotIn("Traceback", combined)
+        self.assertIn("K-1", result.stdout)
+        self.assertIn("missing field 'symptom'", result.stdout)
+
     def test_shipped_knowledge_base_passes(self):
         with open(os.path.join(ROOT, "plans", "knowledge", "ci-causes.md"), encoding="utf-8") as handle:
             causes = handle.read()

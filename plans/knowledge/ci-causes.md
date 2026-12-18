@@ -2,6 +2,8 @@
 
 One entry per live break. Each entry names the cause, the evidence, and the rule that stops it coming back. The numbers (K-1, K-2, ...) are the same in every KingVacua repository that keeps this file. K-7 is the workflow-only gap in rule P9; the rest are listed in the repositories that met them.
 
+Reserved K numbers: K-5, K-6.
+
 ## 2026-12-14 - start check used exact content text (K-1) - VacuaInterval-RiftWardens
 
 Seen: 2026-12-14
