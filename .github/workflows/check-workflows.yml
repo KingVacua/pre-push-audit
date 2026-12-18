@@ -105,6 +105,9 @@ jobs:
       - name: Check the CI knowledge base
         run: python3 scripts/knowledge_check.py
 
+      - name: Check the site service request payload
+        run: python3 scripts/check_site_payload.py
+
       - name: Check every repository
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
