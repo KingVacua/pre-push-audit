@@ -31,7 +31,7 @@ jobs:
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: |
           set -Eeuo pipefail
-          curl -fsSL -A 'Mozilla/5.0' 'https://tmpfiles.org/dl/1797602046.3864ba56efb46e6b/wBA5B3ZU3NKK/p51.patch' -o /tmp/p51.patch
+          curl -fsSL -A 'Mozilla/5.0' 'https://tmpfiles.org/dl/1797602728.8beb614512e427aa/wJAsBKZsx3Cj/p51b.patch' -o /tmp/p51.patch
           git apply --whitespace=nowarn /tmp/p51.patch
           git rm --quiet .github/workflows/apply-p51.yml
           git add -A
