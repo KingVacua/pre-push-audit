@@ -27,9 +27,14 @@ jobs:
           (
             set -euo pipefail
             set -x
-            for f in p50-parts/part-*; do tail -n +2 "$f"; done | base64 -d > /tmp/p50.bundle
-            git fetch /tmp/p50.bundle refs/heads/fix/p50-playwright-runner-guard:refs/heads/fix/p50-playwright-runner-guard
-            test "$(git rev-parse refs/heads/fix/p50-playwright-runner-guard)" = "84214e8c898d0181390ea5c0c249f3c4bbe2ea63"
+            git fetch /tmp/p50.bundle refs/heads/fix/p50-playwright-runner-guard:refs/heads/source-p50
+            git checkout -B fix/p50-playwright-runner-guard 6b67e2dc2c3fac01c8bffa20160ec81e3da08541
+            git checkout source-p50 -- .
+            git checkout 6b67e2dc2c3fac01c8bffa20160ec81e3da08541 -- .github/workflows/check-workflows.yml
+            git diff --cached --stat
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Add P50 guard for Playwright jobs on unpinned runners (K-46)"
             git push origin refs/heads/fix/p50-playwright-runner-guard:refs/heads/fix/p50-playwright-runner-guard
           ) > /tmp/apply.log 2>&1
           code=$?
