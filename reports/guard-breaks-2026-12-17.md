@@ -2,7 +2,7 @@
 
 Scope: every numbered P rule in `README.md`, plus the checkers and scripts wired into `scripts/check_all.py` and `.github/workflows/check-workflows.yml`. Each row names a test that breaks the guarded thing and asserts the check fails on that break. Tests use temporary folders or in-memory copies, so no repository file is touched.
 
-Result: 57 guards or checkers audited. All 57 have a break test. Before this pass, 47 of 48 numbered rules had an explicit break test; P31 had only a passing-case assertion for the Payment line and mail body. The extra month-rehearsal path check in `scripts/operations_check.py` also had no negative test.
+Result: 58 guards or checkers audited. All 58 have a break test. Before this pass, 47 of 48 numbered rules had an explicit break test; P31 had only a passing-case assertion for the Payment line and mail body. The extra month-rehearsal path check in `scripts/operations_check.py` also had no negative test.
 
 ## Guard break matrix
 
@@ -59,6 +59,7 @@ Result: 57 guards or checkers audited. All 57 have a break test. Before this pas
 | P49 | `scripts/check_roles_bot.py` | `tests/test_roles_bot_guard.py::RolesBotGuardTest.test_missing_dependabot_member_fails_with_k39`; `tests/test_roles_bot_guard.py::RolesBotGuardTest.test_dependabot_role_without_star_fails`; `tests/test_roles_bot_guard.py::RolesBotGuardTest.test_dependabot_with_star_role_passes` | Dependabot pull request has no listed bot member or its role lacks `*` | pass |
 | P50 | `scripts/check_playwright_runner.py` | `tests/test_playwright_runner.py::PlaywrightRunnerTest.test_real_bad_playwright_workflow_on_ubuntu_latest_fails_k46`; `tests/test_playwright_runner.py::PlaywrightRunnerTest.test_pinned_ubuntu_24_04_passes` | Playwright browser install runs on ubuntu-latest with old Playwright instead of a pinned supported runner | pass |
 | P51 | `scripts/check_dependabot_manifest.py` | `tests/test_dependabot_manifest.py::DependabotManifestTest.test_github_actions_without_manifest_fails_k60`; `tests/test_dependabot_manifest.py::DependabotManifestTest.test_github_actions_with_workflow_yml_passes` | Dependabot enables the github-actions ecosystem with no workflow or action manifest | pass |
+| P52 | `scripts/check_unittest_discover.py` | `tests/test_unittest_discover.py::UnittestDiscoverTest.test_discover_missing_init_with_top_level_fails_k58`; `tests/test_unittest_discover.py::UnittestDiscoverTest.test_discover_with_init_passes` | unittest discover runs with a top-level directory and a test directory missing `__init__.py` | pass |
 | check_site_payload.py | `scripts/check_site_payload.py` | `tests/test_site_payload.py::SitePayloadTest.test_break_check_never_passes_on_mismatch` | Site payload key is renamed; the check must report a mismatch and exit nonzero instead of passing | pass |
 | check_all.py crash handling | `scripts/check_all.py` | `tests/test_check_all.py::CrashTest.test_a_crash_is_a_finding_not_a_clean_run` | A rule checker raises an exception; the crash becomes a P1-P20 finding | pass |
 | contract.py check | `scripts/contract.py` | `tests/test_contract.py::ContractSchemaTest.test_a_broken_contract_fails_loudly`; `tests/test_contract.py::ContractSchemaTest.test_an_unknown_need_reference_is_a_problem` | Contract JSON is malformed or names an unknown need | pass |
