@@ -409,9 +409,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-60 - Dependabot updater failed with dependency_file_not_found
 - What you see: Dependabot updater failed with dependency_file_not_found.
-- Check first: 1) Open run 49387853044. 2) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`.
+- Check first: 1) Open run 49387853044. 2) Run `python3 scripts/check_dependabot_manifest.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`, `.github/workflows/ci.yml`, `.github/workflows/` and 2 more in the entry
+- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`, `scripts/check_dependabot_manifest.py`, `scripts/check_all.py` and 7 more in the entry
 - Can it wait: ask Buffy
 
 ### K-61 - bridge smoke test readiness check failed

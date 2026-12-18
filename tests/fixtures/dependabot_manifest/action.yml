@@ -1,0 +1,7 @@
+name: Fixture action
+description: Fixture action for P51.
+runs:
+  using: composite
+  steps:
+    - run: echo ok
+      shell: bash
