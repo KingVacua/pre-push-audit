@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -19,7 +20,7 @@ import check_all  # noqa: E402
 import check_workflow_commands as wc  # noqa: E402
 import check_workflow_git as wg  # noqa: E402
 import check_workflow_shell as ws  # noqa: E402
-import check_workflows as cw  # noqa: E402
+import workflow_text as cw  # noqa: E402
 
 MODULES = (
     ("P36", wc, "check_workflow_commands.py"),
@@ -32,6 +33,15 @@ UNSAFE = (
     "git commit -m x"
 )
 FINDING_RE = re.compile(r"^(?P<path>.+?):(?P<line>\d+): (?P<rule>P\d+) (?P<text>.+)$")
+
+
+class SharedModuleTest(unittest.TestCase):
+    def test_validators_use_hardened_module_and_canonical_copy_is_unchanged(self):
+        for name in ("check_workflow_shell.py", "check_workflow_commands.py", "check_workflow_git.py"):
+            text = Path(SCRIPTS, name).read_text(encoding="utf-8")
+            self.assertIn("import workflow_text as check_workflows", text)
+        canonical = Path(SCRIPTS, "check_workflows.py").read_text(encoding="utf-8")
+        self.assertNotIn("workflow_scan", canonical)
 
 
 class WorkflowTextHardeningTest(unittest.TestCase):

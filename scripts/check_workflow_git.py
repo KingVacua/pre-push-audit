@@ -42,7 +42,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import check_workflows
+import workflow_text as check_workflows
 from check_workflow_arguments import _run_start_line
 
 RULE = "P45"

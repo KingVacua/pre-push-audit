@@ -33,7 +33,7 @@ import os
 import re
 import sys
 
-import check_workflows
+import workflow_text as check_workflows
 from check_workflow_arguments import _run_start_line
 
 RULE = "P44"
