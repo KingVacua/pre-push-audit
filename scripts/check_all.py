@@ -11,7 +11,9 @@ P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_doc_commands.py`, P43 in `check_workflow_yaml.py`, P44 in `check_workflow_shell.py`, P45 in `check_workflow_git.py`, P46 in
 `check_self_check_guard.py`, P47 in `check_vacuainterval_registry.py`, P48 in
 `check_privileged_writers.py`, P49 in `check_roles_bot.py`, and P50 in
-`check_playwright_runner.py`. This file runs all of them and prints one
+`check_playwright_runner.py`. It also runs scripts/intake_rehearsal.py offline
+with the pinned site fixture on a checkout that carries the intake files, so a
+broken payload key fails the run. This file runs all of them and prints one
 list.
 
 Usage:
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 import traceback
 
@@ -55,6 +58,80 @@ import check_vacuainterval_registry
 import check_workflows
 import collect_rules
 import hardening_rules
+
+INTAKE_REHEARSAL_FILES = (
+    "scripts/intake_rehearsal.py",
+    "scripts/add_customer_from_request.py",
+    "scripts/new_customer_issue.py",
+    "config/site_payload.json",
+    "tests/fixtures/site_payload/app_intake.py",
+)
+INTAKE_REHEARSAL_HINT = (
+    "Run python3 scripts/intake_rehearsal.py "
+    "--site-file tests/fixtures/site_payload/app_intake.py by hand."
+)
+
+
+def _last_nonempty_line(text):
+    lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
+def check_intake_rehearsal(root, repo_name):
+    """Run the intake rehearsal offline on a checkout that carries its files."""
+    root = os.path.abspath(root)
+    present = [
+        rel for rel in INTAKE_REHEARSAL_FILES if os.path.exists(os.path.join(root, rel))
+    ]
+    if not present:
+        return []
+    missing = [rel for rel in INTAKE_REHEARSAL_FILES if rel not in present]
+    if missing:
+        return [
+            (
+                "scripts/intake_rehearsal.py",
+                1,
+                "P1-P20",
+                "intake rehearsal cannot run: missing %s. Restore the file and rerun the checker."
+                % ", ".join(missing),
+            )
+        ]
+    script = os.path.join(root, "scripts", "intake_rehearsal.py")
+    site_file = os.path.join(root, "tests", "fixtures", "site_payload", "app_intake.py")
+    try:
+        result = subprocess.run(
+            [sys.executable, script, "--site-file", site_file],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except Exception as error:  # noqa: BLE001 - a check crash must become a finding
+        return [
+            (
+                "scripts/intake_rehearsal.py",
+                1,
+                "P1-P20",
+                "intake rehearsal could not run (%s). %s"
+                % (type(error).__name__, INTAKE_REHEARSAL_HINT),
+            )
+        ]
+    if result.returncode == 0:
+        return []
+    detail = (
+        _last_nonempty_line(result.stderr)
+        or _last_nonempty_line(result.stdout)
+        or "exit code %s with no message" % result.returncode
+    )
+    detail = " ".join(detail.split())
+    return [
+        (
+            "scripts/intake_rehearsal.py",
+            1,
+            "P1-P20",
+            "intake rehearsal failed: %s %s" % (detail, INTAKE_REHEARSAL_HINT),
+        )
+    ]
 
 
 def check_repo(
@@ -91,6 +168,7 @@ def check_repo(
         + check_privileged_writers.check_findings(root, repo_name)
         + check_roles_bot.check_findings(root, repo_name)
         + check_playwright_runner.check_findings(root, repo_name)
+        + check_intake_rehearsal(root, repo_name)
     )
     if include_state:
         findings += check_workflow_state.check_findings(root, repo_name)

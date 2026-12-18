@@ -17,6 +17,7 @@ ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, "scripts")
 sys.path.insert(0, SCRIPTS)
 
+import check_all  # noqa: E402
 import check_site_payload  # noqa: E402
 import intake_rehearsal  # noqa: E402
 
@@ -171,6 +172,53 @@ class IntakeRehearsalTest(unittest.TestCase):
             runbook = handle.read()
         self.assertIn("python3 scripts/intake_rehearsal.py", runbook)
         self.assertIn("Intake rehearsal", runbook)
+
+    def test_check_all_runs_intake_rehearsal_offline(self):
+        findings = check_all.check_intake_rehearsal(
+            ROOT, "KingVacua/pre-push-audit"
+        )
+        self.assertEqual(findings, [])
+
+    def test_check_all_source_calls_intake_rehearsal(self):
+        with open(os.path.join(SCRIPTS, "check_all.py"), encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertIn("check_intake_rehearsal(root, repo_name)", source)
+        self.assertIn("scripts/intake_rehearsal.py", source)
+
+    def test_check_all_fails_on_broken_payload_key(self):
+        temp_root = os.path.join(self.tmp.name, "repo-copy")
+        shutil.copytree(
+            ROOT,
+            temp_root,
+            ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache"),
+        )
+        intake_path = os.path.join(
+            temp_root, "scripts", "add_customer_from_request.py"
+        )
+        with open(intake_path, encoding="utf-8") as handle:
+            text = handle.read()
+        broken = text.replace(
+            'REQUEST_FIELDS = ("name", "email", "repository", "note")',
+            'REQUEST_FIELDS = ("name", "repository", "note")',
+        )
+        self.assertNotEqual(broken, text)
+        with open(intake_path, "w", encoding="utf-8") as handle:
+            handle.write(broken)
+        findings = check_all.check_repo(
+            temp_root,
+            "KingVacua/pre-push-audit",
+            include_state=False,
+            include_freshness=False,
+        )
+        rehearsal = [
+            finding
+            for finding in findings
+            if finding[2] == "P1-P20"
+            and "intake rehearsal failed" in finding[3]
+        ]
+        self.assertTrue(rehearsal, findings)
+        self.assertEqual(rehearsal[0][0], "scripts/intake_rehearsal.py")
+        self.assertIn("email", rehearsal[0][3])
 
 
 if __name__ == "__main__":
