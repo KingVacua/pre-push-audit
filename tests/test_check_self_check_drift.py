@@ -184,6 +184,37 @@ class DriftTest(unittest.TestCase):
     def test_accepts_a_repo_without_a_template(self):
         self.assertEqual(drift.check(self.repo, self.canonical, "o/r"), [])
 
+    def test_app_script_named_self_check_without_template_is_skipped(self):
+        self.write("scripts/self_check.py", "def main():\n    pass\n")
+        self.write("tests/test_self_check.py", "class AppTest:\n    pass\n")
+        self.assertEqual(drift.check(self.repo, self.canonical, "o/r"), [])
+
+    def test_scripts_copy_is_checked_when_the_self_check_workflow_exists(self):
+        self.workflow()
+        self.write("scripts/self_check.py", TEMPLATE + "\n# stale copy\n")
+        found = drift.check(self.repo, self.canonical, "o/r")
+        self.assertTrue(
+            any(
+                line.startswith("o/r/scripts/self_check.py:")
+                and "differs from the canonical copy" in line
+                for line in found
+            ),
+            found,
+        )
+
+    def test_app_script_still_fails_when_contract_requires_self_check(self):
+        self.write("scripts/self_check.py", "def main():\n    pass\n")
+        contract = self.contract(["self-check"])
+        found = drift.check(self.repo, self.canonical, "o/r", contract)
+        self.assertTrue(
+            any(
+                "o/r/.github/self-check/self_check.py:1: P22 " in line
+                and "is missing" in line
+                for line in found
+            ),
+            found,
+        )
+
     def test_flags_a_missing_template_when_the_contract_requires_self_check(self):
         contract = self.contract(["self-check"])
         found = drift.check(self.repo, self.canonical, "o/r", contract)

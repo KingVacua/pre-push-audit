@@ -267,11 +267,11 @@ This page lists every known failure, what you see, what to check first, and what
 - Fix in repo: `roles.json`, `scripts/check_all.py`, `scripts/check_roles_bot.py`, `.github/workflows/check-workflows.yml` and 4 more in the entry
 - Can it wait: ask Buffy
 
-### K-40 - P46 flagged an app self-check script with no self-heal workflow
-- What you see: P46 flagged an app self-check script with no self-heal workflow.
-- Check first: 1) Open run 50220057457 (step `Check every repository`). 2) Run `python3 scripts/check_self_check_guard.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `scripts/self_check.py`, `.github/workflows/self-check.yml`.
+### K-40 - P46 and P22 flagged an app self-check script with no self-heal workflow
+- What you see: P46 and P22 flagged an app self-check script with no self-heal workflow.
+- Check first: 1) Open run 50220057457 (step `Check every repository`). 2) Run `python3 scripts/check_self_check_guard.py <repo-root> --repo-name KingVacua/<repo>` and `python3 scripts/check_self_check_drift.py <repo-root> --canonical scripts/self_check.py --contract contract/contract.json --repo-name KingVacua/<repo>`. 3) Check `.github/workflows/self-check.yml`, `.github/self-check/self_check.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/check_self_check_guard.py`, `scripts/self_check.py`, `.github/workflows/self-check.yml`, `.github/self-check/self_check.py` and 2 more in the entry
+- Fix in repo: `scripts/check_self_check_guard.py`, `scripts/self_check.py`, `.github/workflows/self-check.yml`, `.github/self-check/self_check.py` and 5 more in the entry
 - Can it wait: ask Buffy
 
 ## Secrets or settings only you can create

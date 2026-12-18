@@ -84,7 +84,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `reports/guard-breaks-2026-12-17.md` | Guard break audit: every P rule and wired checker with the break test that makes it fail and the damage it simulates; `tests/test_guard_breaks.py` fails when a rule or wired checker has no passing break row or its test is missing |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
-| `scripts/check_self_check_drift.py` | Self-check template guard — rule P22: every repo's self-check template must match the canonical copy and render its committed workflow |
+| `scripts/check_self_check_drift.py` | Self-check template guard — rule P22: every repo's self-check template must match the canonical copy and render its committed workflow; skips an app-only `scripts/self_check.py` (K-40) |
 | `scripts/check_ci_audit_drift.py` | Root template guard — rule P23: every action pin in `ci-audit.yml` must match the canonical workflows |
 | `scripts/check_action_pin_agreement.py` | Workflow pin guard — rule P24: every action in the canonical workflows uses one SHA in all of them |
 | `scripts/check_workflow_state.py` | Workflow state guard — rule P25: every canonical workflow declares a backed-up purpose and state |
@@ -175,7 +175,9 @@ both compare one file with the canonical copy in this repo, and the nightly run 
 P22 is in `scripts/check_self_check_drift.py`; it compares every repo's self-check template
 copy with the canonical `scripts/self_check.py` in this repo, renders the template
 against that repo's committed `.github/workflows/self-check.yml`, and requires the copy
-for every repo the contract marks with the `self-check` need.
+for every repo the contract marks with the `self-check` need. A repo without
+`.github/workflows/self-check.yml`, `.github/self-check/self_check.py` or the contract
+`self-check` need skips an app-only `scripts/self_check.py` (K-40).
 P23 is in `scripts/check_ci_audit_drift.py`; it compares every action pin in a repo's root
 `ci-audit.yml` with the pins for the same action in its `.github/workflows/*.yml` files, so the
 root template cannot go stale when Dependabot updates a canonical workflow.
@@ -425,7 +427,7 @@ updates the issue.
 | P19 | Every `uses:` pinned to a SHA carries the release in a comment, for example `# v4.2.2`. |
 | P20 | Every test class and test function in a repo is one the runner collects: a class starts with `Test` or subclasses `unittest.TestCase`, and a test function sits in a `test_*.py` or `*_test.py` file. |
 | P21 | StepOne's `scripts/check_workflows.py` matches the canonical copy, and it is present. A check that cannot run fails the nightly run (`check_checker_drift.py`). |
-| P22 | Every repo with a self-check template has a copy that matches the canonical `scripts/self_check.py`, and it renders the same `.github/workflows/self-check.yml` as its committed file; every repo the contract marks with the `self-check` need must have the template. A check that cannot run fails the nightly run (`check_self_check_drift.py`). |
+| P22 | Every repo with a self-check template has a copy that matches the canonical `scripts/self_check.py`, and it renders the same `.github/workflows/self-check.yml` as its committed file; every repo the contract marks with the `self-check` need must have the template. Repos without a self-check workflow, `.github/self-check/self_check.py` or that need skip an app-only `scripts/self_check.py` (K-40). A check that cannot run fails the nightly run (`check_self_check_drift.py`). |
 | P23 | Every action pin in the root `ci-audit.yml` template is a full 40-character SHA and matches the pin for that action in the canonical `.github/workflows` files. A check that cannot run fails the nightly run (`check_ci_audit_drift.py`). |
 | P24 | Every action used in the canonical `.github/workflows` files is pinned to one full 40-character lowercase SHA in all of them, even when the root `ci-audit.yml` template does not use that action. A check that cannot run fails the nightly run (`check_action_pin_agreement.py`). |
 | P25 | Every canonical workflow declares a one-line `# Purpose:` and a `# State: live`, `gated` or `parked` in its own file. A `live` workflow has a trigger other than only `workflow_dispatch`; a `gated` workflow names its switch or secret in `# Gate:`; a `parked` workflow names what would bring it back in `# Bring back:`. An explicit exemption in `.github/workflow-state-exemptions.txt` (`workflow | reason`) passes. A check that cannot run fails the nightly run (`check_workflow_state.py`). |
