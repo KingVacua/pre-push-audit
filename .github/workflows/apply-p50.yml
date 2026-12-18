@@ -33,12 +33,8 @@ jobs:
           ) > /tmp/apply.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            cp /tmp/apply.log p50-error.txt
-            git add p50-error.txt
-            git commit -m "Record P50 apply error" || true
-            git push origin HEAD:temp/apply-p50 || true
+            msg=$(tail -n 12 /tmp/apply.log | tr '\n' ' ' | cut -c1-1000)
+            echo "::error title=apply-p50::$msg"
             cat /tmp/apply.log
             exit "$code"
           fi
