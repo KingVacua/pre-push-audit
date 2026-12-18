@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the self-check workflow template and scripts (rule P46).
 
-This covers causes K-34 and K-38.
+This covers causes K-34, K-38 and K-40.
 
 - K-34: every `self_check.py` copy must pick the dispatch target from the
   workflow `file` field, not the display `name`. In this repository,
@@ -10,8 +10,12 @@ This covers causes K-34 and K-38.
 - K-38: every local `.github/self-check/*.py` script used by a repository's
   `self-check.yml` must exist. When `self-check.yml` stages `status`, some step
   or the script must create the status folder before the first commit.
+- K-40: a repository without `self-check.yml` or `.github/self-check/` is not
+  checked here, so an app script named `scripts/self_check.py` is not mistaken
+  for the self-heal template.
 
-Repositories without a `self-check.yml` or a self-check script are skipped.
+Repositories without a `self-check.yml` or `.github/self-check/self_check.py`
+are skipped.
 Plain Python 3, no third-party packages.
 
 Usage:
@@ -37,7 +41,7 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 RULE = "P46"
-CAUSE = "K-34 and K-38"
+CAUSE = "K-34, K-38 and K-40"
 CONTRACT = os.path.join("contract", "contract.json")
 
 SELF_WORKFLOW = os.path.join(".github", "workflows", "self-check.yml")
@@ -160,7 +164,10 @@ def _check_repo(root, repo_name):
     has_workflow = os.path.isfile(workflow_path)
     has_script = os.path.isfile(os.path.join(root, SELF_SCRIPT))
     has_canonical = os.path.isfile(os.path.join(root, CANONICAL_SCRIPT))
-    if not (has_workflow or has_script or has_canonical):
+    # The canonical scripts/self_check.py is the template source only when the
+    # repository also has the self-check workflow or its local copy. An app
+    # script with the same name is not the self-heal template (K-40).
+    if not (has_workflow or has_script):
         return findings
 
     refs = []

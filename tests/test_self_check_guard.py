@@ -160,6 +160,25 @@ class SelfCheckGuardTest(unittest.TestCase):
         rules = {item[2] for item in check_all.check_repo(self.tmp, "o/r")}
         self.assertIn("P46", rules)
 
+    def test_app_script_named_self_check_without_template_is_skipped(self):
+        self.write("scripts/self_check.py", "def main():\n    pass\n")
+        self.write("tests/test_self_check.py", "class AppTest:\n    pass\n")
+        self.assertEqual(self.check(), [])
+
+    def test_canonical_script_in_template_repo_still_fails_k34(self):
+        self.fixture(with_canonical=True)
+        self.write("scripts/self_check.py", "pass\n")
+        found = self.check()
+        self.assertTrue(
+            any(
+                "scripts/self_check.py" in item
+                and "no workflow dispatch URL" in item
+                and "K-34" in item
+                for item in found
+            ),
+            found,
+        )
+
     def test_self_break_own_canonical_script_fails_k34(self):
         shutil.copy(
             os.path.join(ROOT, ".github", "workflows", "self-check.yml"),
