@@ -41,6 +41,10 @@ WAITING = "waiting for a first report"
 NEEDS_ACCESS = "needs access"
 READY = "ready to send"
 STATES = (WAITING, NEEDS_ACCESS, READY)
+# Service request contract with the public site. The site sends the four form
+# fields; the intake workflow keeps the optional site_reference_id.
+REQUEST_FIELDS = ("name", "email", "repository", "note")
+OPTIONAL_REQUEST_FIELDS = ("site_reference_id",)
 EXAMPLE_PREFIX = "EXAMPLE-"
 REPOSITORY_LINE = re.compile(r"(?m)^-\s*Repository:\s*(.*?)\s*$")
 

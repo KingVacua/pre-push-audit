@@ -758,3 +758,23 @@ Did not work: ignoring Dependabot pull requests or removing workflow updates fro
 Guard: P49
 
 Prevention (K-39): when a repository runs `scripts/roles_check.py` and has `.github/dependabot.yml` (or `.github/dependabot.yaml`), add `dependabot[bot]` to `roles.json` with a role that grants `*` (editor or founder). Do not remove workflow updates from Dependabot to silence the failure. Run `python3 scripts/check_roles_bot.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones` after a roles or Dependabot change; P49 fails a repository with both files when `dependabot[bot]` is absent or its role lacks `*`.
+
+## 2026-12-18 - P46 flagged an app self-check script with no self-heal workflow (K-40) - vacua-site, pre-push-audit
+
+Seen: 2026-12-18
+
+Symptom: the `workflow checker` failed in `Check every repository` on `main` after commit `76c8bec` with P46 findings for `KingVacua/vacua-site/scripts/self_check.py` and `KingVacua/vacua-site/tests/test_self_check.py`.
+
+Status: closed.
+
+Cause (K-40): `scripts/check_self_check_guard.py` treated any `scripts/self_check.py` as the self-heal template. `KingVacua/vacua-site` has no `.github/workflows/self-check.yml` and no `.github/self-check/self_check.py`; its `scripts/self_check.py` runs the site's own checks and `tests/test_self_check.py` tests that runner. The guard reported a missing workflow dispatch URL and a missing display-name regression test that do not belong to the site app.
+
+Evidence: `pre-push-audit` `workflow checker` run 50220057457, job 154885153990, commit 76c8bec240c85c037cf1372fdda27ad6bc9d4d44, step `Check every repository`, ended with exit code 1. Running `python3 scripts/check_all.py <vacua-site-clone> --repo-name KingVacua/vacua-site --skip-p25 --skip-p26` at site main `371c37e687bbc57c10c87af9a461fdb409bd663f` reported `KingVacua/vacua-site/scripts/self_check.py:1: P46 no workflow dispatch URL found in the script` and `KingVacua/vacua-site/tests/test_self_check.py:1: P46 test test_a_display_name_with_a_space_never_reaches_the_url is missing`. The site repo was not edited.
+
+Fixed by: `scripts/check_self_check_guard.py` now checks the canonical `scripts/self_check.py` only when the repository has `.github/workflows/self-check.yml` or `.github/self-check/self_check.py`; a repository with only an app script named `scripts/self_check.py` is skipped. Template copies are still checked for the dispatch URL, display-name test and status-folder creation. Tests in `tests/test_self_check_guard.py` cover the app-script skip and a broken canonical script in a template repository.
+
+Did not work: matching every file named `scripts/self_check.py` as the self-heal template made a valid site check look broken and did not catch a real self-check copy.
+
+Guard: P46
+
+Prevention (K-40): a check about the self-heal template applies only to repositories that have `.github/workflows/self-check.yml` or `.github/self-check/self_check.py`; do not match another repository's app script by its filename. Run `python3 scripts/check_self_check_guard.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones` after a self-check script or test change. P46 fails a template copy with no workflow dispatch URL or missing display-name test, and skips an app-only `scripts/self_check.py`.
