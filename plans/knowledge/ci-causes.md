@@ -989,7 +989,7 @@ Status: closed.
 
 Cause (K-51): the temporary apply workflow decoded a base64-compressed patch bundle, and the bundle payload was corrupt or truncated. Possible causes checked: (1) truncated or corrupted base64/gzip/xz payload in the branch file; (2) the workflow used the wrong decoder or compression flag; (3) the source file was empty or missing a required tool. Evidence picks (1): the logs show gzip format/CRC/length errors and `binascii.Error: Incorrect padding` on the same bundle pipeline, and `base64 -d /tmp/arrears.b64` and `/tmp/followup.b64` report `FAILED` while the decoder commands (`gunzip`, `xz -dc`) are present.
 
-Evidence: runs 49993327022, 49993141818, 49993005537, 49992667813 and 49992455511 (gzip format), 49997469670, 49997398336 and 49997325436 (unexpected end), 49721996491 and 50022759474 (`base64 -d` FAILED), 50014114827 (`Incorrect padding`), and 50031800043 (CRC/length errors).
+Evidence: runs 49993327022, 49993141818, 49993005537, 49992667813 and 49992455511 (gzip format), 49997469670, 49997398336 and 49997325436 (unexpected end), 49721996491 and 50022759474 (`base64 -d` FAILED), 50014114827 (`Incorrect padding`), 50031800043 (CRC/length errors), and 50238186167 (`base64: error: invalid input`).
 
 Fixed by: `scripts/red_runs.py` matches the gzip, padding and base64 FAILED lines and names K-51; fixture `tests/fixtures/red_runs/causes_closeout` covers it. The temporary workflows were removed with their branches; no check was weakened.
 
@@ -1009,7 +1009,7 @@ Status: closed.
 
 Cause (K-52): the apply script tried to apply a patch or replace expected text that did not match the branch checkout. Possible causes checked: (1) the patch was generated against a different base and files changed since; (2) the temporary checkout had a modified or untracked patch file that blocked cleanup; (3) the apply script's expected text was stale. Evidence picks each per run: `.p41-patch-1.b64` had local modifications; `docs/OPERATIONS.md:6` patch failed and did not apply; `missing expected text: against rules P1-P39` came from the script's own check; the logs show no missing git or patch tool.
 
-Evidence: runs 49996822769, 49997871776, 49993327168, 49993140258, 49993005727, 49992667832 and 50026510701.
+Evidence: runs 49996822769, 49997871776, 49993327168, 49993140258, 49993005727, 49992667832 and 50026510701, plus 50225809164 (`error: No valid patches in input (allow with "--allow-empty")` after downloading a patch from tmpfiles.org).
 
 Fixed by: `scripts/red_runs.py` matches local-modification, patch-failure and missing-expected-text lines and names K-52; fixture `tests/fixtures/red_runs/causes_closeout` covers it. The temporary apply branches are gone; no check was weakened.
 
@@ -1069,7 +1069,7 @@ Status: closed.
 
 Cause (K-55): a CI job invoked a test or script path that was not present on the branch commit. Possible causes checked: (1) the branch changed the workflow or added a call before adding/renaming the file; (2) the workflow had a wrong path or typo; (3) checkout ran in the wrong directory or was empty. Evidence picks (1)/(2): the error names the exact missing path, while other steps ran from the repository root and checkout succeeded; no checkout error appears.
 
-Evidence: runs 49727142992, 49727093387 and 49727024523 (`tests/test_host_ready.py`); 49747597736, 49745136475 and 49739731207 (`scripts/launch_report.py`, `env_check.py`, `launch_check.py`); 49742439127 (`tests/test_look.py`).
+Evidence: runs 49727142992, 49727093387 and 49727024523 (`tests/test_host_ready.py`); 49747597736, 49745136475 and 49739731207 (`scripts/launch_report.py`, `env_check.py`, `launch_check.py`); 49742439127 (`tests/test_look.py`); 50328790693 (GraphicNovel `1 problem(s): - .github/workflows/ci.yml runs 'scripts/issue_status.py', but that file does not exist`); and 50304083661 (RiftWardens `ERROR: Attempt to open script 'res://tests/play_through_check.gd' resulted in error 'File not found'`, also with gdscript lint/format K-65).
 
 Fixed by: `scripts/red_runs.py` matches pytest's missing-file line and Python's `can't open file ... [Errno 2]` line and names K-55; fixture `tests/fixtures/red_runs/causes_closeout` covers both. Added `scripts/check_workflow_paths.py` (P53) and wired it into `scripts/check_all.py` and the nightly workflow checker; fixtures in `tests/fixtures/workflow_paths` and `tests/test_workflow_paths.py` cover a missing script, missing prefixed paths, URLs, globs, variables, pattern values, quoted heredocs, generated temp files, working directories, `cd`, checkout folders and unparsable commands; `tests/test_guard_breaks.py` has a passing break row. The branch changes are gone; no check was weakened.
 
@@ -1129,7 +1129,7 @@ Status: closed.
 
 Cause (K-58): unittest discovery could not import the `tests` start directory on the old main commit. Possible causes checked: (1) the old commit lacked `tests/__init__.py` or the `tests` directory; (2) a branch deleted or moved tests; (3) the command ran from the wrong working directory. Evidence picks (1): both runs are older main commits (2026-12-15) whose later commits include the tests package, and the loader failed before finding any test; no branch deletion or working-directory error appears. The older report labelled them OLD-CANON-CI and OLD-PPA-WC-TEST.
 
-Evidence: runs 49240675226 (Canon `ci.yml`, commit `main`) and 49262575504 (pre-push-audit `check-workflows.yml`, commit `main`), log line `ImportError: Start directory is not importable: 'tests'`.
+Evidence: runs 49240675226 (Canon `ci.yml`, commit `main`) and 49262575504 (pre-push-audit `check-workflows.yml`, commit `main`), log line `ImportError: Start directory is not importable: 'tests'`; the follow-up adds run 50318020770 (workflow checker P52 finding `P52 unittest discover cannot recurse into tests below projects/BOOK-VACUA/ci_reporting because projects/BOOK-VACUA/ci_reporting/system_hygiene/__init__.py is missing`).
 
 Fixed by: `scripts/red_runs.py` matches the unittest discovery ImportError and names K-58; fixture `tests/fixtures/red_runs/causes_closeout` covers it. Added `scripts/check_unittest_discover.py` (P52) and wired it into `scripts/check_all.py` and the nightly workflow checker; fixtures in `tests/fixtures/unittest_discover` and `tests/test_unittest_discover.py` cover a missing `__init__.py` with a top-level directory, a nested test folder without `__init__.py`, a nested separate project with `pyproject.toml`, a passing `__init__.py` package, pytest-only and no-test directories, working directory and `cd`; `tests/test_guard_breaks.py` has a passing break row. Later main commits carry the tests package; no check was weakened.
 
@@ -1218,3 +1218,103 @@ Did not work: no code change could prevent a one-off upstream 502; rerunning lat
 Guard: manual - transient external gateway failure; no repository rule can prevent it.
 
 Prevention (K-62): none in repository code beyond keeping the scheduled request retryable; do not add a broad retry that hides a real 4xx or test failure.
+
+## 2026-12-18 - temporary apply workflow git bundle was missing or truncated (K-63) - pre-push-audit
+
+Seen: 2026-12-18
+
+Symptom: the temporary `apply-p50.yml` workflow failed while reconstructing or fetching its git bundle: `tail: cannot open 'p50-parts/part-*' for reading: No such file or directory`, `fatal: early EOF` / `error: index-pack died`, or `fatal: '/tmp/p50.bundle' does not appear to be a git repository`.
+
+Status: closed.
+
+Cause (K-63): the temporary apply workflow used git bundle part files under `p50-parts/` and fetched `/tmp/p50.bundle`, but the bundle was not present, empty or truncated. Possible causes checked: (1) the part files or glob were missing on the branch; (2) the base64-decoded bundle was truncated or corrupt; (3) a later workflow edit fetched the bundle without rebuilding it. Evidence picks each per run: run 50241425826 has no `p50-parts/part-*` files; 50241844000, 50241947468, 50242034304 and 50242117901 decode a bundle that git rejects with `fatal: early EOF` and `error: index-pack died`; 50242833607 runs `git fetch /tmp/p50.bundle` without creating the bundle and git says the path is not a git repository.
+
+Evidence: runs 50241425826 (`tail: cannot open 'p50-parts/part-*' for reading: No such file or directory`), 50241844000, 50241947468, 50242034304 and 50242117901 (`fatal: early EOF`, `error: index-pack died`), and 50242833607 (`fatal: '/tmp/p50.bundle' does not appear to be a git repository`).
+
+Fixed by: `scripts/red_runs.py` matches the missing part glob, early EOF/index-pack death and missing bundle lines and names K-63; fixture `tests/fixtures/red_runs/causes_followup` covers the shapes. The temporary apply branch is not on main; no check was weakened.
+
+Did not work: retrying `git fetch` with the same missing or truncated bundle failed the same way.
+
+Guard: manual - a temporary apply workflow must rebuild the complete git bundle in the same job and verify it before fetching; temporary apply workflows are removed after use, so no narrow repository rule applies.
+
+Prevention (K-63): build and verify the git bundle (`git bundle verify`) in the same job that fetches it, keep all part files in the branch and fail when the part glob is empty or the decoded bundle is empty; delete temporary apply workflows after use.
+
+## 2026-12-18 - temporary apply workflow hid its error behind a redirected subshell (K-64) - pre-push-audit
+
+Seen: 2026-12-18
+
+Symptom: temporary `apply-p50.yml` runs failed with `Process completed with exit code 1.` and no error message in the job log.
+
+Status: closed.
+
+Cause (K-64): the workflow ran `set -uo pipefail` inside a step whose outer shell was `/usr/bin/bash -e`; the subshell `( ... ) > /tmp/apply.log 2>&1` returned nonzero, so bash exited at that line before `code=$?` and `cat /tmp/apply.log` could run. Possible causes checked: (1) output was redirected to `/tmp/apply.log` while outer `-e` ended the step before printing it; (2) the bundle decode or fetch failed inside the subshell; (3) the push was rejected and hidden. Evidence picks (1): the log shows the redirected subshell and `##[error]Process completed with exit code 1.` with no other error text; the next workflow commit `Disable outer errexit in P50 apply workflow` changed the shell handling.
+
+Evidence: runs 50242370553 and 50242486865, step `Run set -uo pipefail`, log line `Process completed with exit code 1.` with no error message, and commit title `Disable outer errexit in P50 apply workflow` (run 50242667884) in the same temporary branch.
+
+Fixed by: `scripts/red_runs.py` matches the redirected `/tmp/apply.log` pattern and names K-64; fixture `tests/fixtures/red_runs/causes_followup` covers it. The temporary apply branch is not on main; no check was weakened.
+
+Did not work: adding logging while the outer shell still had `-e` left the log hidden and exited before printing it.
+
+Guard: manual - a temporary apply workflow must disable outer errexit around redirected commands and print the captured log; temporary apply workflows are removed after use.
+
+Prevention (K-64): use `set +e` around a redirected command, capture its exit code, print the captured log before exiting, and delete temporary apply workflows after use.
+
+## 2026-12-18 - GDScript lint or format check failed (K-65) - VacuaInterval-RiftWardens
+
+Seen: 2026-12-18
+
+Symptom: RiftWardens `godot.yml` `gdscript` job failed with `Failure: 574 problems found` and `24 files would be reformatted, 51 files would be left unchanged.`; the same run's `headless` job also failed with a missing `res://tests/play_through_check.gd` (K-55).
+
+Status: closed.
+
+Cause (K-65): the branch's GDScript files failed the `gdlint` and `gdformat --check` steps in the `gdscript` job. Possible causes checked: (1) the branch added or edited GDScript with lint/format violations; (2) the wrong gdtoolkit version or rule set ran; (3) the job checked generated files outside the branch change. Evidence picks (1): the log lists 574 `gdlint` problems in the branch scripts, including `Max allowed line length (100) exceeded (max-line-length)`, `Max allowed file lines num (1000) exceeded (max-file-lines)`, `Definition out of order in global scope (class-definitions-order)` and `more than 6 return statements (max-returns)`, and `gdformat --check game` reports 24 files would be reformatted; the local tools and commands ran to completion.
+
+Evidence: run 50304083661, `godot.yml` push on branch `play-through-piece-5`, commit `0365b90`; `2_gdscript.txt` log lines `Failure: 574 problems found`, `game/server/client.gd:1487: Error: Max allowed file lines num (1000) exceeded (max-file-lines)`, `24 files would be reformatted, 51 files would be left unchanged.`; the `headless` job also logged `ERROR: Attempt to open script 'res://tests/play_through_check.gd' resulted in error 'File not found'.` (K-55).
+
+Fixed by: `scripts/red_runs.py` matches the gdlint failure count, lint rule lines and gdformat summary and names K-65 before the generic Godot resource-leak and missing-script patterns; fixture `tests/fixtures/red_runs/causes_followup` covers it. The branch was not merged; no check was weakened.
+
+Did not work: running the headless check alone did not fix the style job; both jobs run in `godot.yml`.
+
+Guard: manual - the branch owner runs `gdformat` and `gdlint` (or the repository's GDScript style gate) before pushing; keep the workflow's existing gdtoolkit steps unchanged.
+
+Prevention (K-65): run the repository's `gdformat` and `gdlint` checks on changed GDScript before pushing, fix line length, file length, definition order and return-count findings, and add any new Godot test script named by the workflow in the same change (K-55).
+
+## 2026-12-18 - pre-push hook copies drifted from the canonical hook (K-66) - pre-push-audit, 16 repos, VacuaInterval-RiftWardens
+
+Seen: 2026-12-18
+
+Symptom: workflow checker runs on `main` failed with P10 findings: `KingVacua/<repo>/hooks/pre-push-audit.sh:...: P10 hooks/pre-push-audit.sh differs from the canonical copy`.
+
+Status: closed.
+
+Cause (K-66): after the canonical pre-push hook changed on main, repository hook copies did not match the canonical `hooks/pre-push-audit.sh`. Possible causes checked: (1) the canonical hook changed before its copies were synced; (2) a repository copy changed independently; (3) P10 compared the wrong files. Evidence picks (1)/(2): run 50234792109 reported 16 P10 differences (old copies 22871 bytes against canonical 26564 bytes); later runs reported RiftWardens copy 28733 bytes against canonical 26564 bytes; each finding names `hooks/pre-push-audit.sh` and the byte counts, and the current workflow checker on main is green.
+
+Evidence: runs 50234792109 (P10, 16 findings), 50319422271 (P10, 1 finding: `KingVacua/VacuaInterval-RiftWardens/hooks/pre-push-audit.sh:7: P10 hooks/pre-push-audit.sh differs from the canonical copy (28733 bytes here, 26564 bytes there).`) and 50321379573 (same RiftWardens finding).
+
+Fixed by: `scripts/red_runs.py` matches the P10 canonical-copy drift finding and names K-66; fixture `tests/fixtures/red_runs/causes_followup` covers it. The hook copies were synced on main (current workflow checker is green); no check was weakened.
+
+Did not work: leaving copies out of sync after the canonical hook change kept the workflow checker red.
+
+Guard: P10
+
+Prevention (K-66): when the canonical `hooks/pre-push-audit.sh` changes, copy it to every repository in the same change (or roll it back together) and run `python3 scripts/check_hook_drift.py` / the workflow checker before pushing; never weaken P10 to hide a drifted copy.
+
+## 2026-12-18 - site payload fixture was stale after a public intake change (K-67) - pre-push-audit
+
+Seen: 2026-12-18
+
+Symptom: `site-payload-drift.yml` failed on a push to `main` with `Site payload fixture stale for service-request: public KingVacua/vacua-site app/intake.py at main differs from tests/fixtures/site_payload/app_intake.py.`
+
+Status: closed.
+
+Cause (K-67): the pinned site payload fixture and manifest still named the previous `vacua-site` `app/intake.py` commit after the public file changed. Possible causes checked: (1) the public intake payload changed without refreshing the pinned fixture; (2) the check read the wrong branch or repo; (3) the pinned fixture or manifest was corrupted. Evidence picks (1): the check fetched public `KingVacua/vacua-site` `app/intake.py` at `main`, the fixture pin differed, and the payload key match line still passed; #156 merged the intake hardening and the fixture was refreshed in #158 (`ab86e92`).
+
+Evidence: run 50331035241, workflow `site-payload-drift.yml`, push on `main`, commit `2ccbc6b` (#156); job log line `Site payload fixture stale for service-request: public KingVacua/vacua-site app/intake.py at main differs from tests/fixtures/site_payload/app_intake.py.`; the same log says `Site payload matches customer intake for service-request: name, email, repository, note, site_reference_id.`
+
+Fixed by: `scripts/red_runs.py` matches the stale fixture line and names K-67; fixture `tests/fixtures/red_runs/causes_followup` covers it. `ab86e92` refreshed `tests/fixtures/site_payload/app_intake.py` and the manifest pin; no check was weakened.
+
+Did not work: keeping the old pinned fixture made the live check fail on every push that reached it.
+
+Guard: manual - the live `site-payload-drift` workflow runs `scripts/check_site_payload.py --live` on each push to `main` and daily; the owner must refresh the pinned fixture with the `docs/SERVICE-RUNBOOK.md` steps.
+
+Prevention (K-67): after a public change to `KingVacua/vacua-site` `app/intake.py`, refresh the pinned fixture and `config/site_payload.json` commit/blob pin in the same change, then run `python3 scripts/check_site_payload.py --live`; never weaken the live check to hide drift.
