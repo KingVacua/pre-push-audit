@@ -353,12 +353,12 @@ class KnowledgeCheckTest(unittest.TestCase):
         self.assertNotIn("Traceback", combined)
 
     def test_check_all_reports_a_rules_table_that_cannot_be_parsed(self):
-        self.write(self.rules, "# Rules\n\nThis is not a rule table.\n")
+        self.write(self.rules, "# Rules\n\n| P1 broken table\n")
         findings = check_all.check_repo(self.tmp, "KingVacua/pre-push-audit")
         p27 = [finding for finding in findings if finding[2] == "P27"]
         self.assertTrue(p27, findings)
         text = "\n".join(finding[3] for finding in p27)
-        self.assertIn("no P rule rows", text)
+        self.assertIn("cannot be parsed", text)
 
     def test_unicode_and_odd_markdown_are_not_missed(self):
         long_line = "x" * 100000
