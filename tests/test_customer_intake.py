@@ -212,7 +212,6 @@ class CustomerIntakeWorkflowTest(unittest.TestCase):
             "repository": "acme/widgets",
             "note": "Please check this.",
             "site_reference_id": "ref-123",
-            "unexpected": "ignored",
         }
         result = self.write_dispatch_request(payload)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -292,7 +291,12 @@ class CustomerIntakeWorkflowTest(unittest.TestCase):
         cases = [
             (
                 "bad repo address",
-                {"repository": "https://gitlab.com/acme/widgets"},
+                {
+                    "name": "Sam Reader",
+                    "email": "sam@example.com",
+                    "repository": "https://gitlab.com/acme/widgets",
+                    "note": "Please check this.",
+                },
                 "Refused: repository address must point to github.com.",
             ),
             (
@@ -308,7 +312,7 @@ class CustomerIntakeWorkflowTest(unittest.TestCase):
             (
                 "missing field",
                 {"name": "Sam", "email": "sam@example.com", "note": "Please check this."},
-                "Refused: repository address is empty.",
+                "Refused: service request is missing required key: repository.",
             ),
             (
                 "oversized note",
@@ -330,8 +334,10 @@ class CustomerIntakeWorkflowTest(unittest.TestCase):
                     elif os.path.exists(path):
                         os.remove(path)
                 written = self.write_dispatch_request(payload)
-                self.assertEqual(written.returncode, 0, written.stderr)
-                result = self.run_add_step()
+                if written.returncode != 0:
+                    result = written
+                else:
+                    result = self.run_add_step()
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(expected, result.stderr)
                 self.assertIn(expected, result.stderr.strip().splitlines())
@@ -344,6 +350,48 @@ class CustomerIntakeWorkflowTest(unittest.TestCase):
                             "customers",
                             "EXAMPLE-owner-EXAMPLE-repo",
                         )
+                    )
+                )
+
+    def test_drift_payload_is_refused_with_plain_line_and_no_folder(self):
+        base = {
+            "name": "Sam Reader",
+            "email": "sam@example.com",
+            "repository": "acme/widgets",
+            "note": "Please check this.",
+            "site_reference_id": "ref-123",
+        }
+        renamed = dict(base)
+        renamed.pop("email")
+        renamed["email_address"] = base["email"]
+        extra = dict(base)
+        extra["phone"] = "555-0100"
+        missing = dict(base)
+        missing.pop("note")
+        cases = (
+            ("renamed key", renamed, ("email", "email_address")),
+            ("extra key", extra, ("phone",)),
+            ("missing key", missing, ("note",)),
+        )
+        for label, payload, keys in cases:
+            with self.subTest(label=label):
+                for name in ("customers", "request.json"):
+                    path = os.path.join(self.workspace, name)
+                    if os.path.isdir(path):
+                        shutil.rmtree(path)
+                    elif os.path.exists(path):
+                        os.remove(path)
+                written = self.write_dispatch_request(payload)
+                self.assertNotEqual(written.returncode, 0, written.stdout)
+                line = written.stderr.strip()
+                self.assertEqual(len(line.splitlines()), 1, line)
+                self.assertTrue(line.startswith("Refused: "), line)
+                for key in keys:
+                    self.assertIn(key, line)
+                self.assertEqual(self.customer_folders(), [])
+                self.assertFalse(
+                    os.path.exists(
+                        os.path.join(self.workspace, "customers", "acme-widgets")
                     )
                 )
 

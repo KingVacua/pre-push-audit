@@ -6,9 +6,11 @@ Usage:
     python3 scripts/add_customer_from_request.py --repository owner/repo
 
 The request is one JSON object with `name`, `email`, `repository` and `note`
-fields, like one stored row from the vacua-site service request form. The
-repository address may be a GitHub URL, an `owner/repo` value, a URL with a
-trailing slash, or a URL ending in `.git`.
+fields, like one stored row from the vacua-site service request form. It may
+also have the optional `site_reference_id` field. A missing required key or an
+unknown key is refused with one plain line naming the key. The repository
+address may be a GitHub URL, an `owner/repo` value, a URL with a trailing
+slash, or a URL ending in `.git`.
 
 The script writes the same customer folder shape as the customer trial:
 `customers/<owner>-<repo>/README.md` and `customers/<owner>-<repo>/state.txt`.
@@ -298,6 +300,38 @@ def readme_text(repository, date):
     )
 
 
+def validate_request_keys(data):
+    """Refuse a request with a missing required key or an unknown key."""
+    if not isinstance(data, dict):
+        raise RequestError("Refused: the service request must be a JSON object.")
+    allowed = set(REQUEST_FIELDS) | set(OPTIONAL_REQUEST_FIELDS)
+    missing = [key for key in REQUEST_FIELDS if key not in data]
+    extra = sorted(key for key in data if key not in allowed)
+    if missing and extra:
+        raise RequestError(
+            "Refused: service request has missing key: %s and extra key: %s."
+            % (", ".join(missing), ", ".join(extra))
+        )
+    if missing:
+        if len(missing) == 1:
+            raise RequestError(
+                "Refused: service request is missing required key: %s."
+                % missing[0]
+            )
+        raise RequestError(
+            "Refused: service request is missing required keys: %s."
+            % ", ".join(missing)
+        )
+    if extra:
+        if len(extra) == 1:
+            raise RequestError(
+                "Refused: service request has extra key: %s." % extra[0]
+            )
+        raise RequestError(
+            "Refused: service request has extra keys: %s." % ", ".join(extra)
+        )
+
+
 def load_request(path):
     """Read one stored service request JSON object from a file or stdin."""
     try:
@@ -308,9 +342,8 @@ def load_request(path):
                 data = json.load(handle)
     except (OSError, json.JSONDecodeError) as error:
         raise RequestError("Refused: cannot read service request: %s" % error) from error
-    if not isinstance(data, dict):
-        raise RequestError("Refused: the service request must be a JSON object.")
-    repository = data.get("repository") or data.get("repo") or ""
+    validate_request_keys(data)
+    repository = data.get("repository") or ""
     cleaned = clean_repository_address(repository)
     slug = customer_scan.report_slug(cleaned)
     if slug.upper().startswith(EXAMPLE_PREFIX):
