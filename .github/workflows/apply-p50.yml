@@ -1,0 +1,29 @@
+# Purpose: Apply the P50 guard branch from uploaded bundle parts.
+# State: live
+name: apply p50
+
+on:
+  push:
+    branches: [temp/apply-p50]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Rebuild bundle and push branch
+        run: |
+          set -euo pipefail
+          for f in p50-parts/part-*; do tail -n +2 "$f"; done | base64 -d > /tmp/p50.bundle
+          git fetch /tmp/p50.bundle refs/heads/fix/p50-playwright-runner-guard:refs/heads/fix/p50-playwright-runner-guard
+          test "$(git rev-parse refs/heads/fix/p50-playwright-runner-guard)" = "84214e8c898d0181390ea5c0c249f3c4bbe2ea63"
+          git push origin refs/heads/fix/p50-playwright-runner-guard:refs/heads/fix/p50-playwright-runner-guard
