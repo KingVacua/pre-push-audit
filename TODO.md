@@ -1,7 +1,7 @@
 # To-do list
 
 Project: the KingVacua GitHub repositories. 18 repos, branch main, owner KingVacua.
-Kept for Jermont Powell. Last update: 2026-12-17.
+Kept for Jermont Powell. Last update: 2026-12-18.
 
 This file is public on purpose, so a research tool such as Perplexity can read it at:
 https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
@@ -12,7 +12,7 @@ Do these first: 48, 49, 50, 51. Then start at item 1.
 
 - [ ] 1. Set the contact address in `app/content.py`. Why: the contact page and security.txt show `contact@example.com` until this is real. Do: in `KingVacua/vacua-site`, edit `app/content.py` `contact.address` to your real email, remove the `TODO` comment, commit, and deploy.
 - [ ] 2. Set the site domain line in `app/content.py`. Why: the site, sitemap and mail links use `site.domain`. Do: set `site.domain` to `vacuainterval.com`, remove the `TODO` comment, commit, and deploy.
-- [ ] 3. Match the privacy page to the app. Why: the privacy page must say what the app really does. Do: open `/privacy`; make sure it says the email is kept, one confirmation mail is sent, the link removes the row, and there are no accounts or payments; if not, edit `app/content.py` under `privacy`, commit, and deploy.
+- [x] 3. Done: the privacy page matches the app in `KingVacua/vacua-site` PR #47 (`7d1ea4e`). Why: the privacy page must say what the app really does. Do: nothing.
 - [ ] 4. Apply the Render blueprint and create the database. Why: the site needs the web service and Postgres before it can start. Do: sign in to Render (or create an account), open https://dashboard.render.com/blueprints, click New Blueprint Instance, choose `KingVacua/vacua-site`, branch `main`, click Apply; wait for `vacua-waitlist` and `vacua-site`.
 - [ ] 5. Check `VACUA_SECRET_KEY` in Render. Why: the app stops at start without a 16+ character signing key. Do: Render → `vacua-site` → Environment; if missing, click Generate to make a key; save.
 - [ ] 6. Set `VACUA_BASE_URL` in Render. Why: mail and sitemap links need the public address. Do: Render → `vacua-site` → Environment → `VACUA_BASE_URL` = `https://vacuainterval.com` (or the onrender address until the domain is live); save.
