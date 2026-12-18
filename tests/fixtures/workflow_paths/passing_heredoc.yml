@@ -1,0 +1,26 @@
+# Purpose: Fixture for P53: quoted heredoc bodies and generated temp files pass.
+# State: live
+name: Fixture quoted heredoc temp files
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write a temporary script in a quoted heredoc
+        run: |
+          cat > generated_check.sh <<'EOF'
+          python3 scripts/does_not_exist.py
+          pytest tests/does_not_exist.py
+          EOF
+          bash generated_check.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          Path("generated_script.py").write_text("print('scripts/does_not_exist.py')")
+          PY
+          python3 generated_script.py
+          python3 - <<'PY' > tests/generated_report.txt
+          print("tools/does_not_exist.sh")
+          PY

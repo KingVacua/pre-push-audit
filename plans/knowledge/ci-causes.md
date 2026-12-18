@@ -1071,13 +1071,13 @@ Cause (K-55): a CI job invoked a test or script path that was not present on the
 
 Evidence: runs 49727142992, 49727093387 and 49727024523 (`tests/test_host_ready.py`); 49747597736, 49745136475 and 49739731207 (`scripts/launch_report.py`, `env_check.py`, `launch_check.py`); 49742439127 (`tests/test_look.py`).
 
-Fixed by: `scripts/red_runs.py` matches pytest's missing-file line and Python's `can't open file ... [Errno 2]` line and names K-55; fixture `tests/fixtures/red_runs/causes_closeout` covers both. The branch changes are gone; no check was weakened.
+Fixed by: `scripts/red_runs.py` matches pytest's missing-file line and Python's `can't open file ... [Errno 2]` line and names K-55; fixture `tests/fixtures/red_runs/causes_closeout` covers both. Added `scripts/check_workflow_paths.py` (P53) and wired it into `scripts/check_all.py` and the nightly workflow checker; fixtures in `tests/fixtures/workflow_paths` and `tests/test_workflow_paths.py` cover a missing script, missing prefixed paths, URLs, globs, variables, pattern values, quoted heredocs, generated temp files, working directories, `cd`, checkout folders and unparsable commands; `tests/test_guard_breaks.py` has a passing break row. The branch changes are gone; no check was weakened.
 
 Did not work: rerunning the workflow did not add the missing file.
 
-Guard: manual - add or restore the named file, or change the workflow to call a path that exists on the branch.
+Guard: P53
 
-Prevention (K-55): run the workflow command and check the named test/script path exists in the commit before pushing; keep the workflow change and file addition in the same commit.
+Prevention (K-55): run the workflow command and check the named test or script path exists in the commit before pushing; keep the workflow change and file addition in the same commit. Run `python3 scripts/check_workflow_paths.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones` after changing a workflow command; P53 fails a run command that names a missing repository script or test path.
 
 ## 2026-12-18 - CI docs truth or wiring check failed on a branch (K-56) - VacuaInterval-GraphicNovel
 

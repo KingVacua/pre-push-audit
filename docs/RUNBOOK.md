@@ -381,9 +381,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-55 - CI job referenced a test or script path not in the branch
 - What you see: CI job referenced a test or script path not in the branch.
-- Check first: 1) Check `tests/test_host_ready.py`. 2) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`.
+- Check first: 1) Check `tests/test_host_ready.py`. 2) Run `python3 scripts/check_workflow_paths.py <repo-root> --repo-name KingVacua/<repo>`. 3) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`
+- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`, `scripts/check_workflow_paths.py`, `scripts/check_all.py` and 3 more in the entry
 - Can it wait: ask Buffy
 
 ### K-56 - CI docs truth or wiring check failed on a branch

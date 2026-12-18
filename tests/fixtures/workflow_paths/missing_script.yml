@@ -1,0 +1,13 @@
+# Purpose: Fixture for P53: a workflow that calls a missing script fails.
+# State: live
+name: Fixture missing workflow script
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call missing script
+        run: python3 scripts/does_not_exist.py
