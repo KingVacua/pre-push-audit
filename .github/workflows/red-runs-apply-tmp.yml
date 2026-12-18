@@ -20,7 +20,7 @@ jobs:
       - name: Apply archive
         run: |
           set -euo pipefail
-          curl -fsSL "https://tmpfiles.org/dl/wxAnBtHwHCDD/red-runs-followup-changes.tar.gz" -o /tmp/changes.tar.gz
+          curl -fsSL "https://tmpfiles.org/dl/1797612993.2c19219d35b1b070/wxAnBtHwHCDD/red-runs-followup-changes.tar.gz" -o /tmp/changes.tar.gz
           tar -xzf /tmp/changes.tar.gz
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
