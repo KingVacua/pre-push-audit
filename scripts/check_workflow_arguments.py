@@ -75,8 +75,17 @@ class Skip(Exception):
 
 
 class ParserModel:
-    def __init__(self):
+    def __init__(self, add_help=True):
         self.options = {}
+        if add_help:
+            help_spec = {
+                "mode": "none",
+                "count": 0,
+                "required": False,
+                "help": True,
+            }
+            self.options["-h"] = help_spec
+            self.options["--help"] = help_spec
         self.positionals = []
         self.subcommands = {}
         self.has_subparsers = False
@@ -249,7 +258,13 @@ def load_model(path):
                     raise Unsupported("ArgumentParser target is not a name")
                 if target.id in models:
                     raise Unsupported("parser variable reused")
-                model = ParserModel()
+                add_help = True
+                for keyword in call.keywords:
+                    if keyword.arg == "add_help":
+                        add_help = _literal(keyword.value)
+                        if not isinstance(add_help, bool):
+                            raise Unsupported("non-boolean add_help")
+                model = ParserModel(add_help=add_help)
                 models[target.id] = model
                 roots.append(model)
                 continue
@@ -294,13 +309,18 @@ def load_model(path):
                 if not isinstance(name, str) or not name:
                     raise Unsupported("add_parser name is not a string")
                 names = [name]
+                add_help = True
                 for keyword in call.keywords:
                     if keyword.arg == "aliases":
                         aliases = _literal(keyword.value)
                         if not isinstance(aliases, (list, tuple)):
                             raise Unsupported("add_parser aliases are not a list")
                         names.extend(str(alias) for alias in aliases)
-                child = ParserModel()
+                    elif keyword.arg == "add_help":
+                        add_help = _literal(keyword.value)
+                        if not isinstance(add_help, bool):
+                            raise Unsupported("non-boolean add_help")
+                child = ParserModel(add_help=add_help)
                 for alias in names:
                     parent_model.subcommands[alias] = child
                 models[target.id] = child
@@ -650,6 +670,8 @@ def _validate_parser(
             inline = token.startswith("--") and "=" in token
             name = token.split("=", 1)[0] if inline else token
             option = _lookup_option(model, name)
+            if option is not None and option.get("help"):
+                return []
             if option is None:
                 # A top-level parser option after the subcommand is the
                 # exact K-18 mistake, even though the subparser rejects it.
@@ -807,6 +829,8 @@ def _validate_command(model, args, command):
                 inline = token.startswith("--") and "=" in token
                 name = token.split("=", 1)[0] if inline else token
                 option = _lookup_option(root, name)
+                if option is not None and option.get("help"):
+                    return []
                 if option is None:
                     if not name.startswith("--"):
                         raise Skip()
