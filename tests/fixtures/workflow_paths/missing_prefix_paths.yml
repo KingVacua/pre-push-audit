@@ -1,0 +1,19 @@
+# Purpose: Fixture for P53: every contract path prefix must exist in the repo.
+# State: live
+name: Fixture missing prefixed paths
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call missing prefixed paths
+        run: |
+          python3 tests/missing_test.py
+          bash tools/missing.sh
+          ls projects/missing-project
+          python3 game/missing.gd
+          node app/missing
+          bash hooks/missing.sh

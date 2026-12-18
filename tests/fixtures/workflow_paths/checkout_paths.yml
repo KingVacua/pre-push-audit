@@ -1,0 +1,27 @@
+# Purpose: Fixture for P53: same-repo checkout folders map to the repo root.
+# State: live
+name: Fixture checkout folders
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: working
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: KingVacua/VacuaInterval-Canon
+          path: canon
+          persist-credentials: false
+      - name: Run a script in the same-repo checkout folder
+        run: python3 working/scripts/real.py
+      - name: Run a script with a checkout working directory
+        working-directory: working
+        run: python3 scripts/real.py
+      - name: Refer to another repository's checkout folder
+        run: python3 canon/scripts/not_here.py

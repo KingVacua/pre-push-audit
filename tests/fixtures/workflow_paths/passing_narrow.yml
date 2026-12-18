@@ -1,0 +1,25 @@
+# Purpose: Fixture for P53: URLs, globs, variables, modules and tools pass.
+# State: live
+name: Fixture narrow passing commands
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run safe commands
+        run: |
+          python3 -m pytest -q
+          ruff check .
+          python3 scripts/real.py
+          bash scripts/*.sh
+          python3 "$ROOT/scripts/missing.py"
+          python3 $SCRIPT_PATH
+          curl https://example.com/scripts/missing.py
+          python3 scripts/real.py --url https://example.com/tests/missing.sh
+          python3 -m unittest discover -s tests -p 'test_missing.py'
+          python3 -c "print('scripts/does_not_exist.py')"
+          bash -c 'python3 scripts/does_not_exist.py'
+          echo "https://example.com/tools/missing.sh"
