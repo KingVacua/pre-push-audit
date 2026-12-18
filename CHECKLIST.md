@@ -1,6 +1,6 @@
 # Pre-Push Audit Checklist — VacuaInterval
 
-Every push to a GitHub remote must clear all five automated gates below before
+Every push to a GitHub remote must clear all six automated gates below before
 it leaves the machine. The hook enforces them; this checklist is the human
 review layer that mirrors it. If any item fails, the push is blocked — fix it
 or use the documented break-glass path with explicit approval.
@@ -14,6 +14,7 @@ or use the documented break-glass path with explicit approval.
 | 3 | Branch divergence | `git rev-list --left-right --count remote...local` is behind 0; if behind, a trial merge tells you whether pulling will conflict | Behind the remote at all |
 | 4 | Linters | `npm run lint` / eslint / prettier / ruff / flake8 / golangci-lint / `go vet` / shellcheck — scoped to the files actually being pushed | Any linter exits non-zero |
 | 5 | Test suite | `npm test` (CI=true) / `make test` / `pytest -q` / `go test ./...` / `cargo test`, auto-detected, with timeout | Any test failure or timeout |
+| 6 | Headless Godot checks | When both game check scripts are present and `GODOT_BIN`, `godot` or `godot4` is available, runs the play-through and play-guide drift checks | Any check fails or times out; skipped with a plain line when the scripts or Godot are absent |
 
 ## Human review (before approving the push)
 

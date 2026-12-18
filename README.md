@@ -1,8 +1,9 @@
 # Pre-Push Audit Gate — VacuaInterval
 
 A Git `pre-push` hook that blocks any push until the repository passes a
-five-point audit: merge-conflict state, working-tree cleanliness, branch
-divergence against the remote, linters, and the local test suite.
+six-point audit: merge-conflict state, working-tree cleanliness, branch
+divergence against the remote, linters, the local test suite, and optional
+Godot headless checks.
 
 Start here when a check goes red: [docs/RUNBOOK.md](docs/RUNBOOK.md) lists every known failure, what to check and what to do. It is generated from `plans/knowledge/ci-causes.md` by `scripts/make_runbook.py`; do not edit it by hand.
 
@@ -19,6 +20,11 @@ Start here when a check goes red: [docs/RUNBOOK.md](docs/RUNBOOK.md) lists every
    the files the push actually carries.
 5. **Tests** — `npm test`, `make test`, `pytest`, `go test ./...`, or
    `cargo test`, auto-detected, with a timeout.
+6. **Headless Godot checks** — in a repository that has both Godot check
+   scripts (`play_through_check.gd` and `guide_drift_check.gd`), runs the
+   play-through and play-guide drift checks with a Godot binary from `GODOT_BIN`,
+   `godot` or `godot4` on `PATH`. If the scripts or Godot are absent, it records
+   a plain skip line and does not fail the push.
 
 Failures print the exact problem plus the command output tail, then block the
 push with a per-gate summary table.
@@ -48,7 +54,8 @@ see `ci-audit.yml` (copy to `.github/workflows/`).
 Copy `.pre-push-audit.conf.example` to `.pre-push-audit.conf` at the repo root
 and uncomment what you want to change: enable/disable individual gates, set
 timeouts, or point the audit log elsewhere. Environment switches also work for
-one-off runs: `PRE_PUSH_AUDIT_SKIP_TESTS=1 git push ...`.
+one-off runs: `PRE_PUSH_AUDIT_SKIP_TESTS=1 git push ...` or
+`PRE_PUSH_AUDIT_SKIP_GODOT=1 git push ...`.
 
 ## Break-glass
 
