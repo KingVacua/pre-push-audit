@@ -35,12 +35,10 @@ Plain Python 3, no third-party packages.
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
 import sys
-import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -93,20 +91,75 @@ def failed(error):
     return (
         "checker:1: %s the check itself failed (%s: %s). A run that fails is not a "
         "clean run. Read the log and fix scripts/check_workflow_git.py."
-        % (RULE, type(error).__name__, error)
+        % (RULE, type(error).__name__, check_workflows.short_text(error))
     )
+
+
+def _display(value, fallback, limit=80):
+    return check_workflows.short_text(value, limit) or fallback
+
+
+def _blank_segment(chars, start, end):
+    for position in range(start, end):
+        if chars[position] != "\n":
+            chars[position] = " "
+
+
+def _clean_line(raw):
+    """Blank comment and echo/printf command segments on one line."""
+    if raw.strip().startswith("#"):
+        return ""
+    chars = list(raw)
+    segment_start = 0
+    quote = None
+    index = 0
+
+    def finish(end):
+        segment = raw[segment_start:end]
+        stripped = segment.lstrip()
+        if stripped.startswith("#") or re.match(r"^(?:echo|printf)\b", stripped):
+            _blank_segment(chars, segment_start, end)
+
+    while index < len(raw):
+        ch = raw[index]
+        if quote == '"':
+            if ch == "\\" and index + 1 < len(raw):
+                index += 2
+                continue
+            if ch == '"':
+                quote = None
+            index += 1
+            continue
+        if quote == "'":
+            if ch == "'":
+                if index + 1 < len(raw) and raw[index + 1] == "'":
+                    index += 2
+                    continue
+                quote = None
+            index += 1
+            continue
+        if ch in "\"'":
+            quote = ch
+            index += 1
+            continue
+        if raw.startswith("&&", index) or raw.startswith("||", index):
+            finish(index)
+            index += 2
+            segment_start = index
+            continue
+        if ch in ";|":
+            finish(index)
+            index += 1
+            segment_start = index
+            continue
+        index += 1
+    finish(len(raw))
+    return "".join(chars)
 
 
 def _clean_run(run):
     """Blank comment and echo lines while keeping line numbers."""
-    out = []
-    for raw in run.split("\n"):
-        stripped = raw.strip()
-        if stripped.startswith("#") or re.match(r"^(?:echo|printf)\b", stripped):
-            out.append("")
-        else:
-            out.append(raw)
-    return "\n".join(out)
+    return "\n".join(_clean_line(raw) for raw in run.split("\n"))
 
 
 def _effective_env(doc, job, step):
@@ -148,33 +201,40 @@ def _check_workflow(root, path, repo_name):
     findings = []
     rel = os.path.relpath(path, root).replace(os.sep, "/")
     try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-    except OSError as error:
+        text = check_workflows.read_workflow_file(path)
+    except check_workflows.WorkflowReadError as error:
         return [
             finding_tuple(
                 rel,
                 1,
-                "workflow cannot be read (%s). Its git steps cannot be checked (%s)."
-                % (error.strerror or error, CAUSE),
+                "workflow %s Its git steps cannot be checked (%s)."
+                % (error, CAUSE),
                 repo_name,
             )
         ]
     try:
-        doc = check_workflows.load_yaml(text)
+        doc = check_workflows.load_yaml(text, strict=True)
     except Exception as error:  # noqa: BLE001 - a bad workflow must still get a finding
         return [
             finding_tuple(
                 rel,
                 1,
                 "workflow cannot be parsed (%s). Its git steps cannot be checked (%s)."
-                % (error, CAUSE),
+                % (check_workflows.short_text(error), CAUSE),
                 repo_name,
             )
         ]
-    jobs = doc.data.get("jobs") if isinstance(doc.data, dict) else None
-    if not isinstance(jobs, dict):
-        return findings
+    problem = check_workflows.workflow_structure_problem(doc)
+    if problem:
+        return [
+            finding_tuple(
+                rel,
+                1,
+                "%s. Its git steps cannot be checked (%s)." % (problem, CAUSE),
+                repo_name,
+            )
+        ]
+    jobs = doc.data.get("jobs")
 
     check_auth = _auth_checked(root, rel)
     for job_name, index, step, spath in check_workflows.steps_of(doc):
@@ -186,7 +246,8 @@ def _check_workflow(root, path, repo_name):
             continue
         cleaned = _clean_run(run)
         start = _run_start_line(doc, spath)
-        step_name = step.get("name") or "unnamed step"
+        step_name = _display(step.get("name"), "unnamed step")
+        job_label = _display(job_name, "unnamed job")
         reported = set()
 
         def add(key, offset, message):
@@ -198,7 +259,7 @@ def _check_workflow(root, path, repo_name):
                 finding_tuple(
                     rel,
                     line,
-                    "step `%s` in job `%s` %s (%s)." % (step_name, job_name, message, CAUSE),
+                    "step `%s` in job `%s` %s (%s)." % (step_name, job_label, message, CAUSE),
                     repo_name,
                 )
             )
@@ -265,9 +326,37 @@ def _check_workflow(root, path, repo_name):
 
 def check_findings(root, repo_name=""):
     """Return every P45 finding in one checkout as tuples for check_all.py."""
+    root = os.path.abspath(root)
     findings = []
-    for path in check_workflows.workflow_files(root):
-        findings.extend(_check_workflow(root, path, repo_name))
+    paths, problems = check_workflows.workflow_scan(root)
+    for rel, problem in problems:
+        findings.append(
+            finding_tuple(
+                rel,
+                1,
+                "%s Its git steps cannot be checked (%s)." % (problem, CAUSE),
+                repo_name,
+            )
+        )
+    for path in paths:
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
+        try:
+            findings.extend(_check_workflow(root, path, repo_name))
+        except Exception as error:  # noqa: BLE001 - one bad file must not stop the rest
+            findings.append(
+                finding_tuple(
+                    rel,
+                    1,
+                    "workflow check failed (%s: %s). Its git steps cannot be checked "
+                    "(%s)."
+                    % (
+                        type(error).__name__,
+                        check_workflows.short_text(error),
+                        CAUSE,
+                    ),
+                    repo_name,
+                )
+            )
     unique, seen = [], set()
     for item in findings:
         key = (item[0], item[1], item[2], item[3])
@@ -315,7 +404,7 @@ def find_clone(clones, repo_name):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = check_workflows.PlainArgumentParser(
         description="Check workflow git auth, staging and identity (%s)." % RULE
     )
     parser.add_argument("root", nargs="?", default=".", help="root of the repository to check")
@@ -330,7 +419,11 @@ def main(argv=None):
         default=None,
         help="path to contract.json (default <root>/contract/contract.json)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % check_workflows.short_text(error, 240), file=sys.stderr)
+        return 2
 
     root = os.path.abspath(args.root)
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
@@ -348,8 +441,10 @@ def main(argv=None):
                     continue
                 findings.extend(check_findings(clone, listed))
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
-        traceback.print_exc()
-        findings = [failed(error)]
+        print(failed(error))
+        print("1 findings")
+        return 1
+    findings.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     for label, line, rule, message in findings:
         print("%s:%d: %s %s" % (label, line, rule, message))
     print("%d findings" % len(findings))

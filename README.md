@@ -272,7 +272,9 @@ file and fails when a `run:` line expands an untrusted GitHub event field inline
 exception is one line in `.github/workflow-command-allowlist.txt` as
 `<file> | <field> | <reason>`; an entry without all three parts or one that matches
 nothing fails. `--clones DIR` also checks every repository in the contract that has a
-readable checkout in DIR. A finding names K-25 and the field.
+readable checkout in DIR. A finding names K-25 and the field. An unreadable,
+oversized, outside-repository-symlinked, malformed or missing-`jobs:` workflow gives
+one plain finding naming its path while the other files are still checked.
 P37 is in `scripts/check_workflow_permissions.py`; it reads every `.github/workflows/*.yml`
 file and fails every workflow-level write scope (`write`, `write-all` or a top-level
 permissions mapping with `write`), naming the file, line and scope. Absent top-level
@@ -352,7 +354,9 @@ override, or a step or job that sets `shell: sh`) uses a `set` command with
 `pipefail`. A step or job with `shell: bash` passes, as do comments, echoes,
 non-container default bash steps and steps without pipefail. `--clones DIR` also
 checks every repository in the contract that has a readable checkout in DIR. A
-finding names the file, line, job, step and K-29.
+finding names the file, line, job, step and K-29. An unreadable, oversized,
+outside-repository-symlinked, malformed or missing-`jobs:` workflow gives one plain
+finding naming its path while the other files are still checked.
 P45 is in `scripts/check_workflow_git.py`; it reads every `.github/workflows/*.yml`
 file and checks three git shapes. In this repo and in every `self-check.yml`, a
 step that runs `git push` after a checkout with `persist-credentials: false` must
@@ -364,9 +368,12 @@ step (after the previous commit if there is one). Every step that runs
 env keys (`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`,
 `GIT_COMMITTER_EMAIL`) in workflow, job or step env, or set
 `git config user.name` and `git config user.email` earlier in the step.
-Comments and echoed lines are skipped. `--clones DIR` also checks every repository
-in the contract that has a readable checkout in DIR. A finding names the file,
-line, job, step and K-35, K-36 or K-37.
+Comments and echoed lines are skipped; a real command after an echo on the same line
+is still checked. `--clones DIR` also checks every repository in the contract that
+has a readable checkout in DIR. A finding names the file, line, job, step and K-35,
+K-36 or K-37. An unreadable, oversized, outside-repository-symlinked, malformed or
+missing-`jobs:` workflow gives one plain finding naming its path while the other
+files are still checked.
 P46 is in `scripts/check_self_check_guard.py`; it checks repositories that have
 `.github/workflows/self-check.yml` or `.github/self-check/self_check.py`, and
 skips an app-only `scripts/self_check.py` (K-40). Every `self_check.py` copy must pick the dispatch
