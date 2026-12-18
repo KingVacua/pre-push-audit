@@ -36,8 +36,15 @@ import urllib.parse
 import customer_scan
 
 PRICE_LINE = "$19.77 per month"
+MAX_NAME_LENGTH = 200
 MAX_NOTE_LENGTH = 2000
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAX_EMAIL_LENGTH = 254
+MAX_SITE_REFERENCE_LENGTH = 200
+EMAIL_RE = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+)
 STATE_FILE = "state.txt"
 INDEX_FILE = "index.json"
 WAITING = "waiting for a first report"
@@ -87,6 +94,28 @@ def _reason(error):
     return _one_line(error) or type(error).__name__
 
 
+def validate_email(value):
+    """Return a lower-case plain email address, or refuse one clear line."""
+    raw = str(value or "")
+    if "\r" in raw or "\n" in raw:
+        raise RequestError("Refused: email must be one plain address.")
+    email = raw.strip().lower()
+    if not email:
+        return ""
+    if len(email) > MAX_EMAIL_LENGTH or not EMAIL_RE.fullmatch(email):
+        raise RequestError("Refused: email must be one plain address.")
+    local, _, domain = email.partition("@")
+    if (
+        len(local) > 64
+        or local.startswith(".")
+        or local.endswith(".")
+        or ".." in local
+        or ".." in domain
+    ):
+        raise RequestError("Refused: email must be one plain address.")
+    return email
+
+
 def _index_entries(customers_dir):
     path = os.path.join(customers_dir, INDEX_FILE)
     try:
@@ -106,11 +135,28 @@ def is_indexed(customers_dir, repository):
     for item in _index_entries(customers_dir):
         if not isinstance(item, dict):
             continue
-        if item.get("repository") == repository:
+        if str(item.get("repository") or "").casefold() == str(repository).casefold():
             return True
-        if item.get("folder") == folder:
+        if str(item.get("folder") or "").casefold() == folder.casefold():
             return True
     return False
+
+
+def _existing_folder_name(customers_dir, repository):
+    """Return an existing folder name for this repository, or an empty string."""
+    wanted_repo = clean_repository_address(repository).casefold()
+    wanted_folder = customer_scan.report_slug(repository).casefold()
+    for item in _index_entries(customers_dir):
+        if not isinstance(item, dict):
+            continue
+        folder = str(item.get("folder") or "")
+        if not folder or folder in (".", "..") or os.path.basename(folder) != folder:
+            continue
+        same_repo = str(item.get("repository") or "").casefold() == wanted_repo
+        if same_repo or folder.casefold() == wanted_folder:
+            if os.path.isdir(os.path.join(customers_dir, folder)):
+                return folder
+    return ""
 
 
 def _workflow_files(client, repository):
@@ -353,11 +399,28 @@ def load_request(path):
             "Refused: customer folder %s starts with EXAMPLE- and is reserved for the example customer."
             % slug
         )
+    name = str(data.get("name") or "").strip()
+    if len(name) > MAX_NAME_LENGTH:
+        raise RequestError(
+            "Refused: name is longer than %d characters." % MAX_NAME_LENGTH
+        )
+    email = validate_email(data.get("email"))
+    note = str(data.get("note") or "").strip()
+    if len(note) > MAX_NOTE_LENGTH:
+        raise RequestError(
+            "Refused: note is longer than %d characters." % MAX_NOTE_LENGTH
+        )
+    reference = str(data.get("site_reference_id") or "").strip()
+    if len(reference) > MAX_SITE_REFERENCE_LENGTH:
+        raise RequestError(
+            "Refused: site_reference_id is longer than %d characters."
+            % MAX_SITE_REFERENCE_LENGTH
+        )
     return {
-        "name": str(data.get("name") or "").strip(),
-        "email": str(data.get("email") or "").strip().lower(),
+        "name": name,
+        "email": email,
         "repository": cleaned,
-        "note": str(data.get("note") or "").strip(),
+        "note": note,
     }
 
 
@@ -444,13 +507,22 @@ def add_customer(
     repository = clean_repository_address(
         request.get("repository") or request.get("repo") or ""
     )
-    email = str(request.get("email") or "").strip()
-    if email and not EMAIL_RE.fullmatch(email):
-        raise RequestError("Refused: email must be one plain address.")
+    name = str(request.get("name") or "").strip()
+    if len(name) > MAX_NAME_LENGTH:
+        raise RequestError(
+            "Refused: name is longer than %d characters." % MAX_NAME_LENGTH
+        )
+    email = validate_email(request.get("email"))
     note = str(request.get("note") or "").strip()
     if len(note) > MAX_NOTE_LENGTH:
         raise RequestError(
             "Refused: note is longer than %d characters." % MAX_NOTE_LENGTH
+        )
+    reference = str(request.get("site_reference_id") or "").strip()
+    if len(reference) > MAX_SITE_REFERENCE_LENGTH:
+        raise RequestError(
+            "Refused: site_reference_id is longer than %d characters."
+            % MAX_SITE_REFERENCE_LENGTH
         )
     when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
     try:
@@ -458,11 +530,17 @@ def add_customer(
     except ValueError as error:
         raise RequestError("Refused: date must be YYYY-MM-DD.") from error
     folder = customer_folder(customers_dir, repository)
-    if refuse_existing and is_indexed(customers_dir, repository):
+    existing_folder = _existing_folder_name(customers_dir, repository)
+    if refuse_existing and (existing_folder or is_indexed(customers_dir, repository)):
         raise RequestError(
             "Refused: %s already has customer folder %s in the index."
-            % (repository, customer_scan.report_slug(repository))
+            % (
+                repository,
+                existing_folder or customer_scan.report_slug(repository),
+            )
         )
+    if existing_folder:
+        folder = os.path.join(customers_dir, existing_folder)
     if validate_repository_check or client is not None:
         validate_repository(client, repository)
     existed = os.path.isdir(folder)

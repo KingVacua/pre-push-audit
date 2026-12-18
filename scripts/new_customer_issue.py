@@ -71,14 +71,18 @@ def query(params):
     return urllib.parse.urlencode(sorted(params.items()))
 
 
-def plain_text(value):
-    """Return one plain line with no newlines or Markdown link syntax."""
+def plain_text(value, limit=None):
+    """Return one plain line with no newlines, mentions or Markdown syntax."""
     text = str(value or "")
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"<[^>]*>", " ", text)
     text = re.sub(r"[\[\]()<>`*_#>|\\]", " ", text)
-    return " ".join(text.split())
+    text = text.replace("@", "")
+    text = " ".join(text.split())
+    if limit is not None and len(text) > limit:
+        text = text[:limit].rstrip()
+    return text
 
 
 def issue_title(repository):
@@ -120,10 +124,10 @@ def render_body(
         "First report: %s" % report_path,
         "Amount: %s" % price,
     ]
-    clean_name = plain_text(name)
+    clean_name = plain_text(name, onboarding.MAX_NAME_LENGTH)
     if clean_name:
         lines.append("Customer name: %s" % clean_name)
-    clean_note = plain_text(note)
+    clean_note = plain_text(note, onboarding.MAX_NOTE_LENGTH)
     if clean_note:
         lines.append("Note: %s" % clean_note)
     lines.extend(["", STEP_LINE, "", PAYMENT_LINE])
@@ -374,9 +378,7 @@ def main(argv=None, client=None):
         if not repository:
             raise onboarding.RequestError("Refused: repository address is empty.")
         repository = onboarding.clean_repository_address(repository)
-        email = str(request.get("email") or "").strip()
-        if email and not onboarding.EMAIL_RE.fullmatch(email):
-            raise onboarding.RequestError("Refused: email must be one plain address.")
+        onboarding.validate_email(request.get("email"))
         note = str(request.get("note") or "").strip()
         if len(note) > onboarding.MAX_NOTE_LENGTH:
             raise onboarding.RequestError(
