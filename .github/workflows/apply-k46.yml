@@ -23,7 +23,7 @@ jobs:
       - name: Rebuild bundle and push branch
         run: |
           set -euo pipefail
-          base64 --decode k46-parts/part-00 > /tmp/k46.bundle
+          cp k46-parts/part-00 /tmp/k46.bundle
           git fetch /tmp/k46.bundle refs/heads/fix/k46-playwright-runner-record:refs/heads/fix/k46-playwright-runner-record
           test "$(git rev-parse refs/heads/fix/k46-playwright-runner-record)" = "e28a3b7a00bf8c630b683e6bc4bb887cd63537ee"
           git push origin refs/heads/fix/k46-playwright-runner-record:refs/heads/fix/k46-playwright-runner-record
