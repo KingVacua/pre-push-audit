@@ -76,6 +76,10 @@ BILLING_RE = re.compile(
 )
 K_ID_RE = re.compile(r"\b(K-\d+)\b")
 P_ID_RE = re.compile(r"\b(P\d+)\b")
+CAUSE_LINE_RE = re.compile(
+    r"(?im)^\s*(?:known\s+)?cause(?:\s+line)?(?:\s*\([^)]*\))?\s*[:=]\s*(.+?)\s*$"
+)
+K_TOKEN_RE = re.compile(r"(?i)\bK-([A-Za-z0-9_?#-]*)")
 
 # Evidence patterns for causes from plans/knowledge/ci-causes.md. The order
 # puts specific newer causes first so a generic line does not hide them.
@@ -319,6 +323,10 @@ KEY_LINE_PATTERNS = (
 KEY_LINE_RES = tuple(re.compile(pattern, re.I) for pattern in KEY_LINE_PATTERNS)
 MAX_KEY_LINE = 240
 MAX_LOG_CHARS = 400000
+MAX_ARG_CHARS = 4096
+MAX_SHORT_ARG_CHARS = 240
+MAX_ERROR_CHARS = 240
+DEFAULT_FIXTURE_NOW = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
 
 
 class ApiError(RuntimeError):
@@ -333,8 +341,86 @@ class RateLimitError(ApiError):
         self.retry_after = retry_after
 
 
+class UsageError(Exception):
+    """An argument error that the CLI prints as one plain Error: line."""
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise UsageError(message)
+
+
 def _one_line(value):
     return " ".join(str(value or "").split())
+
+
+def _short_error(value):
+    text = _one_line(value)
+    if len(text) > MAX_ERROR_CHARS:
+        return text[: MAX_ERROR_CHARS - 3].rstrip() + "..."
+    return text
+
+
+def _print_error(message):
+    print("Error: %s" % _short_error(message), file=sys.stderr)
+
+
+def _github_token():
+    for name in TOKEN_ENVS:
+        token = os.environ.get(name, "").strip()
+        if token:
+            return token
+    return ""
+
+
+def _scalar_text(value):
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, (str, int, float)):
+        return str(value).strip()
+    return ""
+
+
+def _safe_id(value):
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, str):
+        text = value.strip()
+        return text or None
+    return None
+
+
+def _sort_id(value):
+    value = _safe_id(value)
+    return "" if value is None else str(value)
+
+
+def _safe_int(value, default=0):
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def _parse_bound(value, label):
+    message = "invalid %s date: expected YYYY-MM-DD or ISO UTC date-time" % label
+    if not isinstance(value, str):
+        raise ValueError(message)
+    text = value.strip()
+    if not text or len(text) > 64:
+        raise ValueError(message)
+    moment = parse_time(text)
+    if moment is None:
+        raise ValueError(message)
+    return moment
 
 
 def _query(params):
@@ -359,6 +445,13 @@ def format_time(value):
     if moment is None:
         return "unknown time"
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _run_sort_key(run):
+    if not isinstance(run, dict):
+        return (0.0, "")
+    moment = parse_time(run.get("created_at") or run.get("run_started_at") or "")
+    return (moment.timestamp() if moment else 0.0, _sort_id(run.get("id")))
 
 
 def read_repos(path):
@@ -539,31 +632,46 @@ class Client:
                 "/repos/%s/check-suites/%s/check-runs?%s"
                 % (repo, suite_id, _query({"per_page": 100}))
             )
-            checks = data.get("check_runs") if isinstance(data, dict) else None
-            if not isinstance(checks, list):
-                return []
-            out = []
-            for check in checks:
-                if not isinstance(check, dict) or check.get("id") is None:
-                    continue
-                try:
-                    ann = self.get(
-                        "/repos/%s/check-runs/%s/annotations?%s"
-                        % (repo, check["id"], _query({"per_page": 100}))
-                    )
-                except RateLimitError:
-                    raise
-                except ApiError:
-                    continue
-                if isinstance(ann, list):
-                    for item in ann:
-                        if isinstance(item, dict) and item.get("message"):
-                            out.append(str(item["message"]))
-            return out
         except RateLimitError:
             raise
         except ApiError:
             return []
+        checks = data.get("check_runs") if isinstance(data, dict) else None
+        if not isinstance(checks, list):
+            return []
+        out = []
+        seen_names = set()
+        seen_messages = set()
+        for check in checks:
+            if not isinstance(check, dict) or check.get("id") is None:
+                continue
+            name = _one_line(check.get("name") or check.get("check_name") or "")
+            if name and name in seen_names:
+                continue
+            try:
+                ann = self.get(
+                    "/repos/%s/check-runs/%s/annotations?%s"
+                    % (repo, check["id"], _query({"per_page": 100}))
+                )
+            except RateLimitError:
+                raise
+            except ApiError:
+                continue
+            if not isinstance(ann, list):
+                continue
+            collected = False
+            for item in ann:
+                if not isinstance(item, dict) or not item.get("message"):
+                    continue
+                message = str(item["message"])
+                key = _one_line(message)
+                if key and key not in seen_messages:
+                    seen_messages.add(key)
+                    out.append(message)
+                    collected = True
+            if name and collected:
+                seen_names.add(name)
+        return out
 
     def issues(self, repo):
         issues = []
@@ -638,6 +746,8 @@ class FixtureClient:
         self.folder = os.path.abspath(folder)
         self.runs_dir = os.path.join(self.folder, "runs")
         self.repos = {}
+        self.load_errors = {}
+        self.missing_errors = {}
         self.issues_state = []
         self.posts = []
         self.rate_limit_attempts = 0
@@ -654,32 +764,66 @@ class FixtureClient:
             if not name.endswith(".json"):
                 continue
             path = os.path.join(self.runs_dir, name) if os.path.isdir(self.runs_dir) else os.path.join(self.folder, name)
-            with open(path, encoding="utf-8") as handle:
-                data = json.load(handle)
-            if not isinstance(data, dict):
+            guess = os.path.splitext(name)[0].replace("__", "/")
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    data = json.load(handle)
+            except OSError as error:
+                self.load_errors[guess] = "cannot read fixture %s: %s" % (name, _one_line(error))
                 continue
-            repo = data.get("repo") or os.path.splitext(name)[0].replace("__", "/")
+            except (ValueError, UnicodeError) as error:
+                self.load_errors[guess] = "fixture %s is not valid JSON: %s" % (name, _one_line(error))
+                continue
+            if not isinstance(data, dict):
+                self.load_errors[guess] = "fixture %s must contain a JSON object (map)." % name
+                continue
+            raw_repo = data.get("repo")
+            repo = _scalar_text(raw_repo) or guess
             self.repos[repo] = data
         issues_path = os.path.join(self.folder, "issues.json")
         if os.path.isfile(issues_path):
-            with open(issues_path, encoding="utf-8") as handle:
-                loaded = json.load(handle)
-            if isinstance(loaded, list):
-                self.issues_state = loaded
+            try:
+                with open(issues_path, encoding="utf-8") as handle:
+                    loaded = json.load(handle)
+                if isinstance(loaded, list):
+                    self.issues_state = [item for item in loaded if isinstance(item, dict)]
+            except (OSError, ValueError, UnicodeError):
+                self.issues_state = []
+
+    def latest_time(self):
+        newest = None
+        for data in self.repos.values():
+            raw_runs = data.get("runs")
+            if not isinstance(raw_runs, list):
+                continue
+            for run in raw_runs:
+                if not isinstance(run, dict):
+                    continue
+                moment = parse_time(run.get("created_at") or run.get("run_started_at") or "")
+                if moment is not None and (newest is None or moment > newest):
+                    newest = moment
+        return newest
 
     def _repo_data(self, repo):
+        repo = _scalar_text(repo)
+        if repo in self.load_errors:
+            raise ApiError(self.load_errors[repo])
         data = self.repos.get(repo)
         if data is None:
-            raise ApiError("HTTP 404 on GET /repos/%s (not in fixture)" % repo)
+            message = "fixture data for %s is missing or has no repository map." % repo
+            self.missing_errors[repo] = message
+            raise ApiError(message)
         error = data.get("api_error") or ({"code": 429, "message": "API rate limit exceeded", "retry_after": 0} if data.get("rate_limit") else None)
         if isinstance(error, dict):
             self.rate_limit_attempts += 1
             detail = "HTTP %s on GET /repos/%s/actions/runs, %s" % (
-                error.get("code", 429),
+                _scalar_text(error.get("code")) or "429",
                 repo,
                 _one_line(error.get("message") or "API rate limit exceeded"),
             )
-            raise RateLimitError(detail, retry_after=int(error.get("retry_after") or 0))
+            raise RateLimitError(
+                detail, retry_after=max(0, _safe_int(error.get("retry_after"), 0))
+            )
         return data
 
     @staticmethod
@@ -695,18 +839,22 @@ class FixtureClient:
         repo, rest, query = self._split(path)
         if rest in ("/commits/main",):
             data = self._repo_data(repo)
-            sha = data.get("main_head") or ""
+            sha = _scalar_text(data.get("main_head"))
             if not sha:
+                raw_runs = data.get("runs")
+                raw_runs = raw_runs if isinstance(raw_runs, list) else []
                 main_runs = [
-                    run for run in data.get("runs", [])
+                    run for run in raw_runs
                     if isinstance(run, dict) and run.get("head_branch") == "main"
                 ]
-                main_runs.sort(key=run_when, reverse=True)
-                sha = main_runs[0].get("head_sha", "") if main_runs else ""
+                main_runs.sort(key=_run_sort_key, reverse=True)
+                sha = _scalar_text(main_runs[0].get("head_sha")) if main_runs else ""
             return {"sha": sha}
         if rest == "/actions/runs":
             data = self._repo_data(repo)
-            runs = [run for run in data.get("runs", []) if isinstance(run, dict)]
+            raw_runs = data.get("runs")
+            raw_runs = raw_runs if isinstance(raw_runs, list) else []
+            runs = [run for run in raw_runs if isinstance(run, dict)]
             branch = (query.get("branch") or [""])[0]
             statuses = query.get("status") or []
             created = (query.get("created") or [""])[0]
@@ -732,9 +880,9 @@ class FixtureClient:
                 if since is not None and when is not None and when < since:
                     continue
                 filtered.append(run)
-            filtered.sort(key=run_when, reverse=True)
-            page = int((query.get("page") or ["1"])[0])
-            per_page = int((query.get("per_page") or ["30"])[0])
+            filtered.sort(key=_run_sort_key, reverse=True)
+            page = max(1, _safe_int((query.get("page") or ["1"])[0], 1))
+            per_page = max(1, _safe_int((query.get("per_page") or ["30"])[0], 30))
             start = (page - 1) * per_page
             batch = filtered[start:start + per_page]
             return {"total_count": len(filtered), "workflow_runs": batch}
@@ -742,19 +890,28 @@ class FixtureClient:
         if job_match:
             data = self._repo_data(repo)
             run_id = str(job_match.group(1))
-            return {"jobs": list((data.get("jobs") or {}).get(run_id, []))}
+            jobs_map = data.get("jobs")
+            raw_jobs = jobs_map.get(run_id) if isinstance(jobs_map, dict) else []
+            if not isinstance(raw_jobs, list):
+                raw_jobs = []
+            return {"jobs": [job for job in raw_jobs if isinstance(job, dict)]}
         if rest == "/issues":
+            raw_issues = self.issues_state if isinstance(self.issues_state, list) else []
             return [
-                issue for issue in self.issues_state
-                if str(issue.get("state") or "open").lower() == "open"
+                issue for issue in raw_issues
+                if isinstance(issue, dict)
+                and str(issue.get("state") or "open").lower() == "open"
                 and "pull_request" not in issue
             ]
         comments_match = re.match(r"^/issues/(\d+)/comments$", rest)
         if comments_match:
             number = int(comments_match.group(1))
             for issue in self.issues_state:
-                if int(issue.get("number") or 0) == number:
-                    return list(issue.get("comments") or [])
+                if isinstance(issue, dict) and _safe_int(issue.get("number"), -1) == number:
+                    comments = issue.get("comments")
+                    if not isinstance(comments, list):
+                        return []
+                    return [item for item in comments if isinstance(item, dict)]
             return []
         raise ApiError("unexpected fixture GET path %s" % path)
 
@@ -765,26 +922,55 @@ class FixtureClient:
         if not match:
             raise ApiError("unexpected fixture download path %s" % path)
         job_id = str(match.group(1))
-        logs = data.get("logs") or {}
-        if job_id not in logs:
+        logs = data.get("logs")
+        if not isinstance(logs, dict) or job_id not in logs:
             raise ApiError("HTTP 404 on GET %s" % path)
-        return str(logs[job_id]).encode("utf-8")
+        value = logs[job_id]
+        if value is None:
+            return b""
+        if isinstance(value, str):
+            return value.encode("utf-8")
+        if isinstance(value, (bytes, bytearray)):
+            return bytes(value)
+        raise ApiError("fixture log %s is not text" % job_id)
 
     def annotations(self, repo, run):
-        data = self.repos.get(repo)
+        data = self.repos.get(_scalar_text(repo))
         if not isinstance(data, dict):
             return []
-        run_id = str(run.get("id"))
-        saved = (data.get("annotations") or {}).get(run_id)
-        if saved is None:
-            saved = run.get("annotations") or []
+        raw_id = run.get("id") if isinstance(run, dict) else None
+        run_id = _scalar_text(raw_id)
+        annotations_map = data.get("annotations")
+        saved = None
+        if isinstance(annotations_map, dict) and run_id:
+            saved = annotations_map.get(run_id)
+        if saved is None and isinstance(run, dict):
+            saved = run.get("annotations")
+        if isinstance(saved, str):
+            saved = [saved]
+        if not isinstance(saved, list):
+            return []
         out = []
+        seen_names = set()
+        seen_messages = set()
         for item in saved:
+            name = ""
             if isinstance(item, dict):
-                if item.get("message"):
-                    out.append(str(item["message"]))
-            elif item:
-                out.append(str(item))
+                name = _one_line(item.get("name") or item.get("check_name") or "")
+                message = item.get("message")
+            else:
+                message = item
+            if name and name in seen_names:
+                continue
+            if not message:
+                continue
+            text = str(message)
+            key = _one_line(text)
+            if key and key not in seen_messages:
+                seen_messages.add(key)
+                out.append(text)
+                if name:
+                    seen_names.add(name)
         return out
 
     def issues(self, repo):
@@ -794,7 +980,7 @@ class FixtureClient:
         return self.get("/repos/%s/issues/%s/comments" % (repo, number))
 
     def create_issue(self, repo, title, body, assignees):
-        numbers = [int(item.get("number") or 0) for item in self.issues_state] or [0]
+        numbers = [_safe_int(item.get("number"), 0) for item in self.issues_state if isinstance(item, dict)] or [0]
         issue = {
             "number": max(numbers) + 1,
             "title": title,
@@ -808,24 +994,37 @@ class FixtureClient:
         return issue
 
     def comment(self, repo, number, body):
+        wanted = _safe_int(number, -1)
         for issue in self.issues_state:
-            if int(issue.get("number") or 0) == int(number):
-                comments = issue.setdefault("comments", [])
+            if isinstance(issue, dict) and _safe_int(issue.get("number"), -1) == wanted:
+                comments = issue.get("comments")
+                if not isinstance(comments, list):
+                    comments = []
+                    issue["comments"] = comments
                 comments.append({"body": body})
-                self.posts.append(("comment", {"repo": repo, "number": int(number), "body": body}))
+                self.posts.append(("comment", {"repo": repo, "number": wanted, "body": body}))
                 return {"id": len(comments)}
         raise ApiError("HTTP 404 on issue #%s" % number)
 
 
 def load_causes(path):
     with open(path, encoding="utf-8") as handle:
-        entries = knowledge_check.parse_entries(handle.read())
+        text = handle.read()
+    if not text.strip():
+        raise ValueError("causes file is empty.")
+    entries = knowledge_check.parse_entries(text)
     causes = {}
     for entry in entries:
-        guard = _one_line(entry.get("fields", {}).get("guard", ""))
+        if not isinstance(entry, dict):
+            continue
+        cause_id = entry.get("id")
+        if not isinstance(cause_id, str) or not re.match(r"^K-\d+$", cause_id):
+            continue
+        fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+        guard = _one_line(fields.get("guard", ""))
         match = P_ID_RE.search(guard)
-        causes[entry["id"]] = {
-            "id": entry["id"],
+        causes[cause_id] = {
+            "id": cause_id,
             "number": entry.get("number") or 0,
             "title": entry.get("title") or "",
             "guard": match.group(1) if match else "",
@@ -843,16 +1042,17 @@ def newest_main_head(client, repo):
     runs = data.get("workflow_runs") if isinstance(data, dict) else None
     if not isinstance(runs, list):
         raise ApiError("the main-runs response for %s has no workflow_runs list" % repo)
-    if runs and isinstance(runs[0], dict) and runs[0].get("head_sha"):
-        return str(runs[0]["head_sha"]).strip(), runs[0]
+    first = runs[0] if runs and isinstance(runs[0], dict) else None
+    if first and _scalar_text(first.get("head_sha")):
+        return _scalar_text(first.get("head_sha")), first
     data = client.get("/repos/%s/commits/main" % repo)
-    sha = data.get("sha") if isinstance(data, dict) else ""
+    sha = _scalar_text(data.get("sha") if isinstance(data, dict) else "")
     if not sha:
         raise ApiError("the main head for %s could not be read" % repo)
-    return str(sha).strip(), None
+    return sha, None
 
 
-def scope_runs(client, repo, since):
+def scope_runs(client, repo, since, until=None):
     """Return every completed failure/timed_out run in the window."""
     since_text = format_time(since.isoformat()) if isinstance(since, dt.datetime) else str(since)
     runs = []
@@ -884,11 +1084,12 @@ def scope_runs(client, repo, since):
             for run in batch:
                 if not isinstance(run, dict):
                     continue
-                run_id = run.get("id")
-                if run_id is not None and run_id in seen:
+                run_id = _safe_id(run.get("id"))
+                if run_id is None:
                     continue
-                if run_id is not None:
-                    seen.add(run_id)
+                key = str(run_id)
+                if key in seen:
+                    continue
                 state = str(run.get("status") or "completed").lower()
                 conclusion = str(run.get("conclusion") or "").lower()
                 if state != "completed" or conclusion not in SCOPE_CONCLUSIONS:
@@ -896,6 +1097,9 @@ def scope_runs(client, repo, since):
                 when = parse_time(run.get("created_at") or run.get("run_started_at") or "")
                 if when is not None and when < since:
                     continue
+                if until is not None and when is not None and when > until:
+                    continue
+                seen.add(key)
                 runs.append(run)
             total = data.get("total_count")
             if not batch or len(batch) < 100:
@@ -903,35 +1107,44 @@ def scope_runs(client, repo, since):
             if isinstance(total, int) and fetched >= total:
                 break
             page += 1
-    runs.sort(key=run_when, reverse=True)
+    runs.sort(key=_run_sort_key, reverse=True)
     return runs
 
 
 def run_when(run):
+    if not isinstance(run, dict):
+        return 0.0
     moment = parse_time(run.get("created_at") or run.get("run_started_at") or "")
     return moment.timestamp() if moment else 0.0
 
 
 def run_url(repo, run):
-    url = str(run.get("html_url") or "").strip()
+    if not isinstance(run, dict):
+        return ""
+    url = _scalar_text(run.get("html_url"))
     if url:
         return url
-    if run.get("id") is not None:
-        return "https://github.com/%s/actions/runs/%s" % (repo, run["id"])
+    run_id = _safe_id(run.get("id"))
+    if run_id is not None:
+        return "https://github.com/%s/actions/runs/%s" % (repo, run_id)
     return ""
 
 
 def run_workflow_file(run):
+    if not isinstance(run, dict):
+        return "unknown"
     value = run.get("path") or run.get("workflow_file") or run.get("name") or "unknown"
     return _one_line(value) or "unknown"
 
 
 def run_event(run):
+    if not isinstance(run, dict):
+        return "unknown"
     return _one_line(run.get("event") or "unknown") or "unknown"
 
 
 def failed_jobs_of(client, repo, run):
-    run_id = run.get("id")
+    run_id = _safe_id(run.get("id") if isinstance(run, dict) else None)
     if run_id is None:
         return []
     data = client.get(
@@ -946,14 +1159,25 @@ def failed_jobs_of(client, repo, run):
         if isinstance(job, dict)
         and str(job.get("conclusion") or "").lower() in quota_failure.FAILED_CONCLUSIONS
     ]
-    if failed:
-        return failed
-    return [
-        job for job in jobs
-        if isinstance(job, dict)
-        and str(job.get("conclusion") or "").lower()
-        not in ("success", "skipped", "neutral", "cancelled")
-    ]
+    chosen = failed
+    if not chosen:
+        chosen = [
+            job for job in jobs
+            if isinstance(job, dict)
+            and str(job.get("conclusion") or "").lower()
+            not in ("success", "skipped", "neutral", "cancelled")
+        ]
+    unique = []
+    seen = set()
+    for job in chosen:
+        raw_id = job.get("id")
+        key = _scalar_text(raw_id)
+        if key:
+            if key in seen:
+                continue
+            seen.add(key)
+        unique.append(job)
+    return unique
 
 
 def collect_run_text(client, repo, run):
@@ -968,7 +1192,7 @@ def collect_run_text(client, repo, run):
         jobs = []
         errors.append(str(error))
     for job in jobs:
-        job_id = job.get("id")
+        job_id = _safe_id(job.get("id"))
         if job_id is None:
             continue
         try:
@@ -1018,7 +1242,44 @@ def is_approval_expired(text):
     return bool(APPROVAL_RE.search(str(text or "")))
 
 
+def _unknown_cause(reason):
+    return {
+        "key": "new",
+        "id": "",
+        "title": "unknown cause",
+        "guard": "",
+        "display": "unknown cause - %s" % reason,
+        "known": False,
+        "new": True,
+        "approval_expired": False,
+    }
+
+
+def _cause_from_entry(cause_id, entry):
+    if not isinstance(entry, dict):
+        return None
+    entry_id = entry.get("id")
+    if not isinstance(entry_id, str) or not re.match(r"^K-\d+$", entry_id):
+        return None
+    guard = entry.get("guard") or ""
+    display = "%s - %s" % (entry_id, entry.get("title") or entry_id)
+    if guard:
+        display += " (%s)" % guard
+    return {
+        "key": cause_id,
+        "id": cause_id,
+        "title": entry.get("title") or cause_id,
+        "guard": guard,
+        "display": display,
+        "known": True,
+        "new": False,
+        "approval_expired": False,
+    }
+
+
 def classify_cause(text, causes):
+    if not isinstance(causes, dict):
+        causes = {}
     text = "\n".join(
         quota_failure.clean_log_line(raw)
         for raw in str(text or "").splitlines()
@@ -1034,34 +1295,33 @@ def classify_cause(text, causes):
             "new": False,
             "approval_expired": True,
         }
+    cause_lines = list(CAUSE_LINE_RE.finditer(text))
+    if cause_lines:
+        line = cause_lines[-1].group(0)
+        token = K_TOKEN_RE.search(line)
+        if not token:
+            return _unknown_cause("cause line has no K number")
+        rest = token.group(1)
+        if not rest.isdigit() or int(rest) <= 0 or str(int(rest)) != rest:
+            return _unknown_cause("cause line has a malformed K number")
+        cause_id = "K-%d" % int(rest)
+        cause = _cause_from_entry(cause_id, causes.get(cause_id))
+        if cause is not None:
+            return cause
+        return _unknown_cause("cause line names unknown %s" % cause_id)
     for cause_id, patterns in CAUSE_PATTERNS:
         for pattern in patterns:
             if re.search(pattern, text, re.I):
-                entry = causes.get(cause_id)
-                if entry:
-                    guard = entry.get("guard") or ""
-                    display = "%s - %s" % (entry["id"], entry["title"])
-                    if guard:
-                        display += " (%s)" % guard
-                else:
-                    display = cause_id
-                    guard = ""
-                return {
-                    "key": cause_id,
-                    "id": cause_id,
-                    "title": (entry or {}).get("title") or cause_id,
-                    "guard": guard,
-                    "display": display,
-                    "known": True,
-                    "new": False,
-                    "approval_expired": False,
-                }
+                cause = _cause_from_entry(cause_id, causes.get(cause_id))
+                if cause is not None:
+                    return cause
+                return _unknown_cause("no cause entry for %s" % cause_id)
     return {
         "key": "new",
         "id": "",
         "title": "unclassified failure",
         "guard": "",
-        "display": "new - unclassified failure (no known cause matched)",
+        "display": "new - unclassified failure (unknown cause; no known cause matched)",
         "known": False,
         "new": True,
         "approval_expired": False,
@@ -1071,7 +1331,7 @@ def classify_cause(text, causes):
 def _cause_summary(cause_counts):
     items = sorted(cause_counts.items(), key=lambda item: (-item[1], item[0]))
     if not items:
-        return "new - unclassified failure (no known cause matched)", []
+        return "new - unclassified failure (unknown cause; no known cause matched)", []
     if len(items) == 1:
         key = items[0][0]
         return key["display"] if isinstance(key, dict) else str(key), items
@@ -1081,8 +1341,8 @@ def _cause_summary(cause_counts):
     ), items
 
 
-def collect_report(repos, client, causes, now, days, repos_label):
-    window_start = now - dt.timedelta(days=days)
+def collect_report(repos, client, causes, now, days, repos_label, window_start=None):
+    window_start = window_start or (now - dt.timedelta(days=days))
     since = window_start
     report = {
         "schema_version": 1,
@@ -1115,11 +1375,15 @@ def collect_report(repos, client, causes, now, days, repos_label):
     for repo in repos:
         try:
             head, _newest = newest_main_head(client, repo)
-            runs = scope_runs(client, repo, since)
+            runs = scope_runs(client, repo, since, until=now)
         except RateLimitError:
             raise
         except ApiError as error:
             report["skipped_repos"].append({"repo": repo, "reason": _one_line(error)})
+            continue
+        except Exception as error:  # noqa: BLE001 - one bad repo must not hide the rest
+            reason = _short_error("%s: %s" % (type(error).__name__, error))
+            report["skipped_repos"].append({"repo": repo, "reason": reason})
             continue
         report["repos_checked"] += 1
         report["main_heads"][repo] = head
@@ -1128,7 +1392,8 @@ def collect_report(repos, client, causes, now, days, repos_label):
             conclusion = str(run.get("conclusion") or "").lower()
             if conclusion in report["conclusions"]:
                 report["conclusions"][conclusion] += 1
-            head_sha = str(run.get("head_sha") or "").strip()
+            head_sha = _scalar_text(run.get("head_sha"))
+            run_id = _safe_id(run.get("id"))
             if head and head_sha == head:
                 report["dropped_current_head"] += 1
                 continue
@@ -1143,7 +1408,7 @@ def collect_report(repos, client, causes, now, days, repos_label):
                 report["quota_runs"].append(
                     {
                         "repo": repo,
-                        "id": run.get("id"),
+                        "id": run_id,
                         "workflow_file": run_workflow_file(run),
                         "event": run_event(run),
                         "line": quota_line,
@@ -1168,7 +1433,7 @@ def collect_report(repos, client, causes, now, days, repos_label):
             cause = classify_cause(evidence_text, causes)
             report["included_runs"] += 1
             record = {
-                "id": run.get("id"),
+                "id": run_id,
                 "url": run_url(repo, run),
                 "workflow_file": run_workflow_file(run),
                 "workflow_name": _one_line(run.get("name") or ""),
@@ -1196,7 +1461,13 @@ def collect_report(repos, client, causes, now, days, repos_label):
 
     groups = []
     for (repo, workflow_file, event, key_line), records in grouped.items():
-        records.sort(key=lambda item: parse_time(item["created_at"]).timestamp() if parse_time(item["created_at"]) else 0.0, reverse=True)
+        records.sort(
+            key=lambda item: (
+                parse_time(item["created_at"]).timestamp() if parse_time(item["created_at"]) else 0.0,
+                _sort_id(item.get("id")),
+            ),
+            reverse=True,
+        )
         latest = records[0]
         cause_counts = collections.defaultdict(lambda: {"count": 0, "cause": None})
         for record in records:
@@ -1482,7 +1753,9 @@ def apply_issue_actions(client, report, target_repo, assignee, date, report_path
             )
             if match is None:
                 continue
-            number = int(match.get("number") or 0)
+            number = _safe_int(match.get("number"), 0)
+            if number <= 0:
+                continue
             by_issue.setdefault(number, {"issue": match, "causes": set(), "groups": []})
             by_issue[number]["causes"].add(cause_id)
             if group not in by_issue[number]["groups"]:
@@ -1600,7 +1873,18 @@ def atomic_write(path, text):
 
 
 def main(argv=None, client=None, now=None):
-    parser = argparse.ArgumentParser(
+    try:
+        return _main(argv, client, now)
+    except KeyboardInterrupt:
+        _print_error("interrupted.")
+        return 130
+    except Exception as error:  # noqa: BLE001 - never show a traceback to the user
+        _print_error("red runs audit failed: %s: %s" % (type(error).__name__, error))
+        return 1
+
+
+def _main(argv=None, client=None, now=None):
+    parser = _Parser(
         description="Audit failed and timed_out runs outside the current main head."
     )
     parser.add_argument("--days", type=int, default=7, help="window in days (default: 7)")
@@ -1611,6 +1895,16 @@ def main(argv=None, client=None, now=None):
     )
     parser.add_argument("--write", default=None, help="write the Markdown report to this path")
     parser.add_argument("--json", dest="json_path", default=None, help="write the JSON report to this path")
+    parser.add_argument(
+        "--since",
+        default=None,
+        help="window start date or UTC date-time (YYYY-MM-DD or ISO)",
+    )
+    parser.add_argument(
+        "--until",
+        default=None,
+        help="window end date or UTC date-time (YYYY-MM-DD or ISO)",
+    )
     parser.add_argument(
         "--fixture",
         default=None,
@@ -1632,11 +1926,56 @@ def main(argv=None, client=None, now=None):
         help="assignee for a new audit issue (default: KingVacua)",
     )
     parser.add_argument("--causes", default=DEFAULT_CAUSES, help=argparse.SUPPRESS)
-    args = parser.parse_args(argv)
-
-    if args.days <= 0 or args.days > 366:
-        print("Red runs audit: --days must be between 1 and 366.", file=sys.stderr)
+    try:
+        args = parser.parse_args(argv)
+    except UsageError as error:
+        _print_error(error)
         return 2
+
+    for flag, value in (
+        ("--repos-file", args.repos_file),
+        ("--write", args.write),
+        ("--json", args.json_path),
+        ("--fixture", args.fixture),
+        ("--causes", args.causes),
+    ):
+        if value is None:
+            continue
+        if not isinstance(value, str) or not value:
+            _print_error("%s path is empty." % flag)
+            return 2
+        if len(value) > MAX_ARG_CHARS:
+            _print_error("%s value is too long." % flag)
+            return 2
+    for flag, value in (("--repo", args.repo), ("--assignee", args.assignee)):
+        if not isinstance(value, str) or not value:
+            _print_error("%s value is empty." % flag)
+            return 2
+        if len(value) > MAX_SHORT_ARG_CHARS:
+            _print_error("%s value is too long." % flag)
+            return 2
+    if args.days <= 0 or args.days > 366:
+        _print_error("--days must be between 1 and 366.")
+        return 2
+
+    parsed_since = None
+    parsed_until = None
+    for flag, value in (("--since", args.since), ("--until", args.until)):
+        if value is None:
+            continue
+        try:
+            moment = _parse_bound(value, flag)
+        except ValueError as error:
+            _print_error(error)
+            return 2
+        if flag == "--since":
+            parsed_since = moment
+        else:
+            parsed_until = moment
+    if parsed_since is not None and parsed_until is not None and parsed_since > parsed_until:
+        _print_error("--since date is after --until date.")
+        return 2
+
     repo_file = args.repos_file
     if args.fixture and repo_file == DEFAULT_REPOS:
         fixture_repos = os.path.join(args.fixture, "repos.txt")
@@ -1644,45 +1983,68 @@ def main(argv=None, client=None, now=None):
             repo_file = fixture_repos
     try:
         repos = read_repos(repo_file)
-    except (OSError, ValueError) as error:
-        print("Red runs audit: cannot read repos file: %s" % _one_line(error), file=sys.stderr)
+    except (OSError, ValueError, UnicodeError) as error:
+        _print_error("cannot read repos file: %s" % error)
         return 2
     try:
         causes = load_causes(args.causes)
-    except OSError as error:
-        print("Red runs audit: cannot read causes file: %s" % _one_line(error), file=sys.stderr)
+    except (OSError, ValueError, UnicodeError) as error:
+        _print_error("cannot read causes file: %s" % error)
         return 2
-
-    when = now or dt.datetime.now(dt.timezone.utc)
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=dt.timezone.utc)
-    when = when.astimezone(dt.timezone.utc)
 
     if client is None:
         if args.fixture:
             if not os.path.isdir(args.fixture):
-                print("Red runs audit: fixture folder does not exist: %s" % args.fixture, file=sys.stderr)
+                _print_error("fixture folder does not exist: %s" % args.fixture)
                 return 2
-            client = FixtureClient(args.fixture)
+            try:
+                client = FixtureClient(args.fixture)
+            except (OSError, ValueError, UnicodeError) as error:
+                _print_error("cannot read fixture folder: %s" % error)
+                return 2
         else:
-            token = ""
-            for name in TOKEN_ENVS:
-                token = os.environ.get(name, "").strip()
-                if token:
-                    break
-            client = Client(token)
+            client = Client(_github_token())
     if args.issues and isinstance(client, Client) and not client.token:
-        print(
-            "Red runs audit: --issues needs GH_TOKEN or GITHUB_TOKEN; no token is set.",
-            file=sys.stderr,
-        )
+        _print_error("--issues needs GH_TOKEN or GITHUB_TOKEN; no token is set.")
         return 2
+
+    base_now = now if now is not None else dt.datetime.now(dt.timezone.utc)
+    if base_now.tzinfo is None:
+        base_now = base_now.replace(tzinfo=dt.timezone.utc)
+    base_now = base_now.astimezone(dt.timezone.utc)
+    if parsed_until is not None:
+        report_now = parsed_until
+    elif now is not None:
+        report_now = base_now
+    elif isinstance(client, FixtureClient):
+        report_now = client.latest_time() or DEFAULT_FIXTURE_NOW
+    else:
+        report_now = base_now
+    window_start = (
+        parsed_since
+        if parsed_since is not None
+        else report_now - dt.timedelta(days=args.days)
+    )
+    if window_start > report_now:
+        _print_error("--since date is after --until date.")
+        return 2
+    if parsed_since is None and parsed_until is None:
+        window_days = args.days
+    else:
+        seconds = (report_now - window_start).total_seconds()
+        window_days = max(1, int((seconds + 86399) // 86400))
 
     attempts = 0
     while True:
         try:
             report = collect_report(
-                repos, client, causes, when, args.days, repo_file
+                repos,
+                client,
+                causes,
+                report_now,
+                window_days,
+                repo_file,
+                window_start=window_start,
             )
             break
         except RateLimitError as error:
@@ -1694,7 +2056,7 @@ def main(argv=None, client=None, now=None):
                 else:
                     retry_line = "Retrying once."
                 print(
-                    "Red runs audit: GitHub API rate limit reached (%s). %s"
+                    "Warning: GitHub API rate limit reached (%s). %s"
                     % (_one_line(error), retry_line),
                     file=sys.stderr,
                 )
@@ -1702,14 +2064,13 @@ def main(argv=None, client=None, now=None):
                     time.sleep(wait)
                 attempts += 1
                 continue
-            print(
-                "Red runs audit stopped: GitHub API rate limit reached (%s). Retried once and stopped. No report was written."
-                % _one_line(error),
-                file=sys.stderr,
+            _print_error(
+                "GitHub API rate limit reached (%s). Retried once and stopped. No report was written."
+                % error
             )
             return 1
         except ApiError as error:
-            print("Red runs audit stopped: %s. No report was written." % _one_line(error), file=sys.stderr)
+            _print_error("red runs audit stopped: %s. No report was written." % error)
             return 1
 
     report_path = args.write or "(not written)"
@@ -1730,7 +2091,7 @@ def main(argv=None, client=None, now=None):
                     else:
                         retry_line = "Retrying once."
                     print(
-                        "Red runs audit: GitHub API rate limit reached while updating issues (%s). %s"
+                        "Warning: GitHub API rate limit reached while updating issues (%s). %s"
                         % (_one_line(error), retry_line),
                         file=sys.stderr,
                     )
@@ -1738,17 +2099,15 @@ def main(argv=None, client=None, now=None):
                         time.sleep(wait)
                     issue_attempts += 1
                     continue
-                print(
-                    "Red runs audit stopped: GitHub API rate limit reached while updating issues (%s). Retried once and stopped. No report was written."
-                    % _one_line(error),
-                    file=sys.stderr,
+                _print_error(
+                    "GitHub API rate limit reached while updating issues (%s). Retried once and stopped. No report was written."
+                    % error
                 )
                 return 1
             except ApiError as error:
-                print(
-                    "Red runs audit stopped while updating issues: %s. No report was written."
-                    % _one_line(error),
-                    file=sys.stderr,
+                _print_error(
+                    "red runs audit stopped while updating issues: %s. No report was written."
+                    % error
                 )
                 return 1
 
@@ -1758,16 +2117,32 @@ def main(argv=None, client=None, now=None):
         if args.json_path:
             atomic_write(args.json_path, json.dumps(report, indent=2, sort_keys=True) + "\n")
     except OSError as error:
-        print("Red runs audit: cannot write report: %s" % _one_line(error), file=sys.stderr)
+        _print_error("cannot write report: %s" % error)
         return 1
 
     print(summary_line(report))
+    warning_stream = sys.stderr if args.json_path else sys.stdout
     for item in report.get("skipped_repos") or []:
-        print("Not read %s: %s" % (item["repo"], item["reason"]))
+        if isinstance(client, FixtureClient) and (
+            item["repo"] in client.load_errors or item["repo"] in client.missing_errors
+        ):
+            continue
+        print("Not read %s: %s" % (item["repo"], item["reason"]), file=warning_stream)
     if not report["groups"]:
         print("No findings.")
     for action in report.get("issue_actions") or []:
-        print("Issue: %s" % action)
+        print("Issue: %s" % action, file=warning_stream)
+
+    if isinstance(client, FixtureClient):
+        fixture_errors = []
+        for _repo, reason in sorted(client.load_errors.items()):
+            fixture_errors.append(reason)
+        for _repo, reason in sorted(client.missing_errors.items()):
+            fixture_errors.append(reason)
+        if fixture_errors:
+            for reason in fixture_errors:
+                _print_error(reason)
+            return 1
     return 0
 
 
