@@ -1,0 +1,23 @@
+# Check runner hardening audit
+
+Adversarial audit of `scripts/check_all.py` and the P1-P20 step in
+`.github/workflows/check-workflows.yml`. The proof tests are in
+`tests/test_check_all.py`. They use temporary repositories and fake rule
+scripts through `scripts/check_all.py --scripts-dir`, or a copied scripts
+folder for the normal import path. Every test confines writes to a temporary
+folder.
+
+Run the proof with:
+
+`python3 -m unittest tests.test_check_all -v`
+
+## Risks
+
+| Risk | Status | What was found | What is in place now | Evidence |
+| --- | --- | --- | --- | --- |
+| 1. Rule crashes, silent exits, garbage and hangs | fixed | Rule modules were imported and called directly. One crash stopped the whole run with a traceback, a timeout had no limit, and a rule that printed garbage could not become a named finding. | Each rule runs behind a safe call. Exit 0 with no output is clean. A finding line is listed, even with exit 0. A nonzero exit without a finding line, a traceback, garbage output or a timeout becomes one plain finding naming the rule. Other rules still run. | `test_exit_zero_with_no_output_passes_clean`, `test_exit_one_with_a_finding_lists_the_finding`, `test_exit_one_without_a_finding_adds_did_not_run`, `test_exit_zero_with_a_finding_still_lists_the_finding`, `test_traceback_nonzero_exit_is_reported_without_a_traceback`, `test_garbage_output_is_a_finding`, `test_hanging_rule_times_out_as_a_finding`, `test_in_process_rule_crash_is_reported_without_a_traceback`, `test_in_process_rule_hang_times_out_as_a_finding` |
+| 2. Missing, unimportable or unmatched rule scripts | fixed | Top-level imports crashed `check_all.py` before it could name the rule. There was no safe path for a missing script, syntax error or table entry with no script. | Safe imports turn a missing script or syntax error into one plain finding naming the rule and script, with no traceback from `check_all.py`. The script table reports a rule with no matching script. | `test_missing_script_file_gives_one_plain_finding`, `test_syntax_error_script_gives_one_plain_finding`, `test_rule_table_entry_with_no_matching_script_gives_one_plain_finding`, `test_missing_script_in_import_path_is_one_plain_finding`, `test_syntax_error_in_import_path_is_one_plain_finding` |
+| 3. Finding-line parsing | fixed | The shell step copied raw lines and did not normalize whitespace or CRLF. There was no Python parser with stated rules for the script runner. | The parser accepts `<label>:<line>: P<n> <message>`, strips leading and trailing spaces and CRLF, accepts a different P rule name, and ignores a line where `P1` is only part of a file name. The shell step uses the same rule, accepts end of line, and normalizes copied lines. | `test_output_parser_handles_spaces_crlf_other_rule_and_filename`, `test_shell_parser_handles_spaces_crlf_other_rule_and_filename` |
+| 4. A rule writes inside the repository under test | fixed | The runner ran rules against the checkout path, so a rule script could change files used by later rules or leave the checkout changed. | Script mode gives every rule a fresh temporary copy of the checkout and discards it afterward. A script that writes a marker cannot affect the target or another rule. A full normal `check_all.py` run leaves the temp repository files, contents and mtimes unchanged and writes no working files. | `test_rule_write_cannot_change_the_target_or_another_rule`, `test_full_check_all_leaves_the_temp_repo_unchanged` |
+| 5. Skip flags | fixed | Only the two fixed skip flags existed. An unknown skip name failed through argparse usage text, not one plain line. | `--skip-p25` and `--skip-p26` skip only their rule. `--skip P25` and `--skip P26` work too. Another rule's finding or failure is still reported. An unknown skip name exits 2 with one plain line and no usage text or traceback. | `test_skip_flags_do_not_hide_another_rule_failure`, `test_unknown_skip_name_is_refused_with_one_plain_line` |
+| 6. Workflow P1-P20 shell logic | fixed | A hanging `check_all.py` had no step timeout. The finding grep required a space after the rule name and copied CRLF and surrounding spaces unchanged. | The step wraps the checker in `timeout` (600 seconds by default, `CHECK_ALL_TIMEOUT` override for tests), matches a rule name followed by whitespace or end of line, and trims copied finding lines. A timeout exits 124 with no finding line, so the existing `did not run` printf adds a P1-P20 finding. Only this step was changed; other workflows were left alone. | `test_a_hanging_checker_becomes_a_finding`, `test_exit_one_with_no_finding_adds_did_not_run`, `test_traceback_with_nonzero_exit_is_reported`, `test_shell_parser_handles_spaces_crlf_other_rule_and_filename` |
