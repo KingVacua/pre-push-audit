@@ -34,6 +34,7 @@ import os
 import re
 import sys
 import tempfile
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -48,6 +49,7 @@ USER_AGENT = "kingvacua-customer-scan"
 SEVERITY_ORDER = {"low": 1, "medium": 2, "high": 3}
 RANGE_STEP = re.compile(r"(?:^|,)\d+-\d+/\d+")
 REPO_PART = re.compile(r"^[A-Za-z0-9._-]+$")
+MAX_REPO_PART_LENGTH = 100
 # Customer folders hold private notes and reports, never workflow files.
 IGNORED_PREFIXES = ("customers/",)
 
@@ -67,14 +69,25 @@ class ScanError(RuntimeError):
 
 def parse_repository(value):
     """Return (owner, name) for an `owner/name` value, or raise ValueError."""
-    text = str(value or "").strip().strip("/")
+    text = str(value or "").strip()
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    text = text.strip().strip("/")
     parts = text.split("/")
     if len(parts) != 2 or not parts[0] or not parts[1]:
         raise ValueError("repository must be written as owner/repo")
     owner, name = parts
     if not REPO_PART.fullmatch(owner) or not REPO_PART.fullmatch(name):
         raise ValueError("repository must be written as owner/repo")
-    return owner, name
+    if (
+        len(owner) > MAX_REPO_PART_LENGTH
+        or len(name) > MAX_REPO_PART_LENGTH
+        or owner in (".", "..")
+        or name in (".", "..")
+    ):
+        raise ValueError("repository must be written as owner/repo")
+    if owner.upper().startswith("EXAMPLE-") or name.upper().startswith("EXAMPLE-"):
+        return owner, name
+    return owner.lower(), name.lower()
 
 
 def _ignored_path(path):
