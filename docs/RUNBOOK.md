@@ -278,7 +278,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: pre-push audit blocked a branch push because the test suite failed.
 - Check first: 1) Open run 50219751338. 2) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes`
+- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes`, `tests/test_pre_push_hook.py`
 - Can it wait: ask Buffy
 
 ### K-42 - BOOK-VACUA visual asset audit found a registry issue
