@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-18T01:23:32Z",
+  "changed_at": "2026-12-18T06:47:39Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "uptime",
-        "sha": "23fda3b",
-        "conclusion": "pending",
-        "started_at": "2026-12-18T01:23:29Z"
+        "workflow": "live breaks",
+        "sha": "6b67e2d",
+        "conclusion": "queued",
+        "started_at": "2026-12-18T06:47:36Z"
       },
       "late": [
         {
@@ -41,10 +41,22 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "live breaks",
-          "file": "live-breaks.yml",
-          "last": "2026-12-17T22:44:37Z",
-          "reason": "quiet for 158 minutes"
+          "workflow": "money summary",
+          "file": "money-summary.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "money watchdog",
+          "file": "money-watchdog.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "money watchdog",
+          "file": "money-watchdog.yml",
+          "last": null,
+          "reason": "no run on main"
         },
         {
           "workflow": "owner dues",
@@ -68,32 +80,20 @@
       "failed": [],
       "healed": [
         {
-          "workflow": "customer-trial",
+          "workflow": "money summary",
           "action": "dispatch"
         },
         {
-          "workflow": "customers watch",
+          "workflow": "money watchdog",
           "action": "dispatch"
         },
         {
-          "workflow": "ecosystem report",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "learn-causes",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "owner dues",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "schedule-reliability",
+          "workflow": "weekly-audit",
           "action": "dispatch"
         }
       ],
       "skipped": [],
-      "checked_at": "2026-12-18T01:23:32Z",
+      "checked_at": "2026-12-18T06:47:39Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
