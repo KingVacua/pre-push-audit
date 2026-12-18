@@ -80,6 +80,29 @@ P_ID_RE = re.compile(r"\b(P\d+)\b")
 # Evidence patterns for causes from plans/knowledge/ci-causes.md. The order
 # puts specific newer causes first so a generic line does not hide them.
 CAUSE_PATTERNS = (
+    ("K-40", (
+        r"(?m)^[^\n]*: P22 [^\n]*(?:heal_missed_schedules\.py is missing|has scripts/self_check\.py but no \.github/workflows/self-check\.yml)",
+        r"\bP46\b[^\n]*(?:no workflow dispatch URL|test_a_display_name_with_a_space_never_reaches_the_url is missing)",
+    )),
+    ("K-67", (
+        r"Site payload fixture stale for [^\n]+",
+    )),
+    ("K-66", (
+        r"\bP10\s+[^\n]*differs from the canonical copy",
+    )),
+    ("K-65", (
+        r"\bFailure:\s*[1-9]\d* problems found\b",
+        r"Max allowed line length \(\d+\) exceeded \(max-line-length\)",
+        r"Max allowed file lines num \(\d+\) exceeded \(max-file-lines\)",
+        r"Definition out of order in global scope \(class-definitions-order\)",
+        r"\d+ files would be reformatted, \d+ files would be left unchanged\.",
+    )),
+    ("K-63", (
+        r"tail: cannot open '[^']*part-\*' for reading: No such file or directory",
+        r"fatal: early EOF",
+        r"error: index-pack died",
+        r"fatal: '[^']*\.bundle' does not appear to be a git repository",
+    )),
     ("K-39", (
         r"dependabot\[bot\][^\n]{0,160}(?:not listed|unlisted|missing role)",
         r"member 'dependabot\[bot\]' is not listed",
@@ -149,12 +172,17 @@ CAUSE_PATTERNS = (
         r"gzip: stdin: (?:invalid compressed data|unexpected end of file)",
         r"binascii\.Error: Incorrect padding",
         r"(?m)^/tmp/[^\s:]+\.b64: FAILED$",
+        r"base64: error: invalid input",
     )),
     ("K-52", (
         r"error: the following file has local modifications:",
         r"error: patch failed:",
         r"(?m)^\s*error: [^\n]*: patch does not apply$",
         r"(?m)^\s*missing expected text:",
+        r"error: No valid patches in input",
+    )),
+    ("K-64", (
+        r">\s*/tmp/apply\.log\s+2>&1",
     )),
     ("K-54", (
         r"NameError: name 'replace' is not defined",
@@ -169,6 +197,8 @@ CAUSE_PATTERNS = (
     ("K-55", (
         r"ERROR: file or directory not found:\s*tests/[\w./-]+",
         r"can't open file '[^']*scripts/[\w./-]+': \[Errno 2\] No such file or directory",
+        r"(?m)^\s*-\s+\.github/workflows/[^\n]+ runs 'scripts/[^']+', but that file does not exist\s*$",
+        r"ERROR: Attempt to open script 'res://tests/[^']+' resulted in error 'File not found'\.",
     )),
     ("K-56", (
         r"(?m)^\d+ problem\(s\):\n- (?:docs/|plans/|scripts/)[^\n]+(?:does not exist now|not run by)",
@@ -178,6 +208,7 @@ CAUSE_PATTERNS = (
     )),
     ("K-58", (
         r"ImportError: Start directory is not importable: 'tests'",
+        r"\bP52\b[^\n]*unittest discover cannot recurse into tests below",
     )),
     ("K-59", (
         r"(?m)^README\.md:\d+: P42 path `[^`]+` does not exist\.",
@@ -235,6 +266,22 @@ CAUSE_PATTERNS = (
 KEY_LINE_PATTERNS = (
     r"This workflow run required approval but was not approved before it expired\.?",
     r"The job was not started because recent account payments have failed",
+    r"Site payload fixture stale",
+    r"error: No valid patches in input",
+    r"base64: error: invalid input",
+    r"\bFailure:\s*[1-9]\d* problems found\b",
+    r"\d+ files would be reformatted",
+    r"ERROR: Attempt to open script '[^']+' resulted in error 'File not found'",
+    r"\.github/workflows/[^\n]+ runs 'scripts/[^']+', but that file does not exist",
+    r"\bP10\b[^\n]*differs from the canonical copy",
+    r"\bP52\b[^\n]*unittest discover",
+    r"\bP22\b[^\n]*(?:heal_missed_schedules\.py is missing|has scripts/self_check\.py but no)",
+    r"fatal: early EOF",
+    r"error: index-pack died",
+    r"fatal: '[^']*\.bundle' does not appear to be a git repository",
+    r"tail: cannot open '[^']*part-\*' for reading",
+    r"error: failed to push some refs",
+    r"refusing to allow a GitHub App",
     r"roles\.json: member 'dependabot\[bot\]' is not listed",
     r"actor 'dependabot\[bot\]' is an unlisted person",
     r"FAIL:\s*roles\b",
@@ -264,7 +311,7 @@ KEY_LINE_PATTERNS = (
     r"pathspec 'status' did not match",
     r"unrecognized arguments:",
     r"Illegal option -o pipefail",
-    r"\bP(?:21|22|24)\b",
+    r"(?:^|[\s:])P(?:21|22|24)\b",
     r"(?:GH_TOKEN|UPTIME_TOKEN)",
     r"Error:|AssertionError|FAILED\s|FAIL\s|ModuleNotFoundError|ImportError|NameError|fatal:|http\.client|Traceback",
     r"Process completed with exit code",

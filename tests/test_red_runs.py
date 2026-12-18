@@ -443,6 +443,53 @@ class RedRunsTest(unittest.TestCase):
         for cause_id, _key_part in expected.values():
             self.assertIn(cause_id, markdown)
 
+    def test_followup_causes_and_expansions_classify_with_fixture(self):
+        json_path = self.path("followup.json")
+        md_path = self.path("followup.md")
+        code, out, err = run_fixture(
+            "causes_followup", ["--json", json_path, "--write", md_path]
+        )
+        self.assertEqual(code, 0, out + err)
+        with open(json_path, encoding="utf-8") as handle:
+            report = json.load(handle)
+        self.assertEqual(report["repos_checked"], 1)
+        self.assertEqual(report["runs_collected"], 13)
+        self.assertEqual(report["included_runs"], 13)
+        self.assertEqual(len(report["groups"]), 13)
+        expected = {
+            8001: ("K-40", "P22"),
+            8002: ("K-51", "base64: error: invalid input"),
+            8003: ("K-52", "No valid patches"),
+            8004: ("K-55", ".github/workflows/ci.yml runs"),
+            8005: ("K-55", "Attempt to open script"),
+            8006: ("K-58", "P52 unittest discover"),
+            8007: ("K-63", "tail: cannot open"),
+            8008: ("K-63", "fatal: early EOF"),
+            8009: ("K-63", "does not appear to be a git repository"),
+            8010: ("K-64", "Process completed"),
+            8011: ("K-65", "Failure: 574 problems found"),
+            8012: ("K-66", "P10 hooks/pre-push-audit.sh differs"),
+            8013: ("K-67", "Site payload fixture stale"),
+        }
+        seen = {}
+        for group in report["groups"]:
+            self.assertFalse(group["new"], group)
+            self.assertEqual(len(group["run_ids"]), 1)
+            run_id = group["run_ids"][0]
+            cause_id, key_part = expected[run_id]
+            self.assertIn(cause_id, group["cause"])
+            self.assertIn(cause_id, group["known_causes"])
+            self.assertIn(key_part, group["key_line"])
+            seen[run_id] = group["cause"]
+        self.assertEqual(sorted(seen), sorted(expected))
+        self.assertNotIn("K-49", seen[8011])
+        self.assertNotIn("K-53", seen[8010])
+        self.assertNotIn("new - unclassified failure", out)
+        with open(md_path, encoding="utf-8") as handle:
+            markdown = handle.read()
+        for cause_id in sorted({value[0] for value in expected.values()}):
+            self.assertIn(cause_id, markdown)
+
     def test_workflow_is_weekly_least_privilege_pinned_and_uploads_artifact(self):
         path = os.path.join(ROOT, ".github", "workflows", "red-runs.yml")
         with open(path, encoding="utf-8") as handle:
