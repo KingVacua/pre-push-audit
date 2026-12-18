@@ -24,7 +24,7 @@ jobs:
       - name: Apply files
         run: |
           set -euo pipefail
-          curl -fsSL https://tmpfiles.org/dl/wxAABxJRiEOH/customer-lifecycle-fix.tgz -o /tmp/customer-lifecycle-fix.tgz
+          curl -fsSL -A 'Mozilla/5.0' 'https://tmpfiles.org/dl/1797621395.bc95896bd5b4ae7e/wxAABxJRiEOH/customer-lifecycle-fix.tgz' -o /tmp/customer-lifecycle-fix.tgz
           tar -xzf /tmp/customer-lifecycle-fix.tgz
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
