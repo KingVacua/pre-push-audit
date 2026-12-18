@@ -1,0 +1,34 @@
+# Purpose: Temporary workflow to refetch job lists and logs for the leftover red-runs groups.
+# State: temporary
+name: temp red runs evidence
+
+on:
+  push:
+    branches:
+      - temp/red-runs-evidence
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  fetch:
+    name: Fetch red-runs evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Fetch fresh job lists and logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/red_runs_evidence.py
+
+      - name: Commit evidence snapshot to the temp branch
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add red-runs-evidence.json.gz
+          git commit -m "Add red-runs evidence snapshot"
+          git push origin HEAD:temp/red-runs-evidence
