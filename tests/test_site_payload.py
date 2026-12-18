@@ -143,9 +143,10 @@ class SitePayloadTest(unittest.TestCase):
 
     def test_fixture_header_commit_must_match_manifest(self):
         lines = self.site_text.splitlines(keepends=True)
-        lines[0] = lines[0].replace(
-            "371c37e687bbc57c10c87af9a461fdb409bd663f", "0" * 40
-        )
+        old_commit = self.manifest["contracts"][0]["site_commit"]
+        new_commit = "0" * 40
+        self.assertNotEqual(old_commit, new_commit)
+        lines[0] = lines[0].replace(old_commit, new_commit)
         fixture = self.write_repo_fixture("wrong_commit.py", "".join(lines))
         data = json.loads(json.dumps(self.manifest))
         data["contracts"][0]["fixture"] = fixture

@@ -173,6 +173,9 @@ class SitePayloadDriftIssueTest(unittest.TestCase):
         self.assertEqual(payload["title"], "Site payload drift found (2026-12-18)")
         self.assertEqual(payload["assignees"], ["KingVacua"])
         body = payload["body"]
+        contract = check_site_payload.load_manifest()[0]
+        pin_commit = contract["site_commit"]
+        pin_blob = contract["site_blob_sha"]
         self.assertIn("<!-- site-payload-drift -->", body)
         self.assertIn("Changed key: email (missing) for service-request.", body)
         self.assertIn(
@@ -184,18 +187,15 @@ class SitePayloadDriftIssueTest(unittest.TestCase):
         self.assertIn("Site commit: %s." % SITE_COMMIT, body)
         self.assertIn(
             "Fixture pin: tests/fixtures/site_payload/app_intake.py at site "
-            "commit 371c37e687bbc57c10c87af9a461fdb409bd663f blob "
-            "5bbabdf01638332ba3c9056870a3427996fe3135.",
+            "commit %s blob %s." % (pin_commit, pin_blob),
             body,
         )
         self.assertIn(
-            "Runbook command: git show "
-            "371c37e687bbc57c10c87af9a461fdb409bd663f:app/intake.py",
+            "Runbook command: git show %s:app/intake.py" % pin_commit,
             body,
         )
         self.assertIn(
-            "Runbook command: git rev-parse "
-            "371c37e687bbc57c10c87af9a461fdb409bd663f:app/intake.py",
+            "Runbook command: git rev-parse %s:app/intake.py" % pin_commit,
             body,
         )
         self.assertIn(
