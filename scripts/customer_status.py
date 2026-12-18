@@ -44,6 +44,9 @@ from decimal import Decimal
 CUSTOMERS_DIR = "customers"
 OVERDUE_DAYS = 32
 EXAMPLE_PREFIX = "EXAMPLE-"
+CUSTOMER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+MAX_CUSTOMER_NAME = 200
+MAX_ERROR_LINE = 300
 REQUIRED_FIELDS = (
     "Repository",
     "Start date",
@@ -217,6 +220,73 @@ def monthly_report_months(folder_path):
     return sorted(months)
 
 
+def customer_name_problem(folder):
+    """Return one plain reason a customer folder name is not safe, or None."""
+    name = str(folder or "")
+    if not name.strip():
+        return "missing customer folder name"
+    if len(name) > MAX_CUSTOMER_NAME:
+        return "customer folder name is too long"
+    if name != name.strip():
+        return "customer folder name must not have leading or trailing spaces"
+    if name in (".", "..") or "/" in name or "\\" in name or "\x00" in name:
+        return "customer folder name must be one plain folder name"
+    if name.startswith("."):
+        return "customer folder name must not start with a dot"
+    if not CUSTOMER_NAME_RE.match(name):
+        return (
+            "customer folder name must use only ASCII letters, digits, dot, "
+            "dash or underscore"
+        )
+    return None
+
+
+def is_safe_customer_folder(customers_dir, folder):
+    """True when folder is a safe non-symlink folder inside customers_dir."""
+    if customer_name_problem(folder):
+        return False
+    path = os.path.join(customers_dir, folder)
+    if os.path.islink(path):
+        return False
+    try:
+        root = os.path.realpath(customers_dir)
+        real = os.path.realpath(path)
+        return real != root and os.path.commonpath([root, real]) == root
+    except (OSError, ValueError):
+        return False
+
+
+def unsafe_customer_errors(customers_dir):
+    """Return plain folder errors for unsafe names and symlink folders."""
+    errors = []
+    try:
+        names = sorted(os.listdir(customers_dir))
+    except OSError:
+        return errors
+    for name in names:
+        if name.startswith("."):
+            continue
+        path = os.path.join(customers_dir, name)
+        if os.path.islink(path):
+            errors.append(
+                {
+                    "folder": name,
+                    "field": "",
+                    "message": "customer folder is a symlink; skipped",
+                }
+            )
+            continue
+        if os.path.isdir(path) and customer_name_problem(name):
+            errors.append(
+                {
+                    "folder": name,
+                    "field": "",
+                    "message": customer_name_problem(name),
+                }
+            )
+    return errors
+
+
 def load_customers(customers_dir=CUSTOMERS_DIR):
     """Read every customer folder. Return (records, errors)."""
     records = []
@@ -233,11 +303,16 @@ def load_customers(customers_dir=CUSTOMERS_DIR):
                 "message": "cannot read customer folder: %s" % error,
             }
         ]
+    errors.extend(unsafe_customer_errors(customers_dir))
     for name in names:
         if name.startswith("."):
             continue
         folder_path = os.path.join(customers_dir, name)
+        if os.path.islink(folder_path):
+            continue
         if not os.path.isdir(folder_path):
+            continue
+        if customer_name_problem(name):
             continue
         readme = os.path.join(folder_path, "README.md")
         if not os.path.isfile(readme):
@@ -308,8 +383,15 @@ def _one_line(value):
     return " ".join(str(value or "").split())
 
 
+def _short(value, limit=MAX_ERROR_LINE):
+    text = _one_line(value)
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3].rstrip() + "..."
+
+
 def _reason(error):
-    return _one_line(error) or type(error).__name__
+    return _short(error) or type(error).__name__
 
 
 def _money_helpers():
@@ -321,7 +403,13 @@ def _money_helpers():
     return check_money_cycle, customer_cancel, owner_dues, payment_ledger
 
 
-def collect_money_status(customers_dir, month, customer=None):
+def _append_error(errors, message):
+    text = _short(message)
+    if text and text not in errors:
+        errors.append(text)
+
+
+def collect_money_status(customers_dir, month, customer=None, errors=None):
     """Return the plain money status facts for every shown customer."""
     (
         check_money_cycle,
@@ -329,6 +417,8 @@ def collect_money_status(customers_dir, month, customer=None):
         owner_dues,
         payment_ledger,
     ) = _money_helpers()
+    if errors is None:
+        errors = []
     month = check_money_cycle.parse_month(month)
     try:
         all_customers = owner_dues.list_customers(customers_dir)
@@ -338,33 +428,60 @@ def collect_money_status(customers_dir, month, customer=None):
             % (customers_dir, _reason(error))
         ) from error
     if customer is not None:
+        customer = str(customer)
         if is_example_folder(customer):
-            raise ValueError("EXAMPLE- folders cannot be shown: %s" % customer)
+            raise ValueError("EXAMPLE- folders cannot be shown: %s" % _short(customer))
+        name_problem = customer_name_problem(customer)
+        if name_problem:
+            raise ValueError("invalid customer folder name: %s" % name_problem)
         if customer not in all_customers:
-            raise ValueError("unknown customer: %s" % customer)
+            if os.path.islink(os.path.join(customers_dir, customer)):
+                raise ValueError(
+                    "customer folder is a symlink: %s" % _short(customer)
+                )
+            raise ValueError("unknown customer: %s" % _short(customer))
         shown = [customer]
     else:
         shown = list(all_customers)
+        for item in unsafe_customer_errors(customers_dir):
+            _append_error(
+                errors,
+                "customers/%s: %s"
+                % (item["folder"], item["message"]),
+            )
+    valid_shown = []
     for folder in shown:
         folder_path = os.path.join(customers_dir, folder)
         try:
             os.listdir(folder_path)
         except OSError as error:
-            raise MoneySourceError(
-                "cannot read customer folder %s: %s"
-                % (folder_path, _reason(error))
-            ) from error
+            message = "customers/%s: cannot read customer folder: %s" % (
+                folder,
+                _reason(error),
+            )
+            if customer is not None:
+                raise MoneySourceError(message) from error
+            _append_error(errors, message)
+            continue
+        if not os.path.isfile(os.path.join(folder_path, "README.md")):
+            message = "customers/%s: missing README.md" % folder
+            if customer is not None:
+                raise MoneySourceError(message)
+            _append_error(errors, message)
+            continue
+        valid_shown.append(folder)
+    shown = valid_shown
 
     records, ledger_findings = payment_ledger.scan_ledgers(
         customers_dir, all_customers
     )
-    if ledger_findings:
-        raise MoneySourceError("; ".join(ledger_findings))
+    for finding in ledger_findings:
+        _append_error(errors, finding)
     cancels, cancel_findings = customer_cancel.scan_cancels(
         customers_dir, all_customers, records=records
     )
-    if cancel_findings:
-        raise MoneySourceError("; ".join(cancel_findings))
+    for finding in cancel_findings:
+        _append_error(errors, finding)
 
     scanned = (records, ledger_findings)
     month_state = payment_ledger.month_state(
@@ -514,26 +631,32 @@ def _run_money_status(args):
         )
         chosen = check_money_cycle.parse_month(raw_month)
     except ValueError as error:
-        print("customer status: %s" % error, file=sys.stderr)
+        print("Error: %s" % _reason(error), file=sys.stderr)
         return 2
+    errors = []
     try:
         status = collect_money_status(
-            args.customers_dir, chosen, customer=args.customer
+            args.customers_dir,
+            chosen,
+            customer=args.customer,
+            errors=errors,
         )
     except MoneySourceError as error:
-        print("customer status: %s" % _reason(error), file=sys.stderr)
+        print("Error: %s" % _reason(error), file=sys.stderr)
         return 1
     except ValueError as error:
-        print("customer status: %s" % _reason(error), file=sys.stderr)
+        print("Error: %s" % _reason(error), file=sys.stderr)
         return 2
     except Exception as error:  # noqa: BLE001 - one plain error line
-        print("customer status: %s" % _reason(error), file=sys.stderr)
+        print("Error: %s" % _reason(error), file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(status, indent=2))
     else:
         print(format_money_status(status))
-    return 0
+    for line in errors:
+        print("Error: %s" % _short(line), file=sys.stderr)
+    return 1 if errors else 0
 
 
 def _run_reports(args, today):
@@ -541,8 +664,11 @@ def _run_reports(args, today):
         if args.today is not None:
             try:
                 today = dt.date.fromisoformat(args.today)
-            except ValueError as error:
-                print("customer status: %s" % error, file=sys.stderr)
+            except ValueError:
+                print(
+                    "Error: date must be YYYY-MM-DD: %s" % _short(args.today),
+                    file=sys.stderr,
+                )
                 return 2
         else:
             today = dt.datetime.now(dt.timezone.utc).date()
@@ -554,7 +680,7 @@ def _run_reports(args, today):
         print(format_line(record, today))
     for error in errors:
         print(
-            "customer status: %s: %s" % (error["folder"], error["message"]),
+            "Error: %s: %s" % (error["folder"], error["message"]),
             file=sys.stderr,
         )
     if errors:
@@ -572,8 +698,13 @@ def _run_reports(args, today):
     return 0
 
 
+class _ArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(_one_line(message))
+
+
 def main(argv=None, today=None):
-    parser = argparse.ArgumentParser(
+    parser = _ArgumentParser(
         description="Show where every customer stands: paid, due, behind, cancelled or not started."
     )
     parser.add_argument(
@@ -611,12 +742,16 @@ def main(argv=None, today=None):
         default=None,
         help="with --reports, date as YYYY-MM-DD (default: today in UTC)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % _short(error), file=sys.stderr)
+        return 2
     if args.reports or args.strict or args.today is not None or today is not None:
         if args.json or args.customer is not None or args.month is not None:
             print(
-                "customer status: --reports, --strict and --today cannot be "
-                "combined with --json, --customer or --month.",
+                "Error: --reports, --strict and --today cannot be combined "
+                "with --json, --customer or --month.",
                 file=sys.stderr,
             )
             return 2

@@ -361,7 +361,10 @@ class TamperedLedgerTest(MoneyHardeningBase):
                 self.assertNotIn("Traceback (most recent call last)", out + err)
                 self.assertIn(rel, out + err)
                 self.assertIn(needle, out + err)
-                self.assertNotIn("Totals:", out)
+                self.assertIn("Totals:", out)
+                self.assertIn("Paid this month: 1", out)
+                self.assertIn("Collected this month: $19.77", out)
+                self.assertIn("Due this month: $19.77", out)
 
                 client = FakeClient()
                 code, out, err = self.run_main(
@@ -788,7 +791,10 @@ class BrokenFileTest(MoneyHardeningBase):
                 if label in ("ledger", "cancel"):
                     self.assertEqual(code, 1, (label, out, err))
                     self.assertIn(rel, out + err)
-                    self.assertNotIn("Totals:", out)
+                    self.assertIn("Totals:", out)
+                    self.assertIn("Paid this month: 1", out)
+                    self.assertIn("Collected this month: $19.77", out)
+                    self.assertIn("Due this month: $19.77", out)
                 else:
                     self.assertEqual(code, 0, (label, out, err))
                     self.assertIn("Collected this month: $19.77", out)

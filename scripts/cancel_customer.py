@@ -36,7 +36,7 @@ USAGE_ERROR = 2
 
 
 def _refuse(message):
-    print("cancel customer: refused: %s" % message, file=sys.stderr)
+    print("Error: %s" % customer_cancel._short(message), file=sys.stderr)
     return USAGE_ERROR
 
 
@@ -72,8 +72,13 @@ def cancel_customer(
     customer = str(customer or "").strip()
     if not customer:
         raise ValueError("missing required field --customer")
+    name_problem = customer_status.customer_name_problem(customer)
+    if name_problem:
+        raise ValueError("invalid customer folder name: %s" % name_problem)
     if customer_status.is_example_folder(customer):
         raise ValueError("EXAMPLE- folder is not a real customer: %s" % customer)
+    if os.path.islink(os.path.join(customers_dir, customer)):
+        raise ValueError("customer folder is a symlink: %s" % customer)
     real = owner_dues.list_customers(customers_dir)
     if customer not in real:
         raise ValueError("unknown customer: %s" % customer)
@@ -118,6 +123,11 @@ def cancel_customer(
     note = customer_cancel.normalize_note(note)
     if not note:
         raise ValueError("missing required field %s" % _missing("note"))
+    if len(note) > customer_cancel.MAX_NOTE_LENGTH:
+        raise ValueError(
+            "note is too long; the limit is %d characters"
+            % customer_cancel.MAX_NOTE_LENGTH
+        )
     start_date = customer_cancel.customer_start_date(customers_dir, customer)
     if start_date and date < start_date:
         raise ValueError(
@@ -129,6 +139,12 @@ def cancel_customer(
         raise ValueError(
             "month %s is before the customer's first recorded month %s"
             % (month, first)
+        )
+    payment_months = customer_cancel._payment_months(customers_dir, customer)
+    if payment_months and month < payment_months[0]:
+        raise ValueError(
+            "month %s is before the customer's first payment month %s"
+            % (month, payment_months[0])
         )
     if os.path.exists(path):
         month_text = _existing_month(path)
@@ -165,8 +181,13 @@ def cancel_customer(
     return line, document, path, True
 
 
+class _ArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(customer_cancel._one_line(message))
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = _ArgumentParser(
         description="Record or remove a service cancellation for a real customer."
     )
     parser.add_argument(
@@ -188,7 +209,10 @@ def main(argv=None):
         action="store_true",
         help="remove the cancellation record for the customer",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        return _refuse(str(error))
 
     required = ("customer",) if args.undo else ("customer", "month", "date", "note")
     for field in required:
@@ -209,7 +233,7 @@ def main(argv=None):
         return _refuse(str(error))
     except OSError as error:
         print(
-            "cancel customer: cannot change cancellation: %s"
+            "Error: cannot change cancellation: %s"
             % customer_cancel._reason(error),
             file=sys.stderr,
         )

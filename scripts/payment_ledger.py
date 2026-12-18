@@ -63,8 +63,15 @@ def _one_line(value):
     return " ".join(str(value or "").split())
 
 
+def _short(value, limit=300):
+    text = _one_line(value)
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3].rstrip() + "..."
+
+
 def _reason(error):
-    return _one_line(error) or type(error).__name__
+    return _short(error) or type(error).__name__
 
 
 def amount_text():
@@ -81,7 +88,7 @@ def parse_month(value):
     """Return a checked `YYYY-MM` month."""
     text = str(value or "").strip()
     if not MONTH_RE.match(text):
-        raise ValueError("month must be YYYY-MM: %s" % value)
+        raise ValueError("month must be YYYY-MM: %s" % _short(value))
     return text
 
 
@@ -91,7 +98,7 @@ def parse_date(value):
     try:
         return dt.date.fromisoformat(text).isoformat()
     except ValueError as error:
-        raise ValueError("date must be YYYY-MM-DD: %s" % value) from error
+        raise ValueError("date must be YYYY-MM-DD: %s" % _short(value)) from error
 
 
 def normalize_note(value):
@@ -241,6 +248,8 @@ def scan_ledgers(customers_dir, customers=None, require_folder=True):
         if name.startswith("."):
             continue
         top = os.path.join(customers_dir, name)
+        if os.path.islink(top) or customer_status.customer_name_problem(name):
+            continue
         if not os.path.isdir(top):
             continue
         if customer_status.is_example_folder(name):
@@ -261,12 +270,20 @@ def scan_ledgers(customers_dir, customers=None, require_folder=True):
             continue
 
         payments_dir = os.path.join(top, LEDGER_DIR)
-        if not os.path.exists(payments_dir):
+        if not os.path.lexists(payments_dir):
             continue
-        if not os.path.isdir(payments_dir):
+        if os.path.islink(payments_dir) or not os.path.isdir(payments_dir):
             findings.append(
                 "Ledger path is not a folder: customers/%s/%s."
                 % (name, LEDGER_DIR)
+            )
+            continue
+        try:
+            os.listdir(payments_dir)
+        except OSError as error:
+            findings.append(
+                "Ledger folder cannot be read: customers/%s/%s: %s."
+                % (name, LEDGER_DIR, _reason(error))
             )
             continue
 
@@ -279,7 +296,7 @@ def scan_ledgers(customers_dir, customers=None, require_folder=True):
                 candidate = entry_name[:-5]
                 if MONTH_RE.match(candidate):
                     filename_month = candidate
-            if not os.path.isfile(full):
+            if os.path.islink(full) or not os.path.isfile(full):
                 findings.append("Ledger file is misplaced: %s." % rel)
                 continue
             misplaced = filename_month is None

@@ -43,6 +43,7 @@ START_DATE_LINE = re.compile(
 REPORT_MONTH_FILE = re.compile(
     r"^(?!0000)(\d{4}-(?:0[1-9]|1[0-2]))\.md$"
 )
+MAX_NOTE_LENGTH = 500
 PAYMENTS_DIR = "payments"
 
 
@@ -50,15 +51,22 @@ def _one_line(value):
     return " ".join(str(value or "").split())
 
 
+def _short(value, limit=300):
+    text = _one_line(value)
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3].rstrip() + "..."
+
+
 def _reason(error):
-    return _one_line(error) or type(error).__name__
+    return _short(error) or type(error).__name__
 
 
 def parse_month(value):
     """Return a checked `YYYY-MM` month."""
     text = str(value or "").strip()
     if not MONTH_RE.match(text):
-        raise ValueError("month must be YYYY-MM: %s" % value)
+        raise ValueError("month must be YYYY-MM: %s" % _short(value))
     return text
 
 
@@ -68,7 +76,7 @@ def parse_date(value):
     try:
         return dt.date.fromisoformat(text).isoformat()
     except ValueError as error:
-        raise ValueError("date must be YYYY-MM-DD: %s" % value) from error
+        raise ValueError("date must be YYYY-MM-DD: %s" % _short(value)) from error
 
 
 def normalize_note(value):
@@ -158,6 +166,8 @@ def _payment_months(customers_dir, folder, records=None):
     if records is not None:
         return sorted((records.get(folder) or {}).keys())
     payments_dir = os.path.join(customers_dir, folder, PAYMENTS_DIR)
+    if os.path.islink(payments_dir):
+        return []
     try:
         names = sorted(os.listdir(payments_dir))
     except OSError:
@@ -223,6 +233,8 @@ def _real_customers(customers_dir):
         if name.startswith("."):
             continue
         path = os.path.join(customers_dir, name)
+        if os.path.islink(path) or customer_status.customer_name_problem(name):
+            continue
         if not os.path.isdir(path):
             continue
         if customer_status.is_example_folder(name):
@@ -273,6 +285,8 @@ def scan_cancels(customers_dir, customers=None, records=None):
         top = os.path.join(customers_dir, name)
         if name == CANCEL_FILE:
             findings.append("Cancel file is misplaced: customers/%s." % name)
+            continue
+        if os.path.islink(top) or customer_status.customer_name_problem(name):
             continue
         if not os.path.isdir(top):
             continue

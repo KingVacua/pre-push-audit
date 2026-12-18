@@ -96,6 +96,8 @@ def list_customers(customers_dir):
         if name.startswith("."):
             continue
         path = os.path.join(customers_dir, name)
+        if os.path.islink(path) or customer_status.customer_name_problem(name):
+            continue
         if not os.path.isdir(path):
             continue
         if customer_status.is_example_folder(name):

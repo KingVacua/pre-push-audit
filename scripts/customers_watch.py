@@ -70,8 +70,15 @@ def _one_line(value):
     return " ".join(str(value or "").split())
 
 
+def _short(value, limit=300):
+    text = _one_line(value)
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3].rstrip() + "..."
+
+
 def _reason(error):
-    text = _one_line(error)
+    text = _short(error)
     return text or type(error).__name__
 
 
@@ -530,10 +537,15 @@ def watch_customer(record, customers_dir, client, date, paid=False):
     report = build_report(result, month, previous_month, comparison, paid=paid)
 
     reports_dir = os.path.join(folder, "reports")
+    if os.path.islink(reports_dir):
+        raise ValueError("reports folder is a symlink: %s" % reports_dir)
     os.makedirs(reports_dir, exist_ok=True)
     markdown_path = os.path.join(reports_dir, month + ".md")
     json_path = os.path.join(reports_dir, month + ".json")
     mail_path = os.path.join(reports_dir, month + "-mail.txt")
+    for target in (markdown_path, json_path, mail_path):
+        if os.path.islink(target):
+            raise ValueError("report file is a symlink: %s" % target)
     with open(markdown_path, "w", encoding="utf-8") as handle:
         handle.write(render_markdown(report))
     with open(json_path, "w", encoding="utf-8") as handle:
@@ -611,12 +623,20 @@ def watch_customers(customers_dir, client, date=None):
     ]
     import payment_ledger
 
-    cancels, _cancel_findings = customer_cancel.scan_cancels(
+    cancels, cancel_findings = customer_cancel.scan_cancels(
         customers_dir, customers
     )
-    ledgers, _ledger_findings = payment_ledger.scan_ledgers(
+    ledgers, ledger_findings = payment_ledger.scan_ledgers(
         customers_dir, customers
     )
+    errors = list(errors)
+    bad_folders = set()
+    for finding in list(ledger_findings) + list(cancel_findings):
+        errors.append({"folder": "", "message": finding})
+        for folder in customers:
+            if "customers/%s/" % folder in finding:
+                bad_folders.add(folder)
+                break
     lines = []
     outcomes = []
     failed = False
@@ -624,6 +644,8 @@ def watch_customers(customers_dir, client, date=None):
         if customer_status.is_example_folder(record["folder"]):
             continue
         folder = record["folder"]
+        if folder in bad_folders:
+            continue
         if customer_cancel.is_cancelled(cancels, folder, when[:7]):
             stop_month = (cancels.get(folder) or {}).get("month") or ""
             lines.append(
@@ -653,8 +675,13 @@ def watch_customers(customers_dir, client, date=None):
     }
 
 
+class _ArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(_one_line(message))
+
+
 def main(argv=None, client=None, date=None):
-    parser = argparse.ArgumentParser(
+    parser = _ArgumentParser(
         description="Write a monthly report for every active customer folder."
     )
     parser.add_argument(
@@ -667,13 +694,21 @@ def main(argv=None, client=None, date=None):
         default=None,
         help="report date as YYYY-MM-DD (default: today in UTC)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % _short(error), file=sys.stderr)
+        return 2
 
     try:
         when = date or args.date or dt.datetime.now(dt.timezone.utc).date().isoformat()
         when = dt.date.fromisoformat(when).isoformat()
-    except ValueError as error:
-        print("customers watch: date must be YYYY-MM-DD: %s" % error, file=sys.stderr)
+    except ValueError:
+        print(
+            "Error: date must be YYYY-MM-DD: %s"
+            % _short(args.date or date or when),
+            file=sys.stderr,
+        )
         return 2
 
     if client is None:
@@ -683,10 +718,17 @@ def main(argv=None, client=None, date=None):
     for line in outcome["lines"]:
         print(line)
     for error in outcome["errors"]:
-        print(
-            "customer status: %s: %s" % (error["folder"], error["message"]),
-            file=sys.stderr,
-        )
+        if isinstance(error, dict):
+            folder = _one_line(error.get("folder"))
+            message = _one_line(error.get("message"))
+            text = (
+                "%s: %s" % (folder, message)
+                if folder and folder not in message
+                else (message or folder)
+            )
+        else:
+            text = _one_line(error)
+        print("Error: %s" % _short(text), file=sys.stderr)
     return 1 if outcome["failed"] or outcome["errors"] else 0
 
 
