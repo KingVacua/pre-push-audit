@@ -145,7 +145,14 @@ class CustomerOnboardTest(unittest.TestCase):
         self.assertEqual(client.calls, ["acme/clean"])
 
     def test_three_findings_lists_the_worst_three(self):
-        path = self.write_request({"repository": "https://github.com/acme/three"})
+        path = self.write_request(
+            {
+                "name": "Sam Reader",
+                "email": "sam@example.com",
+                "repository": "https://github.com/acme/three",
+                "note": "Please check this.",
+            }
+        )
         code, _out, err = self.run_add("--request", path, "--customers-dir", self.customers, "--date", "2026-12-16")
         self.assertEqual(code, 0, err)
         folder = os.path.join(self.customers, "acme-three")
@@ -167,7 +174,14 @@ class CustomerOnboardTest(unittest.TestCase):
         self.assertIn("- Day 1 findings: 3 findings (1 High, 1 Medium, 1 Low)", readme)
 
     def test_unreadable_repo_needs_access_and_no_counts(self):
-        path = self.write_request({"repository": "acme/private"})
+        path = self.write_request(
+            {
+                "name": "Sam Reader",
+                "email": "sam@example.com",
+                "repository": "acme/private",
+                "note": "Please check this.",
+            }
+        )
         code, _out, err = self.run_add("--request", path, "--customers-dir", self.customers, "--date", "2026-12-16")
         self.assertEqual(code, 0, err)
         folder = os.path.join(self.customers, "acme-private")
@@ -188,7 +202,12 @@ class CustomerOnboardTest(unittest.TestCase):
 
     def test_duplicated_request_makes_one_folder(self):
         path = self.write_request(
-            {"name": "Sam", "email": "sam@example.com", "repository": "https://github.com/acme/dup"}
+            {
+                "name": "Sam",
+                "email": "sam@example.com",
+                "repository": "https://github.com/acme/dup",
+                "note": "Please check this.",
+            }
         )
         for _ in range(2):
             code, _out, err = self.run_add("--request", path, "--customers-dir", self.customers, "--date", "2026-12-16")
@@ -216,8 +235,22 @@ class CustomerOnboardTest(unittest.TestCase):
         for value in values:
             self.assertEqual(onboarding.clean_repository_address(value), "acme/widgets", value)
 
-        first = self.write_request({"repository": "https://github.com/acme/widgets/"})
-        second = self.write_request({"repository": "https://github.com/acme/widgets.git"})
+        first = self.write_request(
+            {
+                "name": "Sam Reader",
+                "email": "sam@example.com",
+                "repository": "https://github.com/acme/widgets/",
+                "note": "Please check this.",
+            }
+        )
+        second = self.write_request(
+            {
+                "name": "Sam Reader",
+                "email": "sam@example.com",
+                "repository": "https://github.com/acme/widgets.git",
+                "note": "Please check this.",
+            }
+        )
         for path in (first, second):
             code, _out, err = self.run_add("--request", path, "--customers-dir", self.customers, "--date", "2026-12-16")
             self.assertEqual(code, 0, err)
@@ -231,7 +264,14 @@ class CustomerOnboardTest(unittest.TestCase):
     def test_corrupt_index_of_wrong_type_is_rebuilt(self):
         with open(os.path.join(self.customers, "index.json"), "w", encoding="utf-8") as handle:
             handle.write("[]\n")
-        path = self.write_request({"repository": "acme/widgets"})
+        path = self.write_request(
+            {
+                "name": "Sam Reader",
+                "email": "sam@example.com",
+                "repository": "acme/widgets",
+                "note": "Please check this.",
+            }
+        )
         code, out, err = self.run_add(
             "--request", path, "--customers-dir", self.customers, "--date", "2026-12-16"
         )
@@ -243,7 +283,14 @@ class CustomerOnboardTest(unittest.TestCase):
         )
 
     def test_compact_date_is_written_in_full(self):
-        path = self.write_request({"repository": "acme/widgets"})
+        path = self.write_request(
+            {
+                "name": "Sam Reader",
+                "email": "sam@example.com",
+                "repository": "acme/widgets",
+                "note": "Please check this.",
+            }
+        )
         code, out, err = self.run_add(
             "--request", path, "--customers-dir", self.customers, "--date", "20261201"
         )
@@ -255,7 +302,14 @@ class CustomerOnboardTest(unittest.TestCase):
         self.assertIn("- Start date: 2026-12-01", readme)
 
     def test_bad_request_refuses_without_creating_a_folder(self):
-        path = self.write_request({"repository": "https://gitlab.com/acme/widgets"})
+        path = self.write_request(
+            {
+                "name": "Sam Reader",
+                "email": "sam@example.com",
+                "repository": "https://gitlab.com/acme/widgets",
+                "note": "Please check this.",
+            }
+        )
         code, out, err = self.run_add("--request", path, "--customers-dir", self.customers)
         self.assertEqual(code, 2)
         self.assertEqual(out, "")

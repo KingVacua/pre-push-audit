@@ -79,6 +79,7 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import sys
 
           if os.environ.get("EVENT_NAME") == "repository_dispatch":
               try:
@@ -95,6 +96,14 @@ jobs:
               }
           if not isinstance(payload, dict):
               payload = {}
+          sys.path.insert(0, "scripts")
+          import add_customer_from_request as onboarding
+
+          try:
+              onboarding.validate_request_keys(payload)
+          except onboarding.RequestError as error:
+              print(str(error), file=sys.stderr)
+              sys.exit(2)
           request = {}
           for key in ("name", "email", "repository", "note", "site_reference_id"):
               if key in payload and payload[key] is not None:
