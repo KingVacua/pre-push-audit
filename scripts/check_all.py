@@ -10,8 +10,9 @@ checkout has `plans/knowledge/ci-causes.md` and a P rule table), P28 in
 P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_doc_commands.py`, P43 in `check_workflow_yaml.py`, P44 in `check_workflow_shell.py`, P45 in `check_workflow_git.py`, P46 in
 `check_self_check_guard.py`, P47 in `check_vacuainterval_registry.py`, P48 in
-`check_privileged_writers.py`, P49 in `check_roles_bot.py`, and P50 in
-`check_playwright_runner.py`. This file runs all of them and prints one
+`check_privileged_writers.py`, P49 in `check_roles_bot.py`, P50 in
+`check_playwright_runner.py`, and P51 in `check_dependabot_manifest.py`. This
+file runs all of them and prints one
 list.
 
 Usage:
@@ -40,6 +41,7 @@ import check_privileged_writers
 import check_self_check_guard
 import check_gate_tools
 import check_playwright_runner
+import check_dependabot_manifest
 import check_roles_bot
 import check_schedule_freshness
 import check_test_customers
@@ -91,6 +93,7 @@ def check_repo(
         + check_privileged_writers.check_findings(root, repo_name)
         + check_roles_bot.check_findings(root, repo_name)
         + check_playwright_runner.check_findings(root, repo_name)
+        + check_dependabot_manifest.check_findings(root, repo_name)
     )
     if include_state:
         findings += check_workflow_state.check_findings(root, repo_name)
