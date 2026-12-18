@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-18T18:20:16Z",
+  "changed_at": "2026-12-18T22:10:24Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "live breaks",
-        "sha": "0e3cb92",
-        "conclusion": "queued",
-        "started_at": "2026-12-18T18:20:12Z"
+        "workflow": "uptime",
+        "sha": "baf337c",
+        "conclusion": "pending",
+        "started_at": "2026-12-18T22:10:19Z"
       },
       "late": [
         {
@@ -39,6 +39,12 @@
           "file": "learn-causes.yml",
           "last": null,
           "reason": "no run on main"
+        },
+        {
+          "workflow": "live breaks",
+          "file": "live-breaks.yml",
+          "last": "2026-12-18T20:28:04Z",
+          "reason": "quiet for 102 minutes"
         },
         {
           "workflow": "money summary",
@@ -86,7 +92,7 @@
       "failed": [],
       "healed": [],
       "skipped": [],
-      "checked_at": "2026-12-18T18:20:16Z",
+      "checked_at": "2026-12-18T22:10:24Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
