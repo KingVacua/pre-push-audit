@@ -1,0 +1,42 @@
+# Purpose: Apply the TODO patch to its branch once, then remove this temporary workflow.
+# State: live
+name: apply todo live patch
+
+on:
+  push:
+    branches: [feat/todo-live-intake-check]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apply-todo-live-patch
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Apply the patch and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          base64 -d .github/workflows/todo-live-part.b64 | gunzip > /tmp/todo_live.patch
+          git apply /tmp/todo_live.patch
+          git add TODO.md
+          git commit -q -m "Add live intake check to TODO"
+          git log -1 --stat
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git push --quiet origin HEAD:feat/todo-live-intake-check
+          git config --local --unset http.https://github.com/.extraheader
