@@ -80,7 +80,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_test_customers.py` | Test customer guard — rule P28: no test in `tests/` reads the live `customers/` folder or real customer data; use a temp folder or fixture and keep `EXAMPLE-` out of counts, status and strict checks |
 | `reports/no-automated-guard.md` | Causes with no automated check yet, newest first; written by `scripts/knowledge_check.py --write-report` |
 | `reports/cause-discovery-2026-12-17.md` | Cause discovery pass for the 14 days ending 2026-12-17: every failed main run, failing job/step, key log line and cause |
-| `reports/red-runs-2026-12-17.md` | Red runs outside the main head for the 7 days ending 2026-12-17: every failed/timed_out branch/event run, grouped by repo, workflow, failure line and cause; billing and quota runs dropped |
+| `reports/red-runs-2026-12-17.md` | Red runs outside the main head for the 7 days ending 2026-12-17: every failed/timed_out branch/event run, grouped by repo, workflow, failure line and cause; billing and quota runs dropped. Now repeatable with `scripts/red_runs.py` and `.github/workflows/red-runs.yml` |
 | `reports/guard-breaks-2026-12-17.md` | Guard break audit: every P rule and wired checker with the break test that makes it fail and the damage it simulates; `tests/test_guard_breaks.py` fails when a rule or wired checker has no passing break row or its test is missing |
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
@@ -111,6 +111,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_roles_bot.py` | Dependabot role actor guard — rule P49: repositories with a role check and Dependabot config must list `dependabot[bot]` with a role that grants `*`; findings name the file and K-39 (`--clones` checks contract checkouts) |
 | `scripts/check_privileged_writers.py` | VacuaInterval privileged-writer guard — rule P48: a workflow that writes the `environment-secret`, a `branch`, or `main` through the GitHub API must run its privileged write job only on `workflow_dispatch`, have an `owner-only` registry tier, and carry a plain review note naming what it writes and which token or secret it uses; narrower declared permissions appear in the finding as evidence; findings name the file, line, workflow and K-32 (`--clones` checks contract checkouts) |
 | `scripts/quota_failure.py` | Shared K-30 quota classifier: marks a failed job log as a GitHub API rate-limit failure only when its failure line matches 403 or 429 with a rate limit, a secondary rate limit, or `API rate limit exceeded`; test and build failures that mention the API stay real. Used by the failed-run readers |
+| `scripts/red_runs.py` | Repeatable red-runs audit: reads `uptime/repos.txt`, gets the newest run on `main` per repo, drops current main-head runs, billing failures (K-27) and quota failures (K-30), groups the rest by repo, workflow file, event and key line, names known causes and P guards, marks approval-expired runs separately, and can comment on tracked causes or open one `Red runs audit: <YYYY-MM-DD>` issue for new unknown groups; `--fixture` reads saved run JSON (`tests/fixtures/red_runs/`), and `--write` and `--json` write atomically |
 | `scripts/find_live_breaks.py` | Live-break guard — rule P40: reads `uptime/repos.txt`, compares failed runs on `main` with the current head of `main`, skips API rate-limit (quota) failures with one plain line, opens one issue per repo for a live break, and comments on and closes it when main is green again; `is_live_break(run, head_sha)` is the shared check function |
 | `scripts/check_schedule_freshness.py` | Schedule freshness guard — rule P26: every scheduled workflow has a recent completed run on `main`; nightly only |
 | `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
@@ -128,6 +129,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md` and `reports/achievements.md` in the run and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/live-breaks.yml` | Live-break sweep every 30 minutes and by hand with `dry_run` (`--dry-run`); opens and closes live-break issues with this repo's own token |
+| `.github/workflows/red-runs.yml` | Weekly red-runs audit every Sunday at 08:51 UTC and by hand with `days`; reads public runs, drops current main-head, billing and quota runs, groups the rest, comments on tracked causes and opens one audit issue for a new unknown group (marker `red-runs-audit:<date>`, assigned to KingVacua), prints `No findings.` when clean, and uploads `reports/red-runs.md` and `reports/red-runs.json` as an artifact |
 | `.github/workflows/pre-push-audit.yml` | Live workflow — runs the audit on every push to this repo |
 | `.github/workflows/customer-intake.yml` | Event-driven customer onboarding — runs on `repository_dispatch` with type `service-request` (or manual `workflow_dispatch` with the same fields), writes the request to a file for `scripts/add_customer_from_request.py --request`, runs `scripts/first_report.py`, prints the first report in the run summary, commits the customer folder, first report, index and state to `main`, and opens one issue for Jermont when a new real customer folder is created; a repeat request for the same repository is a plain no-op; it sends no mail, takes no payment and opens no PR. Firing the dispatch needs a token the site holds; that part is not done yet. |
 
@@ -148,7 +150,7 @@ VacuaInterval's nine scheduled workflows (`apollyon-observer`,
 `database-hygiene-audit`, `read-write-governance-observer`, `self-check`);
 VacuaInterval-Canon (`self-check.yml`); automations (`complexity.yml`,
 `scheduled-job.yml`, `self-check.yml`); this repo (`check-workflows.yml`,
-`heartbeat.yml`, `live-breaks.yml`, `self-check.yml`, `weekly-audit.yml`); and vacua-bridge
+`heartbeat.yml`, `live-breaks.yml`, `red-runs.yml`, `self-check.yml`, `weekly-audit.yml`); and vacua-bridge
 (`self-check.yml`). Every one has a `workflow_dispatch` trigger, so it can be
 dispatched by hand as a fallback. Each of the seven repos also has a
 `self-check.yml` that re-enables and re-runs quiet workflows and heals its own

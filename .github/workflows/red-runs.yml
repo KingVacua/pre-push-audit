@@ -1,0 +1,76 @@
+# Purpose: Audit failed and timed_out runs outside the current main head, track known causes, and open one issue for new unknown groups.
+# State: live
+# Runs every Sunday at 08:51 UTC (02:51 America/Chicago) and by hand with the
+# days input. Reads public runs and jobs from the repositories in
+# uptime/repos.txt with this repository's own token, drops current main-head,
+# billing and quota runs, groups the rest, and writes the Markdown and JSON
+# reports as a workflow artifact. It comments on an open issue when a known
+# cause is already tracked, opens one issue assigned to KingVacua for a new
+# group with no known cause, and opens nothing when the run is clean.
+# It uses this repository's own GITHUB_TOKEN and needs no new secret. It writes
+# no repository files and never pushes to main.
+name: red runs audit
+
+on:
+  schedule:
+    # Sunday at 08:51 UTC (02:51 America/Chicago). This is a quiet hour, and
+    # minute 51 is not used by another scheduled workflow in this repo.
+    - cron: '51 8 * * 0'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Window in days (default 7)'
+        required: false
+        default: '7'
+        type: string
+
+permissions:
+  contents: read
+
+# One run at a time, so two runs cannot open two issues at the same time.
+concurrency:
+  group: red-runs-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Audit red runs outside main
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read    # read workflow runs, jobs and logs
+      contents: read   # read uptime/repos.txt and plans/knowledge/ci-causes.md
+      issues: write    # comment on tracked causes and open one audit issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the red-runs audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAYS: ${{ inputs.days }}
+        run: |
+          set -Eeuo pipefail
+          days="${DAYS:-7}"
+          mkdir -p reports
+          python3 scripts/red_runs.py \
+            --days "$days" \
+            --repos-file uptime/repos.txt \
+            --write reports/red-runs.md \
+            --json reports/red-runs.json \
+            --issues \
+            --repo "$GITHUB_REPOSITORY" \
+            > audit-summary.txt
+          cat audit-summary.txt
+          cat audit-summary.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the red-runs report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: red-runs-audit
+          path: |
+            reports/red-runs.md
+            reports/red-runs.json
+          retention-days: 90
+          if-no-files-found: error
