@@ -2,7 +2,9 @@
 # State: temporary
 name: tmp apply runbook
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - feat/lifecycle-rehearsal
 permissions:
   contents: write
 jobs:
