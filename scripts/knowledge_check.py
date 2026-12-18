@@ -27,6 +27,7 @@ Plain Python 3, no third-party packages.
 from __future__ import annotations
 
 import argparse
+import ast
 import os
 import re
 import sys
@@ -58,6 +59,45 @@ LABEL_RE = re.compile(
     re.I,
 )
 RULE_ROW_RE = re.compile(r"^\|\s*P(?P<num>\d+)\s*\|\s*(?P<text>.*?)\s*\|\s*$")
+RESERVED_K_RE = re.compile(r"(?mi)^Reserved K numbers:\s*(?P<value>.+)$")
+PY_TOKEN_RE = re.compile(r"(?:[A-Za-z0-9_.@+-]+/)*[A-Za-z0-9_.@+-]+\.py\b")
+
+# Scripts that run inside check_all.py for rules whose README row does not name
+# a checker script. The checker reads check_all.py and requires the script to
+# be referenced there, so a deleted import/call fails P27.
+RULE_SCRIPT_DEFAULTS = {
+    **{number: "check_workflows" for number in range(1, 10)},
+    **{number: "hardening_rules" for number in range(11, 20)},
+    20: "collect_rules",
+    25: "check_workflow_state",
+    26: "check_schedule_freshness",
+    27: "knowledge_check",
+    28: "check_test_customers",
+    33: "hardening_rules",
+    34: "hardening_rules",
+    36: "check_workflow_commands",
+    37: "check_workflow_permissions",
+    38: "check_workflow_arguments",
+    39: "check_workflow_secrets",
+    41: "check_gate_tools",
+    42: "check_doc_commands",
+    43: "check_workflow_yaml",
+    44: "check_workflow_shell",
+    45: "check_workflow_git",
+    46: "check_self_check_guard",
+    47: "check_vacuainterval_registry",
+    48: "check_privileged_writers",
+    49: "check_roles_bot",
+    50: "check_playwright_runner",
+    51: "check_dependabot_manifest",
+    52: "check_unittest_discover",
+    53: "check_workflow_paths",
+}
+# These rules are enforced by a separate workflow step or by the tested live
+# break helper rather than imported into check_all.py.
+EXTERNAL_SCRIPT_RULES = {10, 21, 22, 23, 24, 30, 35, 40}
+# These rules are enforced by tests that the workflow test step discovers.
+TEST_SCRIPT_RULES = {29, 31, 32}
 
 
 def _line_of(text, offset):
@@ -70,6 +110,7 @@ def _clean(lines):
 
 def parse_entries(text):
     """Return every K entry with its line number and labeled fields."""
+    text = str(text or "").lstrip("\ufeff")
     headings = list(re.finditer(r"(?m)^##\s+.*$", text))
     entries = []
     for index, match in enumerate(headings):
@@ -126,14 +167,27 @@ def load_entries(path):
         return parse_entries(handle.read())
 
 
-def parse_rules(text):
-    """Return every P rule row as (number, line number, text)."""
+def _scan_rules(text):
+    """Return parsed P rule rows and lines that look like broken rows."""
     rows = []
+    malformed = []
+    text = str(text or "").lstrip("\ufeff")
     for offset, raw in enumerate(text.splitlines(), 1):
-        match = RULE_ROW_RE.match(raw.strip())
+        stripped = raw.strip()
+        match = RULE_ROW_RE.match(stripped)
         if match:
             rows.append((int(match.group("num")), offset, match.group("text").strip()))
-    return rows
+            continue
+        if re.match(r"^\|?\s*P\d+\b", stripped) and "|" in stripped:
+            number_match = re.search(r"\bP(\d+)\b", stripped)
+            number = int(number_match.group(1)) if number_match else None
+            malformed.append((offset, stripped, number))
+    return rows, malformed
+
+
+def parse_rules(text):
+    """Return every P rule row as (number, line number, text)."""
+    return _scan_rules(text)[0]
 
 
 def rule_numbers(rules_text):
@@ -157,13 +211,128 @@ def is_manual(entry):
     return _manual_reason(entry.get("fields", {}).get("guard", "")) is not None
 
 
-def _check_rules(rules_text, rules_label):
+def _reserved_numbers(causes_text):
+    numbers = set()
+    for match in RESERVED_K_RE.finditer(str(causes_text or "").lstrip("\ufeff")):
+        numbers.update(int(num) for num in re.findall(r"\bK-(\d+)\b", match.group("value")))
+    return numbers
+
+
+def _wired_check_all_modules(check_all_text):
+    try:
+        tree = ast.parse(check_all_text)
+    except SyntaxError:
+        return set(re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\.", check_all_text))
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            names.add(node.value.id)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                names.add(alias.name.split(".")[0])
+                if alias.asname:
+                    names.add(alias.asname)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+def _wiring_findings(rows, rules_label, repo_root):
+    check_all_path = os.path.join(repo_root, "scripts", "check_all.py")
+    if not os.path.isfile(check_all_path):
+        return []
+    try:
+        with open(check_all_path, encoding="utf-8") as handle:
+            check_all_text = handle.read()
+    except (OSError, UnicodeError) as error:
+        return [(check_all_path, 1, "cannot read scripts/check_all.py for rule wiring: %s." % error)]
+    wired = _wired_check_all_modules(check_all_text)
+    workflow_text = ""
+    workflows = os.path.join(repo_root, ".github", "workflows")
+    if os.path.isdir(workflows):
+        for name in sorted(os.listdir(workflows)):
+            if not name.endswith((".yml", ".yaml")):
+                continue
+            try:
+                with open(os.path.join(workflows, name), encoding="utf-8") as handle:
+                    workflow_text += "\n" + handle.read()
+            except (OSError, UnicodeError):
+                continue
     findings = []
-    rows = parse_rules(rules_text)
-    if not rows:
+    for number, line, text in rows:
+        candidates = []
+        for match in PY_TOKEN_RE.finditer(text):
+            token = match.group(0)
+            before = text[match.start() - 1] if match.start() > 0 else ""
+            if before in "*<>" or token.startswith("*"):
+                continue
+            if token not in candidates:
+                candidates.append(token)
+        wired_ok = False
+        if candidates:
+            for token in candidates:
+                stem = os.path.basename(token)[:-3]
+                if stem in wired:
+                    wired_ok = True
+                    break
+                if number in EXTERNAL_SCRIPT_RULES and (stem in wired or stem in workflow_text):
+                    wired_ok = True
+                    break
+                if number in TEST_SCRIPT_RULES and token.startswith("tests/"):
+                    if os.path.isfile(os.path.join(repo_root, token)):
+                        wired_ok = True
+                        break
+            if not wired_ok:
+                findings.append(
+                    (
+                        rules_label,
+                        line,
+                        "prevention rule P%d names no script wired into scripts/check_all.py (%s)."
+                        % (number, ", ".join(candidates)),
+                    )
+                )
+            continue
+        expected = RULE_SCRIPT_DEFAULTS.get(number)
+        if expected is None:
+            findings.append(
+                (
+                    rules_label,
+                    line,
+                    "prevention rule P%d has no script wired into scripts/check_all.py." % number,
+                )
+            )
+        elif expected not in wired:
+            findings.append(
+                (
+                    rules_label,
+                    line,
+                    "prevention rule P%d has no script wired into scripts/check_all.py (%s is not called)."
+                    % (number, expected),
+                )
+            )
+    return findings
+
+
+def _check_rules(rules_text, rules_label, repo_root=None):
+    findings = []
+    rows, malformed = _scan_rules(rules_text)
+    malformed_numbers = set()
+    for line, raw, number in malformed:
+        display = raw if len(raw) <= 120 else raw[:117] + "..."
         findings.append(
-            (rules_label, 1, "prevention rules list has no P rule rows; add the P1 to Pn table to README.md.")
+            (
+                rules_label,
+                line,
+                "prevention rule row cannot be parsed: %s; expected '| Pn | text |'." % display,
+            )
         )
+        if number is not None:
+            malformed_numbers.add(number)
+    if not rows:
+        if not malformed:
+            findings.append(
+                (rules_label, 1, "prevention rules list has no P rule rows; add the P1 to Pn table to README.md.")
+            )
         return findings
     seen = {}
     for number, line, _text in rows:
@@ -176,10 +345,12 @@ def _check_rules(rules_text, rules_label):
     highest = max(seen)
     first_line = rows[0][1]
     for number in range(1, highest + 1):
-        if number not in seen:
+        if number not in seen and number not in malformed_numbers:
             findings.append(
                 (rules_label, first_line, "prevention rules list has a gap: P%d is missing." % number)
             )
+    if repo_root is not None:
+        findings.extend(_wiring_findings(rows, rules_label, repo_root))
     return findings
 
 
@@ -235,7 +406,7 @@ def _guard_findings(entry, numbers, causes_label):
         )
         return findings
     number = int(match.group("num"))
-    if number not in numbers:
+    if numbers is not None and number not in numbers:
         findings.append(
             (
                 causes_label,
@@ -246,11 +417,53 @@ def _guard_findings(entry, numbers, causes_label):
     return findings
 
 
-def check_findings(causes_text, rules_text, causes_label=DEFAULT_CAUSES, rules_label=DEFAULT_RULES):
-    """Return (label, line, message) findings for the cause file and rule list."""
-    findings = _check_rules(rules_text, rules_label)
-    numbers = rule_numbers(rules_text)
+def check_findings(
+    causes_text,
+    rules_text,
+    causes_label=DEFAULT_CAUSES,
+    rules_label=DEFAULT_RULES,
+    repo_root=None,
+):
+    """Return (label, line, message) findings for the cause file and rule list.
+
+    When rules_text is None the rules file is absent: entry shape, numbering,
+    guards syntax and the report are still checked, while rule existence and
+    wiring checks are skipped.
+    """
+    causes_text = str(causes_text or "").lstrip("\ufeff")
+    if rules_text is None:
+        findings = []
+        numbers = None
+    else:
+        findings = _check_rules(rules_text, rules_label, repo_root=repo_root)
+        numbers = rule_numbers(rules_text)
     entries = parse_entries(causes_text)
+    seen_numbers = {}
+    for entry in entries:
+        number = entry["number"]
+        if number in seen_numbers:
+            findings.append(
+                (
+                    causes_label,
+                    entry["line"],
+                    "%s: duplicate K number K-%d (first entry is at line %d)."
+                    % (entry_label(entry), number, seen_numbers[number]),
+                )
+            )
+        else:
+            seen_numbers[number] = entry["line"]
+    reserved = _reserved_numbers(causes_text)
+    if seen_numbers:
+        first_line = entries[0]["line"]
+        for number in range(min(seen_numbers), max(seen_numbers) + 1):
+            if number not in seen_numbers and number not in reserved:
+                findings.append(
+                    (
+                        causes_label,
+                        first_line,
+                        "K-%d: numbering has a gap; K-%d is missing." % (number, number),
+                    )
+                )
     for entry in entries:
         fields = entry.get("fields", {})
         for key, display in REQUIRED_FIELDS:
@@ -277,12 +490,18 @@ def check_findings(causes_text, rules_text, causes_label=DEFAULT_CAUSES, rules_l
     return findings
 
 
-def check(causes_text, rules_text, causes_label=DEFAULT_CAUSES, rules_label=DEFAULT_RULES):
+def check(
+    causes_text,
+    rules_text,
+    causes_label=DEFAULT_CAUSES,
+    rules_label=DEFAULT_RULES,
+    repo_root=None,
+):
     """Return formatted finding lines for the cause file and rule list."""
     return [
         "%s:%d: %s %s" % (label, line, RULE, message)
         for label, line, message in check_findings(
-            causes_text, rules_text, causes_label, rules_label
+            causes_text, rules_text, causes_label, rules_label, repo_root=repo_root
         )
     ]
 
@@ -300,14 +519,17 @@ def check_repo(root, repo_name=""):
     try:
         with open(causes_path, encoding="utf-8") as handle:
             causes_text = handle.read()
-        with open(rules_path, encoding="utf-8") as handle:
-            rules_text = handle.read()
-    except OSError as error:
+        if os.path.isfile(rules_path):
+            with open(rules_path, encoding="utf-8") as handle:
+                rules_text = handle.read()
+        else:
+            rules_text = None
+    except (OSError, UnicodeError) as error:
         return [(label_causes, 1, RULE, "cannot read the knowledge base: %s." % error)]
     return [
         (label, line, RULE, message)
         for label, line, message in check_findings(
-            causes_text, rules_text, label_causes, label_rules
+            causes_text, rules_text, label_causes, label_rules, repo_root=root
         )
     ]
 
@@ -357,7 +579,8 @@ def build_report(entries):
 
 
 def _normalize(text):
-    return text.replace("\r\n", "\n").rstrip("\n") + "\n"
+    text = str(text or "").lstrip("\ufeff")
+    return text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n") + "\n"
 
 
 def main(argv=None):
@@ -382,29 +605,50 @@ def main(argv=None):
     try:
         with open(causes, encoding="utf-8") as handle:
             causes_text = handle.read()
-    except OSError as error:
+    except (OSError, UnicodeError) as error:
         print("Cannot read %s: %s" % (causes, error), file=sys.stderr)
         return 1
-    try:
-        with open(rules, encoding="utf-8") as handle:
-            rules_text = handle.read()
-    except OSError as error:
-        print("Cannot read %s: %s" % (rules, error), file=sys.stderr)
-        return 1
+    if os.path.isfile(rules):
+        try:
+            with open(rules, encoding="utf-8") as handle:
+                rules_text = handle.read()
+        except (OSError, UnicodeError) as error:
+            print("Cannot read %s: %s" % (rules, error), file=sys.stderr)
+            return 1
+    else:
+        rules_text = None
 
     entries = parse_entries(causes_text)
-    findings = check_findings(causes_text, rules_text, causes, rules)
+    findings = check_findings(
+        causes_text, rules_text, causes, rules, repo_root=root
+    )
     report_text = build_report(entries)
+    if findings:
+        for label, line, message in findings:
+            print("%s:%d: %s %s" % (label, line, RULE, message))
+        print("%d knowledge finding(s)." % len(findings))
+        return 1
     if args.write_report:
-        folder = os.path.dirname(os.path.abspath(report))
-        os.makedirs(folder, exist_ok=True)
-        with open(report, "w", encoding="utf-8") as handle:
-            handle.write(report_text)
+        if os.path.realpath(os.path.abspath(report)) == os.path.realpath(os.path.abspath(causes)):
+            print("Cannot write the report over the causes file: %s" % report, file=sys.stderr)
+            return 1
+        existing = None
+        if os.path.isfile(report):
+            try:
+                with open(report, encoding="utf-8") as handle:
+                    existing = handle.read()
+            except (OSError, UnicodeError):
+                existing = None
+        if existing != report_text:
+            folder = os.path.dirname(os.path.abspath(report))
+            os.makedirs(folder, exist_ok=True)
+            with open(report, "w", encoding="utf-8") as handle:
+                handle.write(report_text)
     elif os.path.isfile(report):
         try:
             with open(report, encoding="utf-8") as handle:
                 current = handle.read()
-        except OSError as error:
+        except (OSError, UnicodeError) as error:
             findings.append((report, 1, "cannot read the report: %s." % error))
         else:
             if _normalize(current) != _normalize(report_text):
@@ -421,9 +665,10 @@ def main(argv=None):
         print("%d knowledge finding(s)." % len(findings))
         return 1
     manual_count = sum(1 for entry in entries if is_manual(entry))
+    rules_count = len(rule_numbers(rules_text)) if rules_text is not None else 0
     print(
         "CI knowledge base is clean (%d entries, %d prevention rules, %d manual guard(s))."
-        % (len(entries), len(rule_numbers(rules_text)), manual_count)
+        % (len(entries), rules_count, manual_count)
     )
     return 0
 

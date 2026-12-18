@@ -192,10 +192,7 @@ def check_repo(
     if os.path.isfile(causes_path) and os.path.isfile(rules_path):
         import knowledge_check
 
-        with open(rules_path, encoding="utf-8") as handle:
-            rules_text = handle.read()
-        if knowledge_check.parse_rules(rules_text):
-            findings += knowledge_check.check_repo(root, repo_name)
+        findings += knowledge_check.check_repo(root, repo_name)
     unique, seen = [], set()
     for finding in findings:
         if finding in seen:

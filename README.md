@@ -219,9 +219,13 @@ line, no new secret is needed, and a repo with no schedules passes. P26 runs onl
 nightly schedule in the checker loop; pushes and manual runs pass `--skip-p26`.
 P27 is in `scripts/knowledge_check.py`; it reads `plans/knowledge/ci-causes.md` and the
 P rule table in this README. Every K entry must have Seen, Symptom, Cause, Evidence,
-Fixed by, Did not work, Prevention and Status; Status is open or closed; the P list has
-no gaps or duplicates; and every entry names a checker rule Pn or `Guard: manual - <reason>`.
-It writes and checks `reports/no-automated-guard.md`, newest manual entry first.
+Fixed by, Did not work, Prevention and Status; Status is open or closed; K numbers must
+be unique and have no gaps (K-5 and K-6 are reserved in ci-causes.md); the P list has
+no gaps, duplicate ids or malformed rows; every rule names a script wired into
+`scripts/check_all.py` (or a separate workflow/test harness); and every entry names a
+checker rule Pn or `Guard: manual - <one-line reason>`. It writes and checks
+`reports/no-automated-guard.md`, newest manual entry first, never writes the report
+when a finding exists, and reports stale files, extra sections or missing rows.
 P28 is in `scripts/check_test_customers.py`; it reads every Python file under `tests/`
 and fails when a test builds a path to the live `customers/` folder, names a real
 customer folder, or calls a customer reader without a temporary customers folder. A
@@ -450,7 +454,7 @@ updates the issue.
 | P24 | Every action used in the canonical `.github/workflows` files is pinned to one full 40-character lowercase SHA in all of them, even when the root `ci-audit.yml` template does not use that action. A check that cannot run fails the nightly run (`check_action_pin_agreement.py`). |
 | P25 | Every canonical workflow declares a one-line `# Purpose:` and a `# State: live`, `gated` or `parked` in its own file. A `live` workflow has a trigger other than only `workflow_dispatch`; a `gated` workflow names its switch or secret in `# Gate:`; a `parked` workflow names what would bring it back in `# Bring back:`. An explicit exemption in `.github/workflow-state-exemptions.txt` (`workflow | reason`) passes. A check that cannot run fails the nightly run (`check_workflow_state.py`). |
 | P26 | Every workflow with a `schedule:` trigger has a newest completed run on `main` inside two cron periods (`fresh`); older than two periods is `stale` and names its age; an unavailable answer is `unknown` with one plain line naming the workflow and reason. Only `stale` fails, plus `unknown` when a token was available and the API call failed. No `GH_TOKEN` skips the API with a plain line and passes; a repo with no schedules passes. P26 uses one API call per workflow, no pagination, and stops with a clear line at the rate limit (`check_schedule_freshness.py`). |
-| P27 | Every K entry in `plans/knowledge/ci-causes.md` has Seen, Symptom, Cause, Evidence, Fixed by, Did not work, Prevention and Status; Status is `open` or `closed`; every entry names checker rule `Pn` or `Guard: manual - <one-line reason>`; the P rule list has no gaps or duplicates; and `reports/no-automated-guard.md` matches the manual entries, newest first (`knowledge_check.py`). |
+| P27 | Every K entry in `plans/knowledge/ci-causes.md` has Seen, Symptom, Cause, Evidence, Fixed by, Did not work, Prevention and Status; Status is `open` or `closed`; K numbers are unique with no gaps except reserved K-5/K-6; every entry names checker rule `Pn` or `Guard: manual - <one-line reason>`; the P rule list has no gaps, duplicates, malformed rows or unwired scripts; and `reports/no-automated-guard.md` matches the manual entries, newest first, with no write on findings (`knowledge_check.py`). |
 | P28 | No test in `tests/` reads the live `customers/` folder or real customer data from the repo. Build a temporary folder with a copy of `customers/EXAMPLE-owner-repo` or a small fixture, and keep `EXAMPLE-` out of customer counts, status output and strict overdue checks. A finding names K-20 and the rule (`check_test_customers.py`). |
 | P29 | Every scheduled workflow that pushes to `main` uses concurrency group `status-writers-main` on each pushing job and retries the push once after a refusal (`tests/test_workflow_writers.py`). |
 | P30 | `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py`, and the workflow calls the report script; `operations_check.py` fails when any is missing. |

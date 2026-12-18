@@ -44,6 +44,29 @@ Status: closed.
 """
 
 
+AMBIG_CAUSES = CAUSES + """
+## 2026-12-15 - main went red after a green PR again (K-3) - SomeRepo
+
+Seen: 2026-12-15
+
+Symptom: the main branch went red after a green PR again.
+
+Cause (K-3): the green PR merged and the commit on main went red.
+
+Evidence: run 456.
+
+Fixed by: check main after the green PR.
+
+Did not work: checking only the green PR.
+
+Prevention (K-3): after a green PR merges, check the newest run on main.
+
+Guard: manual - no checker rule covers this yet.
+
+Status: closed.
+"""
+
+
 def run_item(run_id, hour=9):
     return {
         "id": run_id,
@@ -254,6 +277,178 @@ class LearnCausesTest(unittest.TestCase):
         self.assertIn("| new | Run tests :: error unknown widget exploded | 1 |", text)
         self.assertEqual(text.count("### new:"), 1)
         self.assertNotIn("rate limit", text.split("### new:", 1)[1].lower())
+
+    def test_missing_or_unreadable_log_gives_a_plain_missing_line(self):
+        class MissingLogClient(FakeClient):
+            def get_log(self, repo, job_id):
+                return None
+
+        class UnreadableLogClient(FakeClient):
+            def get_log(self, repo, job_id):
+                raise OSError("log storage is gone")
+
+        cases = (
+            ("missing", MissingLogClient, "missing"),
+            ("unreadable", UnreadableLogClient, "cannot read job log"),
+        )
+        for name, client_class, needle in cases:
+            with self.subTest(case=name):
+                with open(self.causes_path, encoding="utf-8") as handle:
+                    before = handle.read()
+                client = client_class(
+                    {
+                        "KingVacua/Alpha": {
+                            "runs": [run_item(101, hour=8)],
+                            "logs": {"101": "Error: boom\n"},
+                        }
+                    }
+                )
+                code, out, err = self.run_main(client)
+                combined = out + err
+                self.assertEqual(code, 0, combined)
+                self.assertNotIn("Traceback", combined)
+                self.assertIn("Missing:", out)
+                self.assertIn("101", out)
+                self.assertIn(needle, out.lower())
+                with open(self.causes_path, encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), before)
+
+    def test_unmatched_group_is_new_and_does_not_edit_the_knowledge_file(self):
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": {
+                    "runs": [run_item(101)],
+                    "logs": {"101": "Error: unknown widget exploded\n"},
+                }
+            }
+        )
+        with open(self.causes_path, "rb") as handle:
+            before = handle.read()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("Traceback", out + err)
+        self.assertIn("| new | Run tests :: error unknown widget exploded | 1 |", out)
+        with open(self.causes_path, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+
+    def test_group_matching_two_k_entries_is_reported_ambiguous(self):
+        with open(self.causes_path, "w", encoding="utf-8") as handle:
+            handle.write(AMBIG_CAUSES)
+        with open(self.causes_path, "rb") as handle:
+            before = handle.read()
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": {
+                    "runs": [run_item(101)],
+                    "logs": {"101": "Error: red on main after a green PR\n"},
+                }
+            }
+        )
+        code, out, err = self.run_main(client)
+        combined = out + err
+        self.assertEqual(code, 0, combined)
+        self.assertNotIn("Traceback", combined)
+        self.assertIn("ambiguous", out.lower())
+        self.assertIn("K-2", out)
+        self.assertIn("K-3", out)
+        self.assertNotIn("### new:", out)
+        with open(self.causes_path, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+
+    def test_malformed_input_json_gives_a_plain_line_and_writes_nothing(self):
+        with open(self.contract_path, "w", encoding="utf-8") as handle:
+            handle.write("{\"repos\": {")
+        with open(self.causes_path, "rb") as handle:
+            before = handle.read()
+        code, out, err = self.run_main(FakeClient({}))
+        combined = out + err
+        self.assertEqual(code, 1, combined)
+        self.assertNotIn("Traceback", combined)
+        self.assertIn("Learned causes not written", err)
+        self.assertFalse(os.path.exists(self.out_dir))
+        with open(self.causes_path, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+
+    def test_never_writes_the_knowledge_file_even_when_paths_collide(self):
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": {
+                    "runs": [run_item(101)],
+                    "logs": {"101": "Error: boom\n"},
+                }
+            }
+        )
+        with open(self.causes_path, "rb") as handle:
+            before = handle.read()
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = lc.main(
+                [
+                    "--contract", self.contract_path,
+                    "--causes", self.causes_path,
+                    "--out-dir", os.path.dirname(self.causes_path),
+                    "--summary", self.causes_path,
+                ],
+                client=client,
+                now=NOW,
+            )
+        self.assertNotIn("Traceback", out.getvalue() + err.getvalue())
+        self.assertNotEqual(code, 0)
+        with open(self.causes_path, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+
+        collision_dir = os.path.join(self.tmp, "collision")
+        os.makedirs(collision_dir, exist_ok=True)
+        collision_causes = os.path.join(collision_dir, "2026-12-16.md")
+        shutil.copy(self.causes_path, collision_causes)
+        with open(collision_causes, "rb") as handle:
+            before = handle.read()
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = lc.main(
+                [
+                    "--contract", self.contract_path,
+                    "--causes", collision_causes,
+                    "--out-dir", collision_dir,
+                ],
+                client=client,
+                now=NOW,
+            )
+        self.assertNotIn("Traceback", out.getvalue() + err.getvalue())
+        self.assertNotEqual(code, 0)
+        with open(collision_causes, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+
+    def test_unicode_odd_markdown_is_not_silently_missed(self):
+        long_line = "x" * 100000
+        text = CAUSES.replace(
+            "## 2026-12-14 - red on main after a green PR (K-2) - SomeRepo",
+            "## 2026-12-14 - red on main after a green PR (K-2) - SomeRepo   ",
+        ).replace("Evidence: run 123.", "Evidence: " + long_line + ".")
+        text = "\ufeff" + text.replace("\n", "\r\n")
+        with open(self.causes_path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        entries = lc.load_entries(self.causes_path)
+        self.assertEqual([entry["id"] for entry in entries], ["K-2"])
+        client = FakeClient(
+            {
+                "KingVacua/Alpha": {
+                    "runs": [run_item(101)],
+                    "logs": {"101": "Error: red on main after a green PR\n"},
+                }
+            }
+        )
+        with open(self.causes_path, "rb") as handle:
+            before = handle.read()
+        code, out, err = self.run_main(client)
+        combined = out + err
+        self.assertEqual(code, 0, combined)
+        self.assertNotIn("Traceback", combined)
+        self.assertIn("known K-2", out)
+        with open(self.causes_path, "rb") as handle:
+            self.assertEqual(handle.read(), before)
 
     def test_rate_limit_prints_its_line_and_still_writes_the_table(self):
         with open(self.contract_path, "w", encoding="utf-8") as handle:
