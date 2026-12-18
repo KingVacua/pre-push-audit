@@ -252,7 +252,7 @@ class NightlyStepTest(unittest.TestCase):
         return path
 
     def use_real_checker(self):
-        for name in ("check_workflow_state.py", "check_workflows.py"):
+        for name in ("check_workflow_state.py", "check_workflows.py", "workflow_text.py"):
             shutil.copy(os.path.join(ROOT, "scripts", name), os.path.join(self.scripts, name))
 
     def use_broken_checker(self, text):

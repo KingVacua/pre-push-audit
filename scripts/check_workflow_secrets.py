@@ -34,16 +34,14 @@ Plain Python 3, no third-party packages.
 
 from __future__ import annotations
 
-import argparse
 import ast
 import json
 import os
 import re
 import shlex
 import sys
-import traceback
 
-import check_workflows
+import workflow_text as check_workflows
 from check_workflow_arguments import (
     _logical_commands,
     _python_command,
@@ -374,6 +372,7 @@ def _workflow_run_texts(doc):
 
 def check_findings(root, repo_name=""):
     """Return every P39 finding in one checkout as tuples for check_all.py."""
+    root = os.path.abspath(root)
     findings = []
     profile_cache = {}
 
@@ -384,31 +383,63 @@ def check_findings(root, repo_name=""):
             profile_cache[key] = _profile_script(path, token_names) if os.path.isfile(path) else None
         return profile_cache[key]
 
-    for path in check_workflows.workflow_files(root):
+    paths, problems = check_workflows.workflow_scan(root)
+    for rel, problem in problems:
+        findings.append(
+            finding_tuple(
+                rel,
+                1,
+                "%s Its secret guards cannot be checked." % problem,
+                repo_name,
+            )
+        )
+    for path in paths:
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         try:
-            with open(path, encoding="utf-8") as handle:
-                text = handle.read()
-        except OSError as error:
+            text = check_workflows.read_workflow_file(path)
+        except check_workflows.WorkflowReadError as error:
             findings.append(
                 finding_tuple(
                     rel,
                     1,
-                    "workflow cannot be read (%s). Its secret guards cannot be checked."
-                    % (error.strerror or error),
+                    "workflow %s Its secret guards cannot be checked." % error,
                     repo_name,
                 )
             )
             continue
+        is_flow_root, flow_problem = check_workflows.flow_root_state(text)
+        if is_flow_root:
+            if flow_problem is not None:
+                findings.append(
+                    finding_tuple(
+                        rel,
+                        1,
+                        "workflow cannot be parsed (%s). Its secret guards cannot be checked."
+                        % flow_problem,
+                        repo_name,
+                    )
+                )
+            continue
         try:
-            doc = check_workflows.load_yaml(text)
+            doc = check_workflows.load_yaml(text, strict=True)
         except Exception as error:  # noqa: BLE001 - a bad workflow must still get a finding
             findings.append(
                 finding_tuple(
                     rel,
                     1,
                     "workflow cannot be parsed (%s). Its secret guards cannot be checked."
-                    % error,
+                    % check_workflows.short_text(error),
+                    repo_name,
+                )
+            )
+            continue
+        problem = check_workflows.workflow_structure_problem(doc)
+        if problem:
+            findings.append(
+                finding_tuple(
+                    rel,
+                    1,
+                    "%s. Its secret guards cannot be checked." % problem,
                     repo_name,
                 )
             )
@@ -564,7 +595,7 @@ def find_clone(clones, repo_name):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = check_workflows.PlainArgumentParser(
         description="Reject required guards and docs for optional secrets."
     )
     parser.add_argument("root", nargs="?", default=".", help="root of the repository to check")
@@ -579,12 +610,16 @@ def main(argv=None):
         default=None,
         help="path to contract.json (default <root>/contract/contract.json)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % check_workflows.short_text(error, 240), file=sys.stderr)
+        return 1
 
     root = os.path.abspath(args.root)
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
     try:
-        findings = check(root, repo_name)
+        findings = check_findings(root, repo_name)
         if args.clones:
             contract = args.contract or os.path.join(root, CONTRACT)
             clones = os.path.abspath(args.clones)
@@ -595,12 +630,21 @@ def main(argv=None):
                 clone = find_clone(clones, listed)
                 if clone is None or os.path.realpath(clone) == root_real:
                     continue
-                findings.extend(check(clone, listed))
+                findings.extend(check_findings(clone, listed))
+        findings.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
-        traceback.print_exc()
-        findings = [failed(error)]
-    for finding_line in findings:
-        print(finding_line)
+        findings = [
+            (
+                "checker",
+                1,
+                RULE,
+                "the check itself failed (%s: %s). A run that fails is not a clean run. "
+                "Read the log and fix scripts/check_workflow_secrets.py."
+                % (type(error).__name__, check_workflows.short_text(error)),
+            )
+        ]
+    for label, line, rule, message in findings:
+        print("%s:%d: %s %s" % (label, line, rule, message))
     print("%d findings" % len(findings))
     return 1 if findings else 0
 

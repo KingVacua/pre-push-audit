@@ -35,13 +35,12 @@ cannot be read or the check itself fails. Exit 0 when clean.
 
 from __future__ import annotations
 
-import argparse
 import os
 import re
 import sys
 import traceback
 
-import check_workflows
+import workflow_text as check_workflows
 
 WORKFLOW_DIR = os.path.join(".github", "workflows")
 EXEMPTION_FILE = os.path.join(".github", "workflow-state-exemptions.txt")
@@ -84,14 +83,8 @@ def failed(error):
 
 def workflow_files(root):
     """Return the canonical workflow paths in a repo checkout."""
-    base = os.path.join(root, WORKFLOW_DIR)
-    if not os.path.isdir(base):
-        return []
-    return [
-        os.path.join(base, name)
-        for name in sorted(os.listdir(base))
-        if name.endswith((".yml", ".yaml"))
-    ]
+    paths, _problems = check_workflows.workflow_scan(root)
+    return paths
 
 
 def _trigger_events(triggers):
@@ -129,15 +122,13 @@ def read_exemptions(root, workflows, repo_name):
     if not os.path.exists(path):
         return exempt, findings
     try:
-        with open(path, encoding="utf-8") as handle:
-            lines = handle.read().splitlines()
-    except OSError as error:
+        lines = check_workflows.read_workflow_file(path).splitlines()
+    except check_workflows.WorkflowReadError as error:
         findings.append(
             finding_tuple(
                 rel,
                 1,
-                "exemption file cannot be read (%s). The exemptions cannot be checked."
-                % (error.strerror or error),
+                "exemption file %s The exemptions cannot be checked." % error,
                 repo_name,
             )
         )
@@ -230,7 +221,7 @@ def _state_findings(rel, text, line_number, state, repo_name):
             )
     elif state == "live":
         try:
-            doc = check_workflows.load_yaml(text)
+            doc = check_workflows.load_yaml(text, strict=True)
             triggers = doc.data.get("on")
             line = doc.line(("on",), line_number)
         except Exception:  # noqa: BLE001 - a bad workflow must still get a finding
@@ -253,8 +244,19 @@ def _state_findings(rel, text, line_number, state, repo_name):
 
 def check_findings(root, repo_name=""):
     """Return every P25 finding in one checkout as tuples for check_all.py."""
-    workflows = workflow_files(root)
-    if not workflows:
+    root = os.path.abspath(root)
+    workflows, problems = check_workflows.workflow_scan(root)
+    out = []
+    for rel, problem in problems:
+        out.append(
+            finding_tuple(
+                rel,
+                1,
+                "%s The workflow state cannot be checked." % problem,
+                repo_name,
+            )
+        )
+    if not workflows and not problems:
         return [
             finding_tuple(
                 WORKFLOW_DIR.replace(os.sep, "/") + "/",
@@ -265,19 +267,55 @@ def check_findings(root, repo_name=""):
             )
         ]
 
-    exempt, out = read_exemptions(root, workflows, repo_name)
+    exempt, exemption_findings = read_exemptions(root, workflows, repo_name)
+    out.extend(exemption_findings)
     for path in workflows:
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         try:
-            with open(path, encoding="utf-8") as handle:
-                text = handle.read()
-        except OSError as error:
+            text = check_workflows.read_workflow_file(path)
+        except check_workflows.WorkflowReadError as error:
             out.append(
                 finding_tuple(
                     rel,
                     1,
-                    "workflow cannot be read (%s). The workflow state cannot be checked."
-                    % (error.strerror or error),
+                    "workflow %s The workflow state cannot be checked." % error,
+                    repo_name,
+                )
+            )
+            continue
+        is_flow_root, flow_problem = check_workflows.flow_root_state(text)
+        if is_flow_root:
+            if flow_problem is not None:
+                out.append(
+                    finding_tuple(
+                        rel,
+                        1,
+                        "workflow cannot be parsed (%s). The workflow state cannot be checked."
+                        % flow_problem,
+                        repo_name,
+                    )
+                )
+            continue
+        try:
+            doc = check_workflows.load_yaml(text, strict=True)
+        except Exception as error:  # noqa: BLE001 - a bad workflow must still get a finding
+            out.append(
+                finding_tuple(
+                    rel,
+                    1,
+                    "workflow cannot be parsed (%s). The workflow state cannot be checked."
+                    % check_workflows.short_text(error),
+                    repo_name,
+                )
+            )
+            continue
+        problem = check_workflows.workflow_structure_problem(doc)
+        if problem:
+            out.append(
+                finding_tuple(
+                    rel,
+                    1,
+                    "%s. The workflow state cannot be checked." % problem,
                     repo_name,
                 )
             )
@@ -334,7 +372,14 @@ def check_findings(root, repo_name=""):
             )
             continue
         out.extend(_state_findings(rel, text, line_number, state, repo_name))
-    return out
+    unique, seen = [], set()
+    for item in out:
+        if item in seen:
+            continue
+        seen.add(item)
+        unique.append(item)
+    unique.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+    return unique
 
 
 def check(root, repo_name=""):
@@ -346,12 +391,16 @@ def check(root, repo_name=""):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = check_workflows.PlainArgumentParser(
         description="Require every workflow to declare a purpose and a state."
     )
     parser.add_argument("root", help="root of the repository to check")
     parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % check_workflows.short_text(error, 240), file=sys.stderr)
+        return 1
 
     try:
         findings = check(args.root, args.repo_name)

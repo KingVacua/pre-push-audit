@@ -34,15 +34,13 @@ Plain Python 3, no third-party packages.
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
 import shlex
 import sys
-import traceback
 
-import check_workflows
+import workflow_text as check_workflows
 from check_workflow_arguments import (
     ENV_ASSIGN_RE,
     _find_heredoc,
@@ -501,68 +499,127 @@ def _check_run(root, rel, line_start, run, cwd_logical, safe_paths, unsafe_paths
     return findings
 
 
-def _workflow_findings(root, repo_name):
+def _workflow_file_findings(root, path, rel, repo_name):
+    try:
+        text = check_workflows.read_workflow_file(path)
+    except check_workflows.WorkflowReadError as error:
+        return [
+            finding_tuple(
+                rel,
+                1,
+                "workflow %s Its workflow paths cannot be checked" % error,
+                repo_name,
+            )
+        ]
+    is_flow_root, flow_problem = check_workflows.flow_root_state(text)
+    if is_flow_root:
+        if flow_problem is not None:
+            return [
+                finding_tuple(
+                    rel,
+                    1,
+                    "workflow cannot be parsed (%s). Its workflow paths cannot be checked"
+                    % flow_problem,
+                    repo_name,
+                )
+            ]
+        return []
+    try:
+        doc = check_workflows.load_yaml(text, strict=True)
+    except Exception as error:  # noqa: BLE001 - a bad workflow must still get a finding
+        return [
+            finding_tuple(
+                rel,
+                1,
+                "workflow cannot be parsed (%s). Its workflow paths cannot be checked"
+                % check_workflows.short_text(error),
+                repo_name,
+            )
+        ]
+    problem = check_workflows.workflow_structure_problem(doc)
+    if problem:
+        return [
+            finding_tuple(
+                rel,
+                1,
+                "%s. Its workflow paths cannot be checked" % problem,
+                repo_name,
+            )
+        ]
     findings = []
-    for path in check_workflows.workflow_files(root):
+    jobs = doc.data.get("jobs") if isinstance(doc.data, dict) else None
+    for job_name, job in jobs.items():
+        if job.get("uses") or _never_runs(job.get("if")):
+            continue
+        steps = job.get("steps")
+        safe_paths, unsafe_paths, skip_job = _checkout_map(doc, job_name, repo_name)
+        if skip_job:
+            continue
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict) or _never_runs(step.get("if")):
+                continue
+            run = check_workflows.run_text(step)
+            if not run:
+                continue
+            raw_workdir = _raw_working_dir(doc, job_name, step)
+            if (
+                raw_workdir.startswith("/")
+                or raw_workdir.startswith("~")
+                or _dynamic(raw_workdir)
+            ):
+                continue
+            workdir = _clean_rel(raw_workdir)
+            cwd_logical = "" if workdir in ("", ".") else workdir
+            cwd_mapped = _map_logical(cwd_logical, safe_paths, unsafe_paths)
+            if cwd_mapped is None:
+                continue
+            cwd_abs = os.path.normpath(os.path.join(root, cwd_mapped))
+            if not _inside(root, cwd_abs) or not os.path.isdir(cwd_abs):
+                continue
+            spath = ("jobs", job_name, "steps", index)
+            start = _run_start_line(doc, spath)
+            findings.extend(
+                _check_run(
+                    root,
+                    rel,
+                    start,
+                    run,
+                    cwd_logical,
+                    safe_paths,
+                    unsafe_paths,
+                    repo_name,
+                )
+            )
+    return findings
+
+
+def _workflow_findings(root, repo_name):
+    root = os.path.abspath(root)
+    findings = []
+    paths, problems = check_workflows.workflow_scan(root)
+    for rel, problem in problems:
+        findings.append(
+            finding_tuple(
+                rel,
+                1,
+                "%s Its workflow paths cannot be checked" % problem,
+                repo_name,
+            )
+        )
+    for path in paths:
         rel = _rel(root, path)
         try:
-            with open(path, encoding="utf-8") as handle:
-                text = handle.read()
-        except OSError:
-            continue
-        try:
-            doc = check_workflows.load_yaml(text)
-        except Exception:  # noqa: BLE001 - an unparsable workflow is skipped safely
-            continue
-        jobs = doc.data.get("jobs") if isinstance(doc.data, dict) else None
-        if not isinstance(jobs, dict):
-            continue
-        for job_name, job in jobs.items():
-            if not isinstance(job, dict):
-                continue
-            if job.get("uses") or _never_runs(job.get("if")):
-                continue
-            steps = job.get("steps")
-            if not isinstance(steps, list):
-                continue
-            safe_paths, unsafe_paths, skip_job = _checkout_map(doc, job_name, repo_name)
-            if skip_job:
-                continue
-            for index, step in enumerate(steps):
-                if not isinstance(step, dict) or _never_runs(step.get("if")):
-                    continue
-                run = check_workflows.run_text(step)
-                if not run:
-                    continue
-                raw_workdir = _raw_working_dir(doc, job_name, step)
-                if (
-                    raw_workdir.startswith("/")
-                    or raw_workdir.startswith("~")
-                    or _dynamic(raw_workdir)
-                ):
-                    continue
-                workdir = _clean_rel(raw_workdir)
-                cwd_logical = "" if workdir in ("", ".") else workdir
-                cwd_mapped = _map_logical(cwd_logical, safe_paths, unsafe_paths)
-                if cwd_mapped is None:
-                    continue
-                cwd_abs = os.path.normpath(os.path.join(root, cwd_mapped))
-                if not _inside(root, cwd_abs) or not os.path.isdir(cwd_abs):
-                    continue
-                spath = ("jobs", job_name, "steps", index)
-                start = _run_start_line(doc, spath)
-                findings.extend(
-                    _check_run(
-                        root,
-                        rel,
-                        start,
-                        run,
-                        cwd_logical,
-                        safe_paths,
-                        unsafe_paths,
-                        repo_name,
-                    )
+            findings.extend(_workflow_file_findings(root, path, rel, repo_name))
+        except Exception as error:  # noqa: BLE001 - one bad file must not stop the rest
+            findings.append(
+                finding_tuple(
+                    rel,
+                    1,
+                    "workflow check failed (%s: %s). Its workflow paths cannot be "
+                    "checked" % (type(error).__name__, check_workflows.short_text(error)),
+                    repo_name,
                 )
+            )
     return findings
 
 
@@ -617,7 +674,7 @@ def find_clone(clones, repo_name):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = check_workflows.PlainArgumentParser(
         description="Check that workflow commands name only repository files that exist (%s)."
         % RULE
     )
@@ -633,7 +690,11 @@ def main(argv=None):
         default=None,
         help="path to contract.json (default <root>/contract/contract.json)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % check_workflows.short_text(error, 240), file=sys.stderr)
+        return 1
 
     root = os.path.abspath(args.root)
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
@@ -652,8 +713,8 @@ def main(argv=None):
                 if clone is None or os.path.realpath(clone) == root_real:
                     continue
                 findings.extend(check_findings(clone, listed))
+        findings.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
-        traceback.print_exc()
         failed_finding = (
             "checker",
             1,

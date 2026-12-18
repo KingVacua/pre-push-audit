@@ -17,9 +17,16 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 sys.path.insert(0, SCRIPTS)
 
 import check_all  # noqa: E402
+import check_gate_tools as wgt  # noqa: E402
+import check_workflow_arguments as warg  # noqa: E402
 import check_workflow_commands as wc  # noqa: E402
 import check_workflow_git as wg  # noqa: E402
+import check_workflow_paths as wpath  # noqa: E402
+import check_workflow_permissions as wperm  # noqa: E402
+import check_workflow_secrets as wsec  # noqa: E402
 import check_workflow_shell as ws  # noqa: E402
+import check_workflow_state as wstate  # noqa: E402
+import check_workflow_yaml as wyaml  # noqa: E402
 import workflow_text as cw  # noqa: E402
 
 MODULES = (
@@ -27,6 +34,16 @@ MODULES = (
     ("P44", ws, "check_workflow_shell.py"),
     ("P45", wg, "check_workflow_git.py"),
 )
+REMAINING_MODULES = (
+    ("P43", wyaml, "check_workflow_yaml.py"),
+    ("P53", wpath, "check_workflow_paths.py"),
+    ("P37", wperm, "check_workflow_permissions.py"),
+    ("P39", wsec, "check_workflow_secrets.py"),
+    ("P38", warg, "check_workflow_arguments.py"),
+    ("P25", wstate, "check_workflow_state.py"),
+    ("P41", wgt, "check_gate_tools.py"),
+)
+ALL_MODULES = MODULES + REMAINING_MODULES
 
 UNSAFE = (
     "true; set -Eeuo pipefail; echo ${{ github.event.issue.title }}; "
@@ -37,9 +54,9 @@ FINDING_RE = re.compile(r"^(?P<path>.+?):(?P<line>\d+): (?P<rule>P\d+) (?P<text>
 
 class SharedModuleTest(unittest.TestCase):
     def test_validators_use_hardened_module_and_canonical_copy_is_unchanged(self):
-        for name in ("check_workflow_shell.py", "check_workflow_commands.py", "check_workflow_git.py"):
+        for _rule, _module, name in ALL_MODULES:
             text = Path(SCRIPTS, name).read_text(encoding="utf-8")
-            self.assertIn("import workflow_text as check_workflows", text)
+            self.assertIn("import workflow_text as check_workflows", text, name)
         canonical = Path(SCRIPTS, "check_workflows.py").read_text(encoding="utf-8")
         self.assertNotIn("workflow_scan", canonical)
 
@@ -620,6 +637,332 @@ class WorkflowTextHardeningTest(unittest.TestCase):
         )
         rules = {finding[2] for finding in check_all.check_repo(repo, "o/r")}
         self.assertTrue({"P36", "P44", "P45"}.issubset(rules), rules)
+
+
+    # ------------------------------------------------------------------ #
+    # 6. Remaining workflow checkers (P25, P37, P38, P39, P41, P43, P53)
+    # ------------------------------------------------------------------ #
+
+    def test_remaining_hostile_yaml_variants_fail_plainly(self):
+        cases = {
+            "empty_workflow": "",
+            "no_jobs_key": "on: [push]\nname: test\n",
+            "jobs_null": "on: [push]\njobs: null\n",
+            "jobs_list": (
+                "on: [push]\njobs:\n  - name: t\n    steps:\n      - run: echo ok\n"
+            ),
+            "jobs_empty": "on: [push]\njobs: {}\n",
+            "empty_steps": (
+                "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
+                "    steps: []\n"
+            ),
+            "steps_null": (
+                "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
+                "    steps: null\n"
+            ),
+            "steps_inline_scalar": (
+                "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
+                "    steps: echo ok\n"
+            ),
+            "empty_job": "on: [push]\njobs:\n  t: {}\n",
+            "job_list": "on: [push]\njobs:\n  t:\n    - name: x\n",
+            "empty_step": (
+                "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - name: x\n"
+            ),
+            "step_list": (
+                "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - - run: echo ok\n"
+            ),
+            "tab_indentation": (
+                "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: echo ok\n\trun: |\n\t  echo ok\n"
+            ),
+            "unclosed_double_quote": (
+                "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: \"echo unclosed\n"
+            ),
+            "unclosed_single_quote": (
+                "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: 'echo unclosed\n"
+            ),
+            "unknown_alias": (
+                "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
+                "    steps: *missing\n"
+            ),
+            "very_long_line": (
+                "on: [push]\nname: " + ("x" * 200000) + "\njobs: null\n"
+            ),
+        }
+        for name, text in cases.items():
+            with self.subTest(case=name):
+                repo = self.new_repo()
+                self.write(repo, ".github/workflows/ci.yml", text)
+                for rule, module, script in REMAINING_MODULES:
+                    found = module.check(repo, "o/r")
+                    self.assert_plain(found, rule, "%s/%s" % (name, rule))
+
+    def test_remaining_valid_crlf_unicode_and_quoted_hash_pass(self):
+        crlf = self.workflow_text("echo ok", step_name="héllo 😀").replace(
+            "\n", "\r\n"
+        )
+        quoted = (
+            "# Purpose: Test.\n# State: live\non: [push]\n"
+            "permissions: {contents: read}\njobs:\n  t:\n"
+            "    runs-on: ubuntu-latest\n    steps:\n"
+            "      - name: quoted\n"
+            '        run: "echo \\"# not a comment\\"; echo ok"\n'
+        )
+        for name, text in (("crlf_unicode", crlf), ("quoted_hash", quoted)):
+            with self.subTest(case=name):
+                repo = self.new_repo()
+                self.write(repo, ".github/workflows/ci.yml", text)
+                for rule, module, script in REMAINING_MODULES:
+                    self.assertEqual(
+                        module.check(repo, "o/r"), [], "%s/%s" % (name, script)
+                    )
+
+    def test_explicit_block_scalar_indent_is_not_a_false_positive(self):
+        text = (
+            "# Purpose: Test.\n# State: live\non: [push]\n"
+            "permissions: {contents: read}\njobs:\n  t:\n"
+            "    runs-on: ubuntu-latest\n    steps:\n"
+            "      - name: explicit indent\n        run: |2\n          echo ok\n"
+        )
+        repro = self.new_repo()
+        self.write(repro, ".github/workflows/ci.yml", text)
+        for rule, module, script in REMAINING_MODULES:
+            with self.subTest(script=script):
+                self.assertEqual(module.check(repro, "o/r"), [], script)
+
+    def test_valid_flow_root_is_still_skipped_and_malformed_flow_root_fails(self):
+        valid = (
+            "{name: ci, on: [push], permissions: {contents: read}, "
+            "jobs: {t: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}}}\n"
+        )
+        malformed = valid.rstrip("\n").rstrip("}") + "\n"
+        for name, text, expect_finding in (
+            ("valid", valid, False),
+            ("malformed", malformed, True),
+        ):
+            with self.subTest(case=name):
+                repo = self.new_repo()
+                self.write(repo, ".github/workflows/ci.yml", text)
+                for rule, module, script in REMAINING_MODULES:
+                    found = module.check(repo, "o/r")
+                    if expect_finding:
+                        self.assert_plain(found, rule, "%s/%s" % (name, script))
+                    else:
+                        self.assertEqual(found, [], "%s/%s" % (name, script))
+
+    def test_remaining_symlinked_workflow_file_outside_repo_is_refused(self):
+        for rule, module, script in REMAINING_MODULES:
+            with self.subTest(script=script):
+                repo = self.new_repo()
+                os.makedirs(os.path.join(repo, ".github", "workflows"))
+                outside = os.path.join(self.base, "outside-remaining-%s.yml" % rule)
+                self.write(
+                    self.base,
+                    os.path.basename(outside),
+                    self.workflow_text("echo ok", step_name="OUTSIDE_MARKER"),
+                )
+                os.symlink(outside, os.path.join(repo, ".github", "workflows", "evil.yml"))
+                self.write(repo, ".github/workflows/good.yml", "on: [push]\n")
+                found = module.check(repo, "o/r")
+                self.assert_plain(found, rule)
+                bad = [line for line in found if "evil.yml" in line]
+                good = [line for line in found if "good.yml" in line]
+                self.assertEqual(len(bad), 1, found)
+                self.assertIn("outside", bad[0].lower())
+                self.assertNotIn("OUTSIDE_MARKER", "\n".join(found))
+                self.assertTrue(good, found)
+
+    def test_remaining_symlinked_workflows_folder_outside_repo_is_refused(self):
+        for rule, module, script in REMAINING_MODULES:
+            with self.subTest(script=script):
+                repo = self.new_repo()
+                os.makedirs(os.path.join(repo, ".github"))
+                outside = os.path.join(self.base, "outside-remaining-dir-%s" % rule)
+                os.makedirs(outside)
+                self.write(
+                    outside,
+                    "evil.yml",
+                    self.workflow_text("echo ok", step_name="OUTSIDE_MARKER"),
+                )
+                os.symlink(outside, os.path.join(repo, ".github", "workflows"))
+                found = module.check(repo, "o/r")
+                self.assert_plain(found, rule)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(".github/workflows", found[0])
+                self.assertIn("outside", found[0].lower())
+                self.assertNotIn("OUTSIDE_MARKER", "\n".join(found))
+
+    def test_remaining_unreadable_file_gives_one_plain_line_and_other_file_is_checked(self):
+        for rule, module, script in REMAINING_MODULES:
+            with self.subTest(script=script):
+                repo = self.new_repo()
+                bad = os.path.join(repo, ".github", "workflows", "bad.yml")
+                os.makedirs(bad)
+                self.write(repo, ".github/workflows/good.yml", "on: [push]\n")
+                found = module.check(repo, "o/r")
+                self.assert_plain(found, rule)
+                bad_lines = [line for line in found if "bad.yml" in line]
+                good_lines = [line for line in found if "good.yml" in line]
+                self.assertEqual(len(bad_lines), 1, found)
+                self.assertIn("read", bad_lines[0].lower())
+                self.assertTrue(good_lines, found)
+
+    def test_remaining_oversized_file_gives_one_plain_line_and_other_file_is_checked(self):
+        for rule, module, script in REMAINING_MODULES:
+            with self.subTest(script=script):
+                repo = self.new_repo()
+                self.write(
+                    repo,
+                    ".github/workflows/big.yml",
+                    ("on: [push]\n# " + ("x" * (cw.MAX_WORKFLOW_BYTES + 10))).encode("utf-8"),
+                    binary=True,
+                )
+                self.write(repo, ".github/workflows/good.yml", "on: [push]\n")
+                found = module.check(repo, "o/r")
+                self.assert_plain(found, rule)
+                big = [line for line in found if "big.yml" in line]
+                good = [line for line in found if "good.yml" in line]
+                self.assertEqual(len(big), 1, found)
+                self.assertIn("size limit", big[0].lower())
+                self.assertTrue(good, found)
+
+    def test_remaining_invalid_utf8_file_gives_one_plain_line_and_other_file_is_checked(self):
+        for rule, module, script in REMAINING_MODULES:
+            with self.subTest(script=script):
+                repo = self.new_repo()
+                self.write(
+                    repo,
+                    ".github/workflows/bad.yml",
+                    b"on: [push]\n\xff\xfe\x00\n",
+                    binary=True,
+                )
+                self.write(repo, ".github/workflows/good.yml", "on: [push]\n")
+                found = module.check(repo, "o/r")
+                self.assert_plain(found, rule)
+                bad = [line for line in found if "bad.yml" in line]
+                good = [line for line in found if "good.yml" in line]
+                self.assertEqual(len(bad), 1, found)
+                self.assertIn("UTF-8", bad[0])
+                self.assertTrue(good, found)
+
+    def test_remaining_findings_sorted_and_hashseed_independent(self):
+        repo = self.new_repo()
+        self.write(repo, ".github/workflows/b.yml", "on: [push]\n")
+        self.write(repo, ".github/workflows/a.yml", "on: [push]\n")
+        for rule, module, script in REMAINING_MODULES:
+            with self.subTest(script=script):
+                outputs = []
+                for seed in ("1", "2"):
+                    for _ in range(2):
+                        env = dict(
+                            os.environ,
+                            PYTHONDONTWRITEBYTECODE="1",
+                            PYTHONHASHSEED=seed,
+                        )
+                        result = subprocess.run(
+                            [sys.executable, os.path.join(SCRIPTS, script), repo, "--repo-name", "o/r"],
+                            capture_output=True,
+                            env=env,
+                            timeout=30,
+                        )
+                        self.assertEqual(result.returncode, 1, result.stderr)
+                        self.assertNotIn(b"Traceback", result.stdout + result.stderr)
+                        outputs.append(result.stdout)
+                self.assertEqual(len(set(outputs)), 1, "%s output changed between runs or seeds" % script)
+                lines = [
+                    line
+                    for line in outputs[0].decode("utf-8").splitlines()
+                    if FINDING_RE.match(line)
+                ]
+                self.assertTrue(lines, script)
+                keys = []
+                for line in lines:
+                    match = FINDING_RE.match(line)
+                    self.assertIn(": %s " % rule, line)
+                    keys.append((match.group("path"), int(match.group("line"))))
+                self.assertEqual(keys, sorted(keys), lines)
+
+    def test_remaining_unknown_flag_and_missing_value_give_one_plain_error_line(self):
+        repo = self.new_repo()
+        self.write(repo, ".github/workflows/ci.yml", self.workflow_text("echo ok"))
+        for rule, module, script in REMAINING_MODULES:
+            script_path = os.path.join(SCRIPTS, script)
+            cases = [
+                ("unknown-flag", [repo, "--bogus"]),
+                ("unknown-flag-long", [repo, "--bogus-" + ("x" * 500)]),
+                ("missing-value", [repo, "--repo-name"]),
+            ]
+            if script == "check_workflow_state.py":
+                cases.append(("missing-root", []))
+            else:
+                cases.append(("missing-clones-value", [repo, "--clones"]))
+            for label, args in cases:
+                with self.subTest(script=script, case=label):
+                    result = subprocess.run(
+                        [sys.executable, script_path] + args,
+                        capture_output=True,
+                        text=True,
+                        env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
+                        timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    lines = result.stderr.splitlines()
+                    self.assertEqual(len(lines), 1, result.stderr)
+                    self.assertTrue(lines[0].startswith("Error: "), lines[0])
+                    self.assertNotIn("usage:", result.stderr.lower())
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertLess(len(lines[0]), 400)
+
+    def test_remaining_sole_help_flag_prints_usage(self):
+        for rule, module, script in REMAINING_MODULES:
+            script_path = os.path.join(SCRIPTS, script)
+            for flag in ("--help", "-h"):
+                with self.subTest(script=script, flag=flag):
+                    result = subprocess.run(
+                        [sys.executable, script_path, flag],
+                        capture_output=True,
+                        text=True,
+                        env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
+                        timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("usage:", result.stdout.lower())
+                    self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_remaining_read_only_runs_write_nothing(self):
+        repo = self.new_repo()
+        self.write(repo, ".github/workflows/ci.yml", "on: [push]\n")
+        work = os.path.join(self.base, "remaining-work-%d" % self.count)
+        os.makedirs(work, exist_ok=True)
+        before = self.snapshot_tree(self.base)
+        for rule, module, script in REMAINING_MODULES:
+            with self.subTest(script=script):
+                result = subprocess.run(
+                    [sys.executable, os.path.join(SCRIPTS, script), repo, "--repo-name", "o/r"],
+                    cwd=work,
+                    capture_output=True,
+                    text=True,
+                    env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
+                    timeout=30,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertNotIn("Traceback", result.stdout + result.stderr)
+        self.assertEqual(self.snapshot_tree(self.base), before)
+
+    def test_check_all_still_includes_all_remaining_rules(self):
+        repo = self.new_repo()
+        self.write(repo, ".github/workflows/ci.yml", "name: ci\non: [push]\n")
+        rules = {finding[2] for finding in check_all.check_repo(repo, "o/r")}
+        self.assertTrue(
+            {"P25", "P37", "P38", "P39", "P41", "P43", "P53"}.issubset(rules),
+            rules,
+        )
 
 
 if __name__ == "__main__":
