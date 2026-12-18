@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-17T06:03:53Z",
+  "generated_at": "2026-12-18T01:23:51Z",
   "branch": "main",
   "repos": [
     {
@@ -9,18 +9,22 @@
       "newest_run": {
         "workflow": "schedule-reliability",
         "conclusion": "success",
-        "commit": "6a322e4",
-        "time": "2026-12-17T06:03:24Z"
+        "commit": "23fda3b",
+        "time": "2026-12-18T01:23:38Z"
       },
       "failed_runs_last_7_days": {
-        "count": 41,
+        "count": 44,
         "workflows": {
           ".github/workflows/check-workflows.yml": 1,
           "pre-push audit": 2,
           "uptime": 2,
           "weekly-audit": 1,
-          "workflow checker": 35
+          "workflow checker": 38
         }
+      },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
       },
       "p24_findings": 0,
       "p25_findings": 0,
@@ -29,7 +33,50 @@
         {
           "workflow": "uptime",
           "file": "heartbeat.yml",
-          "last_run": "2026-12-17T03:33:07Z",
+          "last_run": "2026-12-18T00:06:54Z",
+          "period_minutes": 15,
+          "reason": "the newest scheduled run is older than twice its period"
+        },
+        {
+          "workflow": "live breaks",
+          "file": "live-breaks.yml",
+          "last_run": "2026-12-17T22:44:37Z",
+          "period_minutes": 30,
+          "reason": "the newest scheduled run is older than twice its period"
+        }
+      ]
+    },
+    {
+      "repo": "KingVacua/Orca",
+      "status": "read",
+      "newest_run": {
+        "workflow": "self-check",
+        "conclusion": "success",
+        "commit": "e8e4e63",
+        "time": "2026-12-18T00:50:02Z"
+      },
+      "failed_runs_last_7_days": {
+        "count": 16,
+        "workflows": {
+          "Apollyon heartbeat": 3,
+          "CI": 4,
+          "pre-push audit": 4,
+          "proof-fail": 1,
+          "self-check": 4
+        }
+      },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
+      "p24_findings": 0,
+      "p25_findings": 0,
+      "open_dependabot_prs": 0,
+      "late_scheduled_workflows": [
+        {
+          "workflow": "self-check",
+          "file": "self-check.yml",
+          "last_run": "2026-12-18T00:50:02Z",
           "period_minutes": 15,
           "reason": "the newest scheduled run is older than twice its period"
         }
@@ -39,13 +86,13 @@
       "repo": "KingVacua/VacuaInterval",
       "status": "read",
       "newest_run": {
-        "workflow": "BOOK-VACUA acceptance evidence",
+        "workflow": "BOOK-VACUA visual asset audit",
         "conclusion": "success",
-        "commit": "e44d1b5",
-        "time": "2026-12-17T05:59:57Z"
+        "commit": "2e8cd69",
+        "time": "2026-12-18T00:49:10Z"
       },
       "failed_runs_last_7_days": {
-        "count": 284,
+        "count": 283,
         "workflows": {
           ".github/workflows/self-hosted-probe.yml": 2,
           "Apollyon OPEN world writing batch": 1,
@@ -66,12 +113,16 @@
           "BOOK-VACUA round-trip record validation": 1,
           "BOOK-VACUA run monitor regression": 1,
           "BOOK-VACUA state drift": 3,
-          "BOOK-VACUA visual asset audit": 13,
+          "BOOK-VACUA visual asset audit": 12,
           "CI response package checks": 55,
           "Read-Write Governance Observer": 2,
           "pre-push audit": 57,
           "self-check": 3
         }
+      },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
       },
       "p24_findings": 0,
       "p25_findings": 0,
@@ -80,140 +131,48 @@
         {
           "workflow": "CI incident reporting",
           "file": "ci-response-events.yml",
-          "last_run": "2026-12-17T03:34:02Z",
+          "last_run": "2026-12-18T00:44:43Z",
           "period_minutes": 15,
           "reason": "the newest scheduled run is older than twice its period"
         },
         {
           "workflow": "self-check",
           "file": "self-check.yml",
-          "last_run": "2026-12-17T00:24:44Z",
+          "last_run": "2026-12-17T22:35:49Z",
           "period_minutes": 15,
           "reason": "the newest scheduled run is older than twice its period"
         }
       ]
-    },
-    {
-      "repo": "KingVacua/Orca",
-      "status": "read",
-      "newest_run": {
-        "workflow": "Apollyon heartbeat",
-        "conclusion": "success",
-        "commit": "cc6ab27",
-        "time": "2026-12-17T05:43:26Z"
-      },
-      "failed_runs_last_7_days": {
-        "count": 16,
-        "workflows": {
-          "Apollyon heartbeat": 3,
-          "CI": 4,
-          "pre-push audit": 4,
-          "proof-fail": 1,
-          "self-check": 4
-        }
-      },
-      "p24_findings": 0,
-      "p25_findings": 0,
-      "open_dependabot_prs": 0,
-      "late_scheduled_workflows": [
-        {
-          "workflow": "self-check",
-          "file": "self-check.yml",
-          "last_run": "2026-12-17T03:30:43Z",
-          "period_minutes": 15,
-          "reason": "the newest scheduled run is older than twice its period"
-        }
-      ]
-    },
-    {
-      "repo": "KingVacua/automations",
-      "status": "read",
-      "newest_run": {
-        "workflow": "schedule",
-        "conclusion": "success",
-        "commit": "6f9ca1d",
-        "time": "2026-12-17T05:31:52Z"
-      },
-      "failed_runs_last_7_days": {
-        "count": 5,
-        "workflows": {
-          "events": 3,
-          "probe": 1,
-          "schedule": 1
-        }
-      },
-      "p24_findings": 0,
-      "p25_findings": 0,
-      "open_dependabot_prs": 0,
-      "late_scheduled_workflows": [
-        {
-          "workflow": "self-check",
-          "file": "self-check.yml",
-          "last_run": "2026-12-17T00:28:19Z",
-          "period_minutes": 15,
-          "reason": "the newest scheduled run is older than twice its period"
-        }
-      ]
-    },
-    {
-      "repo": "KingVacua/VacuaInterval-RiftWardens",
-      "status": "read",
-      "newest_run": {
-        "workflow": "audit",
-        "conclusion": "success",
-        "commit": "a6f0cc4",
-        "time": "2026-12-17T05:25:35Z"
-      },
-      "failed_runs_last_7_days": {
-        "count": 13,
-        "workflows": {
-          "audit": 3,
-          "godot": 7,
-          "pre-push audit": 3
-        }
-      },
-      "p24_findings": 0,
-      "p25_findings": 0,
-      "open_dependabot_prs": 1,
-      "late_scheduled_workflows": []
     },
     {
       "repo": "KingVacua/vacua-site",
       "status": "read",
       "newest_run": {
-        "workflow": "signup e2e",
+        "workflow": "live watch",
         "conclusion": "success",
-        "commit": "96a4e12",
-        "time": "2026-12-17T05:16:39Z"
+        "commit": "9a87703",
+        "time": "2026-12-18T00:09:47Z"
       },
       "failed_runs_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
+      "quota_failures_last_7_days": {
         "count": 0,
         "workflows": {}
       },
       "p24_findings": 0,
       "p25_findings": 0,
       "open_dependabot_prs": 2,
-      "late_scheduled_workflows": []
-    },
-    {
-      "repo": "KingVacua/VacuaInterval-GraphicNovel",
-      "status": "read",
-      "newest_run": {
-        "workflow": "status",
-        "conclusion": "success",
-        "commit": "17671bb",
-        "time": "2026-12-17T03:20:54Z"
-      },
-      "failed_runs_last_7_days": {
-        "count": 1,
-        "workflows": {
-          "ci": 1
+      "late_scheduled_workflows": [
+        {
+          "workflow": "live watch",
+          "file": "live-watch.yml",
+          "last_run": "2026-12-18T00:09:47Z",
+          "period_minutes": 15,
+          "reason": "the newest scheduled run is older than twice its period"
         }
-      },
-      "p24_findings": 0,
-      "p25_findings": 0,
-      "open_dependabot_prs": 1,
-      "late_scheduled_workflows": []
+      ]
     },
     {
       "repo": "KingVacua/Stocks-Financial",
@@ -221,14 +180,18 @@
       "newest_run": {
         "workflow": "self-check",
         "conclusion": "success",
-        "commit": "83f2769",
-        "time": "2026-12-17T00:57:09Z"
+        "commit": "c534af9",
+        "time": "2026-12-17T22:55:50Z"
       },
       "failed_runs_last_7_days": {
         "count": 3,
         "workflows": {
           "CI": 3
         }
+      },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
       },
       "p24_findings": 0,
       "p25_findings": 0,
@@ -237,7 +200,7 @@
         {
           "workflow": "self-check",
           "file": "self-check.yml",
-          "last_run": "2026-12-17T00:57:09Z",
+          "last_run": "2026-12-17T22:55:50Z",
           "period_minutes": 15,
           "reason": "the newest scheduled run is older than twice its period"
         }
@@ -249,14 +212,18 @@
       "newest_run": {
         "workflow": "self-check",
         "conclusion": "success",
-        "commit": "dbde8cf",
-        "time": "2026-12-17T00:54:52Z"
+        "commit": "417dacd",
+        "time": "2026-12-17T22:55:26Z"
       },
       "failed_runs_last_7_days": {
         "count": 7,
         "workflows": {
           "bridge-tests": 7
         }
+      },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
       },
       "p24_findings": 0,
       "p25_findings": 0,
@@ -265,7 +232,48 @@
         {
           "workflow": "self-check",
           "file": "self-check.yml",
-          "last_run": "2026-12-17T00:54:52Z",
+          "last_run": "2026-12-17T22:55:26Z",
+          "period_minutes": 15,
+          "reason": "the newest scheduled run is older than twice its period"
+        }
+      ]
+    },
+    {
+      "repo": "KingVacua/automations",
+      "status": "read",
+      "newest_run": {
+        "workflow": "schedule",
+        "conclusion": "success",
+        "commit": "9803054",
+        "time": "2026-12-17T22:42:56Z"
+      },
+      "failed_runs_last_7_days": {
+        "count": 5,
+        "workflows": {
+          "events": 3,
+          "probe": 1,
+          "schedule": 1
+        }
+      },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
+      "p24_findings": 0,
+      "p25_findings": 0,
+      "open_dependabot_prs": 0,
+      "late_scheduled_workflows": [
+        {
+          "workflow": "schedule",
+          "file": "scheduled-job.yml",
+          "last_run": "2026-12-17T22:42:56Z",
+          "period_minutes": 60,
+          "reason": "the newest scheduled run is older than twice its period"
+        },
+        {
+          "workflow": "self-check",
+          "file": "self-check.yml",
+          "last_run": "2026-12-17T22:35:46Z",
           "period_minutes": 15,
           "reason": "the newest scheduled run is older than twice its period"
         }
@@ -277,8 +285,8 @@
       "newest_run": {
         "workflow": "self-check",
         "conclusion": "success",
-        "commit": "462c6de",
-        "time": "2026-12-17T00:52:51Z"
+        "commit": "4d4b271",
+        "time": "2026-12-17T22:33:09Z"
       },
       "failed_runs_last_7_days": {
         "count": 1,
@@ -286,18 +294,72 @@
           "ci": 1
         }
       },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
       "p24_findings": 0,
       "p25_findings": 0,
-      "open_dependabot_prs": 1,
+      "open_dependabot_prs": 0,
       "late_scheduled_workflows": [
         {
           "workflow": "self-check",
           "file": "self-check.yml",
-          "last_run": "2026-12-17T00:52:51Z",
+          "last_run": "2026-12-17T22:33:09Z",
           "period_minutes": 15,
           "reason": "the newest scheduled run is older than twice its period"
         }
       ]
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-GraphicNovel",
+      "status": "read",
+      "newest_run": {
+        "workflow": "ci",
+        "conclusion": "success",
+        "commit": "63d9e42",
+        "time": "2026-12-17T11:41:05Z"
+      },
+      "failed_runs_last_7_days": {
+        "count": 1,
+        "workflows": {
+          "ci": 1
+        }
+      },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
+      "p24_findings": 0,
+      "p25_findings": 0,
+      "open_dependabot_prs": 0,
+      "late_scheduled_workflows": []
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-RiftWardens",
+      "status": "read",
+      "newest_run": {
+        "workflow": "audit",
+        "conclusion": "success",
+        "commit": "fb4c2df",
+        "time": "2026-12-17T11:29:12Z"
+      },
+      "failed_runs_last_7_days": {
+        "count": 13,
+        "workflows": {
+          "audit": 3,
+          "godot": 7,
+          "pre-push audit": 3
+        }
+      },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
+      "p24_findings": 0,
+      "p25_findings": 0,
+      "open_dependabot_prs": 1,
+      "late_scheduled_workflows": []
     },
     {
       "repo": "KingVacua/vacua-prompt-library",
@@ -309,6 +371,10 @@
         "time": "2026-12-16T09:52:28Z"
       },
       "failed_runs_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
+      "quota_failures_last_7_days": {
         "count": 0,
         "workflows": {}
       },
@@ -327,6 +393,10 @@
         "time": "2026-12-16T06:29:29Z"
       },
       "failed_runs_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
+      "quota_failures_last_7_days": {
         "count": 0,
         "workflows": {}
       },
@@ -350,6 +420,10 @@
           "github_actions in /. - Update #1790354463": 1
         }
       },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
       "p24_findings": 0,
       "p25_findings": 0,
       "open_dependabot_prs": 0,
@@ -365,6 +439,10 @@
         "time": "2026-12-16T06:27:13Z"
       },
       "failed_runs_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
+      "quota_failures_last_7_days": {
         "count": 0,
         "workflows": {}
       },
@@ -386,6 +464,10 @@
         "count": 0,
         "workflows": {}
       },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
       "p24_findings": 0,
       "p25_findings": 0,
       "open_dependabot_prs": 1,
@@ -401,6 +483,10 @@
         "time": "2026-12-16T06:25:22Z"
       },
       "failed_runs_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
+      "quota_failures_last_7_days": {
         "count": 0,
         "workflows": {}
       },
@@ -422,6 +508,10 @@
         "count": 0,
         "workflows": {}
       },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
       "p24_findings": 0,
       "p25_findings": 0,
       "open_dependabot_prs": 1,
@@ -440,6 +530,10 @@
         "count": 0,
         "workflows": {}
       },
+      "quota_failures_last_7_days": {
+        "count": 0,
+        "workflows": {}
+      },
       "p24_findings": 0,
       "p25_findings": 0,
       "open_dependabot_prs": 1,
@@ -448,7 +542,7 @@
   ],
   "schedules": {
     "schema_version": 1,
-    "generated_at": "2026-12-17T06:03:53Z",
+    "generated_at": "2026-12-18T01:23:51Z",
     "window_days": 30,
     "workflows": [
       {
@@ -459,7 +553,7 @@
         "actual": 54,
         "percent": 45,
         "longest_gap_minutes": 2800,
-        "newest_gap_minutes": 523,
+        "newest_gap_minutes": 546,
         "verdict": "dropped"
       },
       {
@@ -467,10 +561,10 @@
         "workflow": "self-check",
         "file": "self-check.yml",
         "expected": 2881,
-        "actual": 4,
+        "actual": 8,
         "percent": 0,
         "longest_gap_minutes": 1280,
-        "newest_gap_minutes": 238,
+        "newest_gap_minutes": 220,
         "verdict": "dropped"
       },
       {
@@ -478,10 +572,10 @@
         "workflow": "self-check",
         "file": "self-check.yml",
         "expected": 2881,
-        "actual": 2,
+        "actual": 6,
         "percent": 0,
-        "longest_gap_minutes": 349,
-        "newest_gap_minutes": 349,
+        "longest_gap_minutes": 437,
+        "newest_gap_minutes": 217,
         "verdict": "dropped"
       },
       {
@@ -489,10 +583,10 @@
         "workflow": "Apollyon read-only observer",
         "file": "apollyon-observer.yml",
         "expected": 120,
-        "actual": 50,
+        "actual": 51,
         "percent": 42,
         "longest_gap_minutes": 1726,
-        "newest_gap_minutes": 756,
+        "newest_gap_minutes": 522,
         "verdict": "dropped"
       },
       {
@@ -503,7 +597,7 @@
         "actual": 28,
         "percent": 93,
         "longest_gap_minutes": 3198,
-        "newest_gap_minutes": 882,
+        "newest_gap_minutes": 1176,
         "verdict": "reliable"
       },
       {
@@ -514,7 +608,7 @@
         "actual": 51,
         "percent": 42,
         "longest_gap_minutes": 1728,
-        "newest_gap_minutes": 530,
+        "newest_gap_minutes": 532,
         "verdict": "dropped"
       },
       {
@@ -522,10 +616,10 @@
         "workflow": "BOOK-VACUA adaptive operations",
         "file": "book-vacua-adaptive.yml",
         "expected": 2880,
-        "actual": 74,
+        "actual": 76,
         "percent": 3,
         "longest_gap_minutes": 1522,
-        "newest_gap_minutes": 342,
+        "newest_gap_minutes": 245,
         "verdict": "dropped"
       },
       {
@@ -533,10 +627,10 @@
         "workflow": "BOOK-VACUA visual asset audit",
         "file": "book-vacua-visual-assets.yml",
         "expected": 120,
-        "actual": 41,
-        "percent": 34,
+        "actual": 44,
+        "percent": 37,
         "longest_gap_minutes": 1729,
-        "newest_gap_minutes": 378,
+        "newest_gap_minutes": 300,
         "verdict": "dropped"
       },
       {
@@ -544,10 +638,10 @@
         "workflow": "CI incident reporting",
         "file": "ci-response-events.yml",
         "expected": 2880,
-        "actual": 73,
+        "actual": 75,
         "percent": 3,
         "longest_gap_minutes": 1951,
-        "newest_gap_minutes": 238,
+        "newest_gap_minutes": 219,
         "verdict": "dropped"
       },
       {
@@ -558,7 +652,7 @@
         "actual": 28,
         "percent": 93,
         "longest_gap_minutes": 3241,
-        "newest_gap_minutes": 902,
+        "newest_gap_minutes": 1182,
         "verdict": "reliable"
       },
       {
@@ -566,10 +660,10 @@
         "workflow": "Read-Write Governance Observer",
         "file": "read-write-governance-observer.yml",
         "expected": 1440,
-        "actual": 74,
+        "actual": 76,
         "percent": 5,
         "longest_gap_minutes": 1640,
-        "newest_gap_minutes": 343,
+        "newest_gap_minutes": 245,
         "verdict": "dropped"
       },
       {
@@ -577,10 +671,10 @@
         "workflow": "self-check",
         "file": "self-check.yml",
         "expected": 2881,
-        "actual": 4,
+        "actual": 8,
         "percent": 0,
         "longest_gap_minutes": 943,
-        "newest_gap_minutes": 364,
+        "newest_gap_minutes": 233,
         "verdict": "dropped"
       },
       {
@@ -588,10 +682,10 @@
         "workflow": "self-check",
         "file": "self-check.yml",
         "expected": 2881,
-        "actual": 2,
+        "actual": 6,
         "percent": 0,
-        "longest_gap_minutes": 347,
-        "newest_gap_minutes": 347,
+        "longest_gap_minutes": 427,
+        "newest_gap_minutes": 232,
         "verdict": "dropped"
       },
       {
@@ -610,10 +704,10 @@
         "workflow": "schedule",
         "file": "scheduled-job.yml",
         "expected": 750,
-        "actual": 7,
+        "actual": 11,
         "percent": 1,
         "longest_gap_minutes": 790,
-        "newest_gap_minutes": 336,
+        "newest_gap_minutes": 265,
         "verdict": "dropped"
       },
       {
@@ -621,10 +715,10 @@
         "workflow": "self-check",
         "file": "self-check.yml",
         "expected": 2881,
-        "actual": 4,
+        "actual": 8,
         "percent": 0,
         "longest_gap_minutes": 948,
-        "newest_gap_minutes": 366,
+        "newest_gap_minutes": 233,
         "verdict": "dropped"
       },
       {
@@ -632,10 +726,10 @@
         "workflow": "workflow checker",
         "file": "check-workflows.yml",
         "expected": 30,
-        "actual": 2,
-        "percent": 7,
-        "longest_gap_minutes": 909,
-        "newest_gap_minutes": 909,
+        "actual": 3,
+        "percent": 10,
+        "longest_gap_minutes": 1169,
+        "newest_gap_minutes": 1169,
         "verdict": "dropped"
       },
       {
@@ -664,7 +758,7 @@
         "repo": "KingVacua/pre-push-audit",
         "workflow": "ecosystem report",
         "file": "ecosystem-report.yml",
-        "expected": 5,
+        "expected": 4,
         "actual": 0,
         "percent": 0,
         "longest_gap_minutes": null,
@@ -676,10 +770,10 @@
         "workflow": "uptime",
         "file": "heartbeat.yml",
         "expected": 2880,
-        "actual": 5,
+        "actual": 9,
         "percent": 0,
         "longest_gap_minutes": 1015,
-        "newest_gap_minutes": 237,
+        "newest_gap_minutes": 193,
         "verdict": "dropped"
       },
       {
@@ -692,6 +786,17 @@
         "longest_gap_minutes": null,
         "newest_gap_minutes": null,
         "verdict": "no data"
+      },
+      {
+        "repo": "KingVacua/pre-push-audit",
+        "workflow": "live breaks",
+        "file": "live-breaks.yml",
+        "expected": 1440,
+        "actual": 3,
+        "percent": 0,
+        "longest_gap_minutes": 313,
+        "newest_gap_minutes": 228,
+        "verdict": "dropped"
       },
       {
         "repo": "KingVacua/pre-push-audit",
@@ -742,10 +847,10 @@
         "workflow": "self-check",
         "file": "self-check.yml",
         "expected": 2881,
-        "actual": 5,
+        "actual": 9,
         "percent": 0,
         "longest_gap_minutes": 949,
-        "newest_gap_minutes": 346,
+        "newest_gap_minutes": 205,
         "verdict": "dropped"
       },
       {
@@ -764,10 +869,10 @@
         "workflow": "self-check",
         "file": "self-check.yml",
         "expected": 2881,
-        "actual": 2,
+        "actual": 6,
         "percent": 0,
-        "longest_gap_minutes": 348,
-        "newest_gap_minutes": 348,
+        "longest_gap_minutes": 439,
+        "newest_gap_minutes": 219,
         "verdict": "dropped"
       },
       {
@@ -775,21 +880,21 @@
         "workflow": "live watch",
         "file": "live-watch.yml",
         "expected": 2880,
-        "actual": 0,
+        "actual": 4,
         "percent": 0,
-        "longest_gap_minutes": null,
-        "newest_gap_minutes": null,
-        "verdict": "no data"
+        "longest_gap_minutes": 391,
+        "newest_gap_minutes": 195,
+        "verdict": "dropped"
       }
     ],
     "missing": [],
     "rate_limited": false,
     "rate_limit_line": null,
     "total": {
-      "workflows": 30,
-      "expected": 34468,
-      "actual": 510,
-      "percent": 1
+      "workflows": 31,
+      "expected": 35907,
+      "actual": 564,
+      "percent": 2
     }
   },
   "customers": [
