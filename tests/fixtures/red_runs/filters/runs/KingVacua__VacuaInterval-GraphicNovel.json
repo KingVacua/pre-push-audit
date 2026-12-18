@@ -1,0 +1,80 @@
+{
+  "repo": "KingVacua/VacuaInterval-GraphicNovel",
+  "main_head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "runs": [
+    {
+      "id": 6000,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "push",
+      "head_branch": "main",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-16T12:00:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/6000"
+    },
+    {
+      "id": 6001,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "push",
+      "head_branch": "main",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T10:00:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/6001"
+    },
+    {
+      "id": 6002,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "push",
+      "head_branch": "old-branch",
+      "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T09:30:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/6002"
+    },
+    {
+      "id": 6003,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "push",
+      "head_branch": "quota-branch",
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T09:00:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/6003"
+    },
+    {
+      "id": 6004,
+      "name": "pre-push audit",
+      "path": ".github/workflows/pre-push-audit.yml",
+      "event": "pull_request",
+      "head_branch": "approval-branch",
+      "head_sha": "dddddddddddddddddddddddddddddddddddddddd",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:30:00Z",
+      "html_url": "https://github.com/KingVacua/VacuaInterval-GraphicNovel/actions/runs/6004"
+    }
+  ],
+  "jobs": {
+    "6001": [{"id": 9001, "name": "checks", "conclusion": "failure"}],
+    "6002": [],
+    "6003": [{"id": 9003, "name": "checks", "conclusion": "failure"}],
+    "6004": []
+  },
+  "logs": {
+    "9001": "FAILED tests/test_example.py::test_main\nProcess completed with exit code 1.\n",
+    "9003": "Error: HTTP 403: API rate limit exceeded\nProcess completed with exit code 1.\n"
+  },
+  "annotations": {
+    "6002": ["The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings"],
+    "6004": ["This workflow run required approval but was not approved before it expired."]
+  }
+}

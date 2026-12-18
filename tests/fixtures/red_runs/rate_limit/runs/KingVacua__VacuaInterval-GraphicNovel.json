@@ -1,0 +1,13 @@
+{
+  "repo": "KingVacua/VacuaInterval-GraphicNovel",
+  "main_head": "ffffffffffffffffffffffffffffffffffffffff",
+  "rate_limit": true,
+  "api_error": {
+    "code": 429,
+    "message": "API rate limit exceeded",
+    "retry_after": 0
+  },
+  "runs": [],
+  "jobs": {},
+  "logs": {}
+}
