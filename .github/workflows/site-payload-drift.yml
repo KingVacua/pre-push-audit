@@ -1,0 +1,41 @@
+# Purpose: Compare the public vacua-site service-request payload with the pinned fixture and customer intake, and fail on drift.
+# State: live
+# Runs every day at 14:27 UTC (08:27 America/Chicago), on each push to main,
+# and by hand. It fetches the public KingVacua/vacua-site app/intake.py at
+# main, checks that the pinned fixture still matches it, and checks that the
+# live payload keys still match the fields the intake script accepts.
+# Report only: it writes no file, commits nothing, opens no issue and uses
+# no token or secret. This live check is separate from the blocking workflow
+# checker, so a site-side change is reported here without failing that audit.
+name: site payload drift
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Every day at 14:27 UTC (08:27 America/Chicago). Minute 27 is not used
+    # by another scheduled workflow in this repository.
+    - cron: '27 14 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-payload-drift
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the live site payload and fixture freshness
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the live site payload
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/check_site_payload.py --live 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"

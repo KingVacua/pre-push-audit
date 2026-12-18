@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "contracts": [
+    {
+      "name": "service-request",
+      "description": "Site service request to customer intake",
+      "site_repo": "KingVacua/vacua-site",
+      "site_path": "app/intake.py",
+      "site_ref": "main",
+      "event_type": "service-request",
+      "site_commit": "371c37e687bbc57c10c87af9a461fdb409bd663f",
+      "site_blob_sha": "5bbabdf01638332ba3c9056870a3427996fe3135",
+      "fixture": "tests/fixtures/site_payload/app_intake.py",
+      "intake_script": "scripts/add_customer_from_request.py",
+      "required_fields": "REQUEST_FIELDS",
+      "optional_fields": "OPTIONAL_REQUEST_FIELDS"
+    }
+  ]
+}

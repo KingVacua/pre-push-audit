@@ -94,7 +94,8 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_workflow_secrets.py` | Workflow secret guard — rule P39: a step that only runs scripts using public data or an optional token must not have a required guard on a missing secret, and workflow docs must not mark an optional token required; findings name the file, line and reason (`--clones` checks contract checkouts) |
 | `scripts/check_gate_tools.py` | Gate tool guard — rule P41: a step that runs pytest, ruff, a script that imports pytest or the audit gate must have an earlier install when the runner image does not ship the tool, and a script must not fall back to another runner on an import error; findings name the file, line, tool and reason (`--clones` checks contract checkouts) |
 | `scripts/check_doc_commands.py` | Doc command guard — rule P42: `README.md`, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name only scripts, flags, paths, workflows and repositories that exist; placeholder examples check only script names and flags; findings name the doc file, line, missing item and reason (`--clones` checks contract checkouts) |
-| `scripts/check_site_payload.py` | Site payload guard — reads the payload keys from `KingVacua/vacua-site` `app/intake.py` or the pinned fixture `tests/fixtures/site_payload/app_intake.py` and compares them with `REQUEST_FIELDS` and `OPTIONAL_REQUEST_FIELDS` in `scripts/add_customer_from_request.py`; prints one plain match line or one plain line per missing or extra key and exits nonzero on a mismatch (`--site-file` checks a live site checkout) |
+| `scripts/check_site_payload.py` | Site payload guard — reads every payload contract in `config/site_payload.json`, checks that each pinned fixture header and body match its recorded site commit and git blob SHA, and compares the fixture payload keys with the intake field constants named in the manifest; prints one plain match line per contract or one plain line per missing or extra key and exits nonzero on a mismatch. `--contract <name>` checks one contract, `--site-file` checks a site checkout, `--manifest` reads another manifest, and `--live` fetches each public site file at its `site_ref` branch and fails when the fixture is stale or the live payload mismatches |
+| `config/site_payload.json` | Cross-repo payload contract list — one entry per site payload: name, site repo, site path, branch, event type, pinned site commit, source git blob SHA, fixture path, intake script and intake field constant names; add one entry to cover a new payload without a new script |
 | `scripts/record_payment.py` | Payment ledger writer — run by hand with `--customer`, `--month`, `--amount`, `--date`, `--note`, optional `--replace` and `--dry-run`; refuses unknown or `EXAMPLE-` customers, bad month or date, wrong amount, duplicates without `--replace`, and missing fields; writes `customers/<owner>-<repo>/payments/<YYYY-MM>.json` with no card or bank data, no mail, no issue and no charge |
 | `scripts/payment_ledger.py` | Shared payment ledger reader, shape checker and arrears helper used by `record_payment`, `owner_dues`, `money_summary` and `check_money_cycle`; one place answers earlier unpaid months and total owed for a customer and reference month using `MONTHLY_PRICE` |
 | `scripts/cancel_customer.py` | Customer cancellation writer — run by hand with `--customer`, `--month`, `--date`, `--note`, optional `--dry-run` and `--undo`; refuses unknown or `EXAMPLE-` customers, bad month or date, missing fields, a stop month before the first recorded month, and an existing cancellation unless `--undo` is given; writes `customers/<owner>-<repo>/cancel.json` with no deletion, mail, issue, other repo or card data |
@@ -128,6 +129,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
 | `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47, P48, P49 and P50 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
+| `.github/workflows/site-payload-drift.yml` | Daily live site payload check — runs every day at 14:27 UTC (08:27 America/Chicago), on each push to `main`, and by hand; runs `scripts/check_site_payload.py --live`, compares the public `KingVacua/vacua-site` `app/intake.py` at `main` with the pinned fixture and customer intake, fails the run on a stale fixture or payload mismatch, writes no file, opens no issue, uses no token or secret, and stays separate from the blocking workflow checker |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md` and `reports/achievements.md` in the run and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
 | `.github/workflows/live-breaks.yml` | Live-break sweep every 30 minutes and by hand with `dry_run` (`--dry-run`); opens and closes live-break issues with this repo's own token |
@@ -142,9 +144,9 @@ heartbeat here only reads those files from the public raw URL. If a repository
 is made private, its status file cannot be read without a token: add `GH_TOKEN`
 to the heartbeat then, and the report names that repository until you do.
 
-`.github/workflows/customer-intake.yml` is event-driven, not scheduled: it has no `schedule:` trigger, so it is not one of the 22 scheduled workflows below. Firing its `repository_dispatch` needs a token the site holds; that part is not done yet.
+`.github/workflows/customer-intake.yml` is event-driven, not scheduled: it has no `schedule:` trigger, so it is not one of the 23 scheduled workflows below. Firing its `repository_dispatch` needs a token the site holds; that part is not done yet.
 
-Scheduled workflows depend on GitHub's best-effort scheduler. Today 22 do:
+Scheduled workflows depend on GitHub's best-effort scheduler. Today 23 do:
 Orca (`heartbeat.yml`, `self-check.yml`); Stocks-Financial (`self-check.yml`);
 VacuaInterval's nine scheduled workflows (`apollyon-observer`,
 `apollyon-world-work`, `book-vacua-acceptance-evidence`,
@@ -152,7 +154,7 @@ VacuaInterval's nine scheduled workflows (`apollyon-observer`,
 `database-hygiene-audit`, `read-write-governance-observer`, `self-check`);
 VacuaInterval-Canon (`self-check.yml`); automations (`complexity.yml`,
 `scheduled-job.yml`, `self-check.yml`); this repo (`check-workflows.yml`,
-`heartbeat.yml`, `live-breaks.yml`, `red-runs.yml`, `self-check.yml`, `weekly-audit.yml`); and vacua-bridge
+`heartbeat.yml`, `live-breaks.yml`, `red-runs.yml`, `self-check.yml`, `site-payload-drift.yml`, `weekly-audit.yml`); and vacua-bridge
 (`self-check.yml`). Every one has a `workflow_dispatch` trigger, so it can be
 dispatched by hand as a fallback. Each of the seven repos also has a
 `self-check.yml` that re-enables and re-runs quiet workflows and heals its own
