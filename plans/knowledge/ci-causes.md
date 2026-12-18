@@ -1131,13 +1131,13 @@ Cause (K-58): unittest discovery could not import the `tests` start directory on
 
 Evidence: runs 49240675226 (Canon `ci.yml`, commit `main`) and 49262575504 (pre-push-audit `check-workflows.yml`, commit `main`), log line `ImportError: Start directory is not importable: 'tests'`.
 
-Fixed by: `scripts/red_runs.py` matches the unittest discovery ImportError and names K-58; fixture `tests/fixtures/red_runs/causes_closeout` covers it. Later main commits carry the tests package; no check was weakened.
+Fixed by: `scripts/red_runs.py` matches the unittest discovery ImportError and names K-58; fixture `tests/fixtures/red_runs/causes_closeout` covers it. Added `scripts/check_unittest_discover.py` (P52) and wired it into `scripts/check_all.py` and the nightly workflow checker; fixtures in `tests/fixtures/unittest_discover` and `tests/test_unittest_discover.py` cover a missing `__init__.py` with a top-level directory, a nested test folder without `__init__.py`, a passing `__init__.py` package, pytest-only and no-test directories, working directory and `cd`; `tests/test_guard_breaks.py` has a passing break row. Later main commits carry the tests package; no check was weakened.
 
 Did not work: rerunning the old commit could not make its missing/import-unfriendly tests directory discoverable.
 
-Guard: manual - old commits; no automated rule is needed now that main has the tests package, but keep `tests/__init__.py` in the tree.
+Guard: P52
 
-Prevention (K-58): keep `tests/__init__.py` in the repository and run `python3 -m unittest discover -s tests` from the repository root before pushing a change that moves tests.
+Prevention (K-58): keep `__init__.py` in a unittest discover test directory, and in every nested test folder, or keep the directory importable by the discover command. Run `python3 scripts/check_unittest_discover.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones` after changing a workflow that runs unittest discover or moving test folders; P52 fails a discover test directory that is not importable.
 
 ## 2026-12-18 - contract P42 reported a README path that does not exist (K-59) - pre-push-audit
 

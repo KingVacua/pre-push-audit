@@ -1,0 +1,16 @@
+# Purpose: Fixture for P52: nested test subfolders need __init__.py.
+# State: live
+name: unittest discover nested
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
