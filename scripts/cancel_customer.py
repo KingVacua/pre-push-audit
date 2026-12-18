@@ -9,9 +9,9 @@ Usage:
 The script writes `customers/<owner>-<repo>/cancel.json` with shape:
 schema_version 1, customer, month as YYYY-MM (the stop month), date as
 YYYY-MM-DD, and note as free text. It refuses an unknown or `EXAMPLE-`
-customer, a bad month or date, a missing required field, a stop month before
-the customer's first recorded month, and an existing cancellation unless
-`--undo` is given. `--undo` removes only the cancellation file and says so.
+customer, a bad month or date, a missing required field, a date before the
+customer start date, a stop month before the customer's first recorded month,
+and an existing cancellation unless `--undo` is given. `--undo` removes only the cancellation file and says so.
 
 The script never deletes the customer folder, its reports, payments or
 issues. It sends no mail, opens no issue, calls no GitHub API and stores no
@@ -118,6 +118,12 @@ def cancel_customer(
     note = customer_cancel.normalize_note(note)
     if not note:
         raise ValueError("missing required field %s" % _missing("note"))
+    start_date = customer_cancel.customer_start_date(customers_dir, customer)
+    if start_date and date < start_date:
+        raise ValueError(
+            "date %s is before the customer's start date %s"
+            % (date, start_date)
+        )
     first = customer_cancel.first_recorded_month(customers_dir, customer)
     if first and month < first:
         raise ValueError(
