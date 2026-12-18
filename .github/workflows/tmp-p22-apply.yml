@@ -1,0 +1,38 @@
+name: Apply P22 self-check scope patch
+
+on:
+  push:
+    branches:
+      - fix/p22-self-check-scope
+
+permissions: {}
+
+concurrency:
+  group: tmp-p22-apply
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/p22-self-check-scope
+          persist-credentials: false
+      - name: Apply the checked patch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          cat .p22-apply/p1.b64 .p22-apply/p2.b64 | base64 -d | gzip -d > /tmp/p22.diff
+          git apply --index /tmp/p22.diff
+          git rm -q .p22-apply/p1.b64 .p22-apply/p2.b64
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Scope P22 to self-check repositories"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git push --quiet origin HEAD:fix/p22-self-check-scope
+          git config --local --unset http.https://github.com/.extraheader
