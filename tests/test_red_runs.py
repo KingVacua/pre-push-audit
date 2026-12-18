@@ -344,6 +344,49 @@ class RedRunsTest(unittest.TestCase):
         self.assertIn("Dropped as quota-classified (K-30): **0** runs", broken_markdown)
         self.assertNotEqual(broken_markdown, "")
 
+    def test_new_causes_classify_with_fixture(self):
+        json_path = self.path("causes.json")
+        md_path = self.path("causes.md")
+        code, out, err = run_fixture(
+            "causes", ["--json", json_path, "--write", md_path]
+        )
+        self.assertEqual(code, 0, out + err)
+        with open(json_path, encoding="utf-8") as handle:
+            report = json.load(handle)
+        self.assertEqual(report["repos_checked"], 1)
+        self.assertEqual(report["runs_collected"], 10)
+        self.assertEqual(report["included_runs"], 10)
+        self.assertEqual(len(report["groups"]), 10)
+        expected = {
+            7001: ("K-41", "unittest failed"),
+            7002: ("K-42", '"findings": 1'),
+            7003: ("K-43", "SCRIPT ERROR:"),
+            7004: ("K-44", '"status": "blocked"'),
+            7005: ("K-45", "coverage fell to 88 percent"),
+            7006: ("K-46", "Playwright does not support chromium"),
+            7007: ("K-47", "FAILED tests/test_app.py"),
+            7008: ("K-48", "Compiler run failed"),
+            7009: ("K-48", "10 failed tests"),
+            7010: ("K-49", "resources still in use at exit"),
+        }
+        seen = {}
+        for group in report["groups"]:
+            self.assertFalse(group["new"], group)
+            self.assertTrue(group["known_causes"])
+            self.assertEqual(len(group["run_ids"]), 1)
+            run_id = group["run_ids"][0]
+            cause_id, key_part = expected[run_id]
+            self.assertIn(cause_id, group["cause"])
+            self.assertIn(cause_id, group["known_causes"])
+            self.assertIn(key_part, group["key_line"])
+            seen[run_id] = group["cause"]
+        self.assertEqual(sorted(seen), sorted(expected))
+        self.assertNotIn("new - unclassified failure", out)
+        with open(md_path, encoding="utf-8") as handle:
+            markdown = handle.read()
+        for cause_id, _key_part in expected.values():
+            self.assertIn(cause_id, markdown)
+
     def test_workflow_is_weekly_least_privilege_pinned_and_uploads_artifact(self):
         path = os.path.join(ROOT, ".github", "workflows", "red-runs.yml")
         with open(path, encoding="utf-8") as handle:

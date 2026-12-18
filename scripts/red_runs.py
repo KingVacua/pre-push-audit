@@ -138,6 +138,36 @@ CAUSE_PATTERNS = (
         r"EXAMPLE-owner-repo.*pre-push-audit",
         r"customer tests read live customers folder",
     )),
+    ("K-48", (
+        r"Error:\s*Compiler run failed:",
+        r"\b[1-9]\d* failed tests\b",
+    )),
+    ("K-49", (r"resources still in use at exit",)),
+    ("K-42", (
+        r'\{\s*"records"\s*:\s*\d+\s*,\s*"findings"\s*:\s*[1-9]\d*',
+        r'"findings"\s*:\s*\[\s*\{',
+    )),
+    ("K-44", (
+        r'\{\s*"status"\s*:\s*"blocked"\s*,\s*"findings"\s*:\s*[1-9]\d*',
+        r'"status"\s*:\s*"blocked"[^\n]*"findings"\s*:\s*[1-9]',
+    )),
+    ("K-43", (
+        r"SCRIPT ERROR:\s*(?:Parse|Compile) Error",
+        r'Failed to load script[^\n]*with error "?Parse error"',
+        r"Failed to compile depended scripts",
+    )),
+    ("K-45", (r"coverage fell to \d+ percent; the floor is \d+ percent",)),
+    ("K-46", (r"Playwright does not support chromium on ubuntu26\.04-x64",)),
+    ("K-41", (
+        r"(?:unittest|pytest|make test|npm test|go test|cargo test)(?:\s*\([^)]*\))?\s+failed\s+[\u2014\u2013-]+\s+output tail:",
+        r"\u2717\s+tests\s+(?:unittest|pytest|make test|npm test|go test|cargo test)(?:\s*\([^)]*\))?\s+exited\s+[1-9]",
+    )),
+    ("K-47", (
+        r"(?m)^\s*FAILED\s+(?:tests?/|test_)",
+        r"(?m)^\s*(?:FAIL|ERROR):\s+test_\w+",
+        r"(?m)^\s*FAILED\s+\((?:failures|errors)=\d+\)",
+        r"(?m)^\s*FAIL:\s+\w+",
+    )),
 )
 
 # Key error line priority patterns, from most useful to generic.
@@ -147,6 +177,14 @@ KEY_LINE_PATTERNS = (
     r"roles\.json: member 'dependabot\[bot\]' is not listed",
     r"actor 'dependabot\[bot\]' is an unlisted person",
     r"FAIL:\s*roles\b",
+    r"(?:unittest|pytest|make test|npm test|go test|cargo test)(?:\s*\([^)]*\))?\s+failed\s+[\u2014\u2013-]+\s+output tail:",
+    r'"findings":\s*[1-9]',
+    r"coverage fell to \d+ percent; the floor is \d+ percent",
+    r"Playwright does not support chromium on ubuntu",
+    r"SCRIPT ERROR:",
+    r"Error:\s*Compiler run failed:",
+    r"\b[1-9]\d* failed tests\b",
+    r"resources still in use at exit",
     r"PUSH BLOCKED",
     r"\bUNREGISTERED\b",
     r"outside the reviewed writer",

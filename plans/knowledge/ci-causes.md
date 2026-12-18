@@ -778,3 +778,183 @@ Did not work: matching every file named `scripts/self_check.py` as the self-heal
 Guard: P46 and P22
 
 Prevention (K-40): a check about the self-heal template applies only to repositories that have `.github/workflows/self-check.yml`, `.github/self-check/self_check.py` or the contract `self-check` need; do not match another repository's app script by its filename. Run `python3 scripts/check_self_check_guard.py <repo-root> --repo-name KingVacua/<repo>` and `python3 scripts/check_self_check_drift.py <repo-root> --canonical scripts/self_check.py --contract contract/contract.json --repo-name KingVacua/<repo>` or use `--clones clones` after a self-check script or test change. P46 fails a template copy with no workflow dispatch URL or missing display-name test, P22 fails a stale copy or a workflow that does not render, and both skip an app-only `scripts/self_check.py`.
+
+## 2026-12-18 - pre-push audit blocked a branch push because the test suite failed (K-41) - pre-push-audit, VacuaInterval-Canon, VacuaInterval-GraphicNovel, VacuaInterval-RiftWardens, Orca, vacua-site
+
+Seen: 2026-12-18
+
+Symptom: the `pre-push audit` job went red with `PUSH BLOCKED — 1 failure(s), 0 warning(s)` and a test tail; issue #134 listed 161 push runs and 10 pull_request runs in pre-push-audit, 8 push runs in Canon, 8 in GraphicNovel, 8 in RiftWardens `audit.yml` and 3 in Orca as unclassified.
+
+Status: closed.
+
+Cause (K-41): the pre-push audit hook runs the repository test command (`unittest`, `pytest`, `make test`, `npm test`, `go test` or `cargo test`). A work-branch commit failed one or more tests, so the hook blocked the push and printed only the summary `PUSH BLOCKED`. The failing tests were branch mistakes: for example, pre-push-audit run 50219751338 added a temporary apply workflow that failed P25 and P37, Canon run 49794742473 failed 10 `refused: changelog check failed` tests, RiftWardens audit run 49389489078 failed `TestPictures` because `game/shots/offer.png` was not in the branch, and Orca run 49707433129 failed `tempfile.TemporavyDirectory`. The audit grouped all of them under the generic `PUSH BLOCKED` key line because the hook's 30-line tail often showed buffered stdout instead of the failing test name.
+
+Evidence: run 50219751338 log has `✗ unittest failed — output tail:` and `PUSH BLOCKED — 1 failure(s), 0 warning(s)`; a local checkout at commit 6987b499 fails `test_pre_push_audit_workflows_pass` (P25 on `.github/workflows/__apply-red-runs-timeout.yml`) and `test_shipped_workflows_pass` (P37 workflow-level `contents: write`). Run 49794742473 log has `✗ unittest failed — output tail:`, `refused: changelog check failed` and `FAILED (failures=10)`. Run 49389489078 log shows the pytest failure `FileNotFoundError: .../game/shots/offer.png`. Run 49707433129 log shows `ERROR: test_heartbeat_handles_non_mapping_engine_entry` and `AttributeError: module 'tempfile' has no attribute 'TemporavyDirectory'`. Canon, GraphicNovel, RiftWardens and Orca hooks all print `failed — output tail:` and `✗ tests ... exited` lines.
+
+Fixed by: `scripts/red_runs.py` now matches the hook test-failure lines and names K-41 before the generic PUSH BLOCKED summary; fixture `tests/fixtures/red_runs/causes` and test `test_new_causes_classify_with_fixture` cover it. The hook still blocks the bad push, and no check was weakened. The hook tail is still the old 30-line stdout tail; changing it needs all hook copies updated because of P10.
+
+Did not work: reading only the `PUSH BLOCKED` line hid which test failed and sent the audit to the wrong place; treating a blocked work-branch push as a live main break did not find a main bug.
+
+Guard: manual - the branch owner runs the pre-push audit and fixes the failing branch tests before pushing.
+
+Prevention (K-41): run the repository test command before you push, and fix the failing branch tests. Keep temporary apply workflows compliant with P1 to P49: add `# Purpose:` and `# State:`, use least-privilege permissions, add `timeout-minutes`, and pin actions with a release comment. Do not merge a red branch; the audit classifies a blocked branch push as K-41, not as a live main break.
+
+## 2026-12-18 - BOOK-VACUA visual asset audit found a registry issue (K-42) - VacuaInterval
+
+Seen: 2026-12-18
+
+Symptom: `book-vacua-visual-assets.yml` failed with exit code 1 and printed `{"records": 4, "findings": 1}`; issue #134 listed 31 schedule, 15 push and 4 pull_request runs.
+
+Status: closed.
+
+Cause (K-42): `projects/BOOK-VACUA/visual-assets/monitor.py` exits 1 when `registry.json` has any finding. At commit 20efa2b the registry listed `BOV-CHAR-VHAEROK-REF-001` with a status other than `saved_verified`, so every run reported `pending_asset`; later main changed that asset to `saved_verified` and the current run reports `{"records": 4, "findings": 0}`.
+
+Evidence: run 48958864476 job 150583154339 log prints `{"records": 4, "findings": 1}` then `Process completed with exit code 1.`. Running `python3 projects/BOOK-VACUA/visual-assets/monitor.py` at 20efa2b writes `visual-audit-report.json` with `{"type": "pending_asset", "asset": "BOV-CHAR-VHAEROK-REF-001"}`. Current main exits 0 with `findings: 0`.
+
+Fixed by: the registry entry became `saved_verified`; `scripts/red_runs.py` now matches the monitor JSON and names K-42; fixture `tests/fixtures/red_runs/causes` covers it. No workflow was stopped or weakened.
+
+Did not work: looking only at `Process completed with exit code 1.` hid the monitor JSON and the finding.
+
+Guard: manual - the asset owner must finish the asset and set its registry status to `saved_verified`, or fix the registry finding.
+
+Prevention (K-42): run `python3 projects/BOOK-VACUA/visual-assets/monitor.py` before you commit a visual asset or registry edit. Keep `path`, `sha256`, `linked_records` and `status` accurate; mark an asset `saved_verified` only after the file, hash and link are ready. Do not weaken the monitor to hide findings.
+
+## 2026-12-18 - GDScript parse or compile error in a game script (K-43) - VacuaInterval-RiftWardens
+
+Seen: 2026-12-18
+
+Symptom: `godot.yml` and `fight-shots.yml` went red with `SCRIPT ERROR: Parse Error` or `SCRIPT ERROR: Compile Error`, `Failed to compile depended scripts` or `ERROR: Failed to load script ... with error "Parse error"`; issue #134 listed 16 godot push runs, 3 godot parse runs and 5 fight-shots runs.
+
+Status: closed.
+
+Cause (K-43): a pushed GDScript file had a parse or compile error, so the Godot headless import step stopped on the first script error. Examples: `world_rules.gd:1172 Identifier "beat" not declared`, `Function "apply_check()" not found`, `Cannot access non-static variable "traits" from the static function "resolve_check()"`, `Cannot find member "MID_AT" in base "res://fight/fight.gd"`, and `Failed to load script "res://fight/save_shots.gd" with error "Parse error"`.
+
+Evidence: run 49451710017 job 152226513222 log shows the `world_rules.gd` parse errors and `Compile Error: Failed to compile depended scripts`; run 49448366739 has `Cannot find member "MID_AT"`; run 49451288647 log fails to load `res://fight/save_shots.gd` with `Parse error`.
+
+Fixed by: `scripts/red_runs.py` now matches the GDScript error lines and names K-43; fixture `tests/fixtures/red_runs/causes` covers it. The branch owner fixes the script; no check was weakened.
+
+Did not work: reading only the final `Process completed with exit code 1.` hid the script error lines.
+
+Guard: manual - the branch owner runs `godot --headless --import` before pushing a script change.
+
+Prevention (K-43): run the Godot headless import check before you push a GDScript change, and fix every parse or compile error on the branch. Do not merge a branch with red Godot script checks.
+
+## 2026-12-18 - BOOK-VACUA reconciliation blocked on an open document finding (K-44) - VacuaInterval
+
+Seen: 2026-12-18
+
+Symptom: `book-vacua-reconciliation.yml` push failed with exit code 1 and printed `{"status": "blocked", "findings": 1}`; issue #134 listed 10 runs.
+
+Status: closed.
+
+Cause (K-44): `projects/BOOK-VACUA/reconciliation/document_checks.py` returns `status: blocked` when a structural check finds an error and exits 1 unless the status is `structurally_clear`. The log prints only the count; the finding detail is in `reconciliation-report.json`, for example a changed or missing record baseline on the branch.
+
+Evidence: run 49343355973 job 151844408921 log prints `{"status": "blocked", "findings": 1}` then `Process completed with exit code 1.` on branch `chore/readme-facts` at `bff89fc`.
+
+Fixed by: `scripts/red_runs.py` now matches the blocked JSON line and names K-44; fixture `tests/fixtures/red_runs/causes` covers it. The document owner fixes the finding; no check was weakened.
+
+Did not work: looking only at `Process completed with exit code 1.` hid the blocked status and the finding count.
+
+Guard: manual - the document owner must review the reconciliation finding and fix the document or record.
+
+Prevention (K-44): run `python3 projects/BOOK-VACUA/reconciliation/document_checks.py --self-test` and a local check with the real event before you push a change under `canon/BRAIN.md` or `projects/BOOK-VACUA/**`; keep record metadata, indexes and parent entries consistent. Do not weaken the reconciliation gate to pass a finding.
+
+## 2026-12-18 - coverage ratchet fell below the reviewed floor (K-45) - VacuaInterval
+
+Seen: 2026-12-18
+
+Symptom: `BOOK-VACUA Living World Tests` job `coverage-ratchet` failed with `coverage fell to 88 percent; the floor is 90 percent.`; issue #134 listed 3 push runs.
+
+Status: closed.
+
+Cause (K-45): the world test suite passed 164 tests, but measured coverage was 88 percent, below the 90 percent floor in `coverage-floor.json`; `world/coverage_gate.py` exits 1 when the total is below the floor.
+
+Evidence: run 49031910530 job 150817644191 log shows `Ran 164 tests ... OK`, then `coverage fell to 88 percent; the floor is 90 percent.` and exit code 1.
+
+Fixed by: `scripts/red_runs.py` now matches the coverage line and names K-45; fixture `tests/fixtures/red_runs/causes` covers it. The branch adds tests or changes the floor in a reviewed commit; no check was weakened.
+
+Did not work: hiding the coverage gate or lowering the floor without a reviewed reason would hide the gap.
+
+Guard: manual - the branch owner adds tests or changes `coverage-floor.json` only in a reviewed commit with a reason.
+
+Prevention (K-45): run the coverage gate before you push a change under `projects/BOOK-VACUA/world`, add tests for new branches, and keep the floor honest. Change `coverage-floor.json` only in a reviewed commit that says why.
+
+## 2026-12-18 - Playwright Chromium does not support the ubuntu26.04 runner image (K-46) - ApollyonCore
+
+Seen: 2026-12-18
+
+Symptom: `ci.yml` push and pull_request runs failed with `Error: ERROR: Playwright does not support chromium on ubuntu26.04-x64`; issue #134 listed 4 push and 4 pull_request runs.
+
+Status: closed.
+
+Cause (K-46): the GitHub hosted `ubuntu-latest` image moved to Ubuntu 26.04, and the installed Playwright version rejects Chromium on that distro. This is a GitHub-side runner image change, not a repo test bug, billing or quota. The fix is to pin `runs-on: ubuntu-24.04` or upgrade Playwright to a release that supports Ubuntu 26.04.
+
+Evidence: runs 45531627855 and 45531636982 logs show `Error: ERROR: Playwright does not support chromium on ubuntu26.04-x64`; the runner OS in the log is Ubuntu 26.04.1.
+
+Fixed by: `scripts/red_runs.py` now matches the Playwright message and names K-46; fixture `tests/fixtures/red_runs/causes` covers it. ApollyonCore was not edited here; the owner action is noted in the report.
+
+Did not work: rerunning on the same runner image failed again; the Playwright package does not support chromium on Ubuntu 26.04.
+
+Guard: manual - the repo owner pins `runs-on: ubuntu-24.04` or upgrades Playwright to a release that supports ubuntu26.04.
+
+Prevention (K-46): pin the runner image to a supported Ubuntu release, or upgrade Playwright before the runner image moves; check `ci.yml` on push and pull_request after a runner image change.
+
+## 2026-12-18 - test suite failed on a pushed or pull-request commit (K-47) - vacua-site, Stocks-Financial, VacuaInterval, VacuaInterval-Canon, VacuaInterval-GraphicNovel
+
+Seen: 2026-12-18
+
+Symptom: pytest or unittest failed with `FAILED tests/...`, `FAIL: test_...` or `FAILED (failures=...)`; issue #134 listed these groups as unclassified, for example vacua-site `test_join_confirmation` 4 runs, Stocks-Financial `test_alerts` 3, VacuaInterval `book-vacua-canon-verify` 2, `book-vacua-world-tests` 2 and GraphicNovel `ci.yml` 2.
+
+Status: closed.
+
+Cause (K-47): a test assertion failed on the branch commit. The failure is the branch's own test or code, not a workflow, billing or quota problem. Many of these runs are on old or one-off branches that are not on main.
+
+Evidence: run 49359365710 log has `FAILED tests/test_app.py::test_join_confirmation - assert 'You are on the list.' in ...`; run 49240891216 has `FAILED tests/test_alerts.py::test_post_success - AssertionError: assert False is True`; run 49240535912 has `FAILED (failures=4)`; run 49031875089 has `FAILED (errors=1)`; run 49727511746 has `FAILED (failures=1)`.
+
+Fixed by: `scripts/red_runs.py` now matches pytest and unittest failure lines and names K-47 after the specific causes; fixture `tests/fixtures/red_runs/causes` covers it. No check was weakened.
+
+Did not work: leaving every test assertion failure in the unclassified bucket hid that these were ordinary branch test failures.
+
+Guard: manual - the branch owner fixes the failing test or code before merging the branch.
+
+Prevention (K-47): run the test suite before you push; fix the failing test or code on the branch; do not merge a red branch. Check whether the branch is already closed or old before you debug main.
+
+## 2026-12-18 - Solidity forge compile or test failed (K-48) - vacua-bridge
+
+Seen: 2026-12-18
+
+Symptom: `test.yml` push failed with `Error: Compiler run failed:` (4 runs) or `Tip: Run 'forge test --rerun' to retry only the 10 failed tests` (2 runs); issue #134 listed both groups as unclassified.
+
+Status: closed.
+
+Cause (K-48): the Foundry compile step failed, or `forge test` reported failed tests on the branch. The failure is a Solidity compiler or test problem in the branch.
+
+Evidence: run 49242992216 log has `Error: Compiler run failed:`; run 49242757202 log has `Tip: Run 'forge test --rerun' to retry only the 10 failed tests`.
+
+Fixed by: `scripts/red_runs.py` now matches the forge compiler and failed-test lines and names K-48; fixture `tests/fixtures/red_runs/causes` covers it. No check was weakened.
+
+Did not work: looking only at the exit code hid the forge compiler or test failure.
+
+Guard: manual - the branch owner runs `forge build` and `forge test` before pushing.
+
+Prevention (K-48): run `forge build` and `forge test` before you push a Solidity change, and fix compile or test failures on the branch.
+
+## 2026-12-18 - Godot reported resources still in use at exit (K-49) - VacuaInterval-RiftWardens
+
+Seen: 2026-12-18
+
+Symptom: `godot.yml` push failed with `ERROR: 1 resources still in use at exit (run with --verbose for details).`; issue #134 listed 4 runs.
+
+Status: closed.
+
+Cause (K-49): the headless Godot scene or test exited with a live object or resource reference; Godot reported the leak and returned exit code 1. The branch script did not free the node or resource before quit.
+
+Evidence: run 49384659209 log has `ERROR: 1 resources still in use at exit (run with --verbose for details).` and exit code 1.
+
+Fixed by: `scripts/red_runs.py` now matches the resource-leak line and names K-49; fixture `tests/fixtures/red_runs/causes` covers it. No check was weakened.
+
+Did not work: looking only at the exit code hid the resource leak line.
+
+Guard: manual - the branch owner frees nodes and resources before the headless test exits.
+
+Prevention (K-49): free nodes, timers and resources before a headless Godot check exits; run the check with `--verbose` when a leak is reported and fix the script on the branch.

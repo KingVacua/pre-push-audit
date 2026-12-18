@@ -1,0 +1,150 @@
+{
+  "repo": "KingVacua/example-repo",
+  "main_head": "9999999999999999999999999999999999999999",
+  "runs": [
+    {
+      "id": 7001,
+      "name": "pre-push audit",
+      "path": ".github/workflows/pre-push-audit.yml",
+      "event": "push",
+      "head_branch": "work-branch",
+      "head_sha": "1111111111111111111111111111111111111111",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T12:00:00Z",
+      "html_url": "https://github.com/KingVacua/example-repo/actions/runs/7001"
+    },
+    {
+      "id": 7002,
+      "name": "BOOK-VACUA visual asset audit",
+      "path": ".github/workflows/book-vacua-visual-assets.yml",
+      "event": "schedule",
+      "head_branch": "release",
+      "head_sha": "2222222222222222222222222222222222222222",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T11:00:00Z",
+      "html_url": "https://github.com/KingVacua/example-repo/actions/runs/7002"
+    },
+    {
+      "id": 7003,
+      "name": "godot",
+      "path": ".github/workflows/godot.yml",
+      "event": "push",
+      "head_branch": "game-branch",
+      "head_sha": "3333333333333333333333333333333333333333",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T10:00:00Z",
+      "html_url": "https://github.com/KingVacua/example-repo/actions/runs/7003"
+    },
+    {
+      "id": 7004,
+      "name": "BOOK-VACUA reconciliation review",
+      "path": ".github/workflows/book-vacua-reconciliation.yml",
+      "event": "push",
+      "head_branch": "docs-branch",
+      "head_sha": "4444444444444444444444444444444444444444",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T09:00:00Z",
+      "html_url": "https://github.com/KingVacua/example-repo/actions/runs/7004"
+    },
+    {
+      "id": 7005,
+      "name": "BOOK-VACUA Living World Tests",
+      "path": ".github/workflows/book-vacua-living-world-tests.yml",
+      "event": "push",
+      "head_branch": "world-branch",
+      "head_sha": "5555555555555555555555555555555555555555",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T08:00:00Z",
+      "html_url": "https://github.com/KingVacua/example-repo/actions/runs/7005"
+    },
+    {
+      "id": 7006,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "pull_request",
+      "head_branch": "site-branch",
+      "head_sha": "6666666666666666666666666666666666666666",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T07:00:00Z",
+      "html_url": "https://github.com/KingVacua/example-repo/actions/runs/7006"
+    },
+    {
+      "id": 7007,
+      "name": "ci",
+      "path": ".github/workflows/ci.yml",
+      "event": "push",
+      "head_branch": "site-branch",
+      "head_sha": "7777777777777777777777777777777777777777",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T06:00:00Z",
+      "html_url": "https://github.com/KingVacua/example-repo/actions/runs/7007"
+    },
+    {
+      "id": 7008,
+      "name": "test",
+      "path": ".github/workflows/test.yml",
+      "event": "push",
+      "head_branch": "bridge-branch",
+      "head_sha": "8888888888888888888888888888888888888888",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T05:00:00Z",
+      "html_url": "https://github.com/KingVacua/example-repo/actions/runs/7008"
+    },
+    {
+      "id": 7009,
+      "name": "test",
+      "path": ".github/workflows/test.yml",
+      "event": "push",
+      "head_branch": "bridge-branch-2",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T04:00:00Z",
+      "html_url": "https://github.com/KingVacua/example-repo/actions/runs/7009"
+    },
+    {
+      "id": 7010,
+      "name": "godot",
+      "path": ".github/workflows/fight-shots.yml",
+      "event": "push",
+      "head_branch": "shots-branch",
+      "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2026-12-16T03:00:00Z",
+      "html_url": "https://github.com/KingVacua/example-repo/actions/runs/7010"
+    }
+  ],
+  "jobs": {
+    "7001": [{"id": 8101, "name": "audit", "conclusion": "failure"}],
+    "7002": [{"id": 8102, "name": "audit", "conclusion": "failure"}],
+    "7003": [{"id": 8103, "name": "headless", "conclusion": "failure"}],
+    "7004": [{"id": 8104, "name": "review", "conclusion": "failure"}],
+    "7005": [{"id": 8105, "name": "coverage-ratchet", "conclusion": "failure"}],
+    "7006": [{"id": 8106, "name": "test", "conclusion": "failure"}],
+    "7007": [{"id": 8107, "name": "test", "conclusion": "failure"}],
+    "7008": [{"id": 8108, "name": "test", "conclusion": "failure"}],
+    "7009": [{"id": 8109, "name": "test", "conclusion": "failure"}],
+    "7010": [{"id": 8110, "name": "shots", "conclusion": "failure"}]
+  },
+  "logs": {
+    "8101": "Run audit gates\n✗ unittest failed — output tail:\n      AssertionError: 1 != 2\n      FAILED (failures=1)\n      ✗  tests                        unittest exited 1\n  PUSH BLOCKED — 1 failure(s), 0 warning(s)\n",
+    "8102": "Run python3 projects/BOOK-VACUA/visual-assets/monitor.py\n{\"records\": 4, \"findings\": 1}\n##[error]Process completed with exit code 1.\n",
+    "8103": "Run godot --headless --path game --import\nSCRIPT ERROR: Parse Error: Identifier \"beat\" not declared in the current scope.\nSCRIPT ERROR: Compile Error: Failed to compile depended scripts.\nERROR: Failed to load script \"res://server/world.gd\" with error \"Parse error\".\n##[error]Process completed with exit code 1.\n",
+    "8104": "Run reconciliation\n{\"status\": \"blocked\", \"findings\": 1}\n##[error]Process completed with exit code 1.\n",
+    "8105": "coverage fell to 88 percent; the floor is 90 percent.\nAdd tests. To lower the floor, change coverage-floor.json in a reviewed commit and say why.\n##[error]Process completed with exit code 1.\n",
+    "8106": "Error: ERROR: Playwright does not support chromium on ubuntu26.04-x64\nError: Process completed with exit code 1.\n",
+    "8107": "FAILED tests/test_app.py::test_join_confirmation - assert 'You are on the list.' in '<!doctype html>'\nProcess completed with exit code 1.\n",
+    "8108": "Error: Compiler run failed:\nError: Compilation failed\nProcess completed with exit code 1.\n",
+    "8109": "Tip: Run 'forge test --rerun' to retry only the 10 failed tests\nProcess completed with exit code 1.\n",
+    "8110": "ERROR: 1 resources still in use at exit (run with --verbose for details).\nProcess completed with exit code 1.\n"
+  }
+}
