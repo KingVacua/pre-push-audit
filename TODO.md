@@ -8,7 +8,7 @@ https://raw.githubusercontent.com/KingVacua/pre-push-audit/main/TODO.md
 
 How to use: ask Perplexity for item 1, do it, then ask for item 2. Do one item at a time. Items are ordered most important first. Done items are marked [x].
 
-Do these first: 52, 53, 54, 55, 48, 49, 50, 51. Then start at item 1.
+Do these first: 52, 53, 54, 55, 48, 49, 50, 51, 62. Then start at item 1.
 
 - [ ] 1. Set the contact address in `app/content.py`. Why: the contact page and security.txt show `contact@example.com` until this is real. Do: in `KingVacua/vacua-site`, edit `app/content.py` `contact.address` to your real email, remove the `TODO` comment, commit, and deploy.
 - [ ] 2. Set the site domain line in `app/content.py`. Why: the site, sitemap and mail links use `site.domain`. Do: set `site.domain` to `vacuainterval.com`, remove the `TODO` comment, commit, and deploy.
@@ -71,3 +71,4 @@ Do these first: 52, 53, 54, 55, 48, 49, 50, 51. Then start at item 1.
 - [x] 59. Done: P50 Playwright runner guard added (`scripts/check_playwright_runner.py`, PR #140, `6ad6b1b`). Why: a job that installs Playwright browsers on an unpinned runner now fails unless Playwright 1.61.0 or later is pinned. Do: nothing.
 - [x] 60. Done: K-46 is marked automated with Guard P50 in `plans/knowledge/ci-causes.md` (PR #139, `6b67e2d`). Why: the Playwright runner cause now has an automated rule. Do: nothing.
 - [x] 61. Done: game title renamed to `Unacceptable Online` in `VacuaInterval-Canon` (#24, `dd3fc41`), `VacuaInterval-GraphicNovel` (#37, `f336e07`), `VacuaInterval-RiftWardens` (#65, `3993121`), `vacua-site` (#59, `6227a0e`), and the RiftWardens controls docs (`93e0cd7`). Why: the game title is consistent across these repos. Do: nothing.
+- [ ] 62. Run the live intake check after the token is set. Why: the self-run customer intake is only proven offline until one real dispatch succeeds. Do: after item 50 (`VACUA_INTAKE_TOKEN` set), run `python3 scripts/intake_live_check.py` in KingVacua/pre-push-audit with the token in your environment; it prints the HTTP status, and 204 means the chain is live. Done when it prints 204.
