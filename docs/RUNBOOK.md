@@ -311,9 +311,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-46 - Playwright Chromium does not support the ubuntu26.04 runner image
 - What you see: Playwright Chromium does not support the ubuntu26.04 runner image.
-- Check first: 1) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes`. 2) ask Buffy
+- Check first: 1) Open run 45531627855. 2) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes`, `ci.yml`
+- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes`, `tests/test_red_runs.py`, `ci.yml`
 - Can it wait: ask Buffy
 
 ### K-47 - test suite failed on a pushed or pull-request commit

@@ -887,17 +887,17 @@ Symptom: `ci.yml` push and pull_request runs failed with `Error: ERROR: Playwrig
 
 Status: closed.
 
-Cause (K-46): the GitHub hosted `ubuntu-latest` image moved to Ubuntu 26.04, and the installed Playwright version rejects Chromium on that distro. This is a GitHub-side runner image change, not a repo test bug, billing or quota. The fix is to pin `runs-on: ubuntu-24.04` or upgrade Playwright to a release that supports Ubuntu 26.04.
+Cause (K-46): the GitHub hosted `ubuntu-latest` image moved to Ubuntu 26.04, and Playwright 1.56 rejects Chromium and its system dependencies on that distro. This is a GitHub-side runner image change, not a repo test bug, billing or quota. The fix is to pin the Playwright job to `runs-on: ubuntu-24.04` or upgrade Playwright to a release that supports Ubuntu 26.04.
 
-Evidence: runs 45531627855 and 45531636982 logs show `Error: ERROR: Playwright does not support chromium on ubuntu26.04-x64`; the runner OS in the log is Ubuntu 26.04.1.
+Evidence: run 45531627855 job 138928087912 log shows the runner image `ubuntu26/20261116.202` (Ubuntu 26.04.1), then `Cannot install dependencies for ubuntu26.04-x64 with Playwright 1.56.1!` and `Error: ERROR: Playwright does not support chromium on ubuntu26.04-x64` in the `Install Chromium and system dependencies` step. The three `test` jobs passed and the smoke test step was skipped. On current `main`, commit a57abba pinned `timeline-smoke` to `runs-on: ubuntu-24.04`; run 50235581911 job 154935670998 passed `timeline-smoke` on `ubuntu-24.04`, and all other jobs passed.
 
-Fixed by: `scripts/red_runs.py` now matches the Playwright message and names K-46; fixture `tests/fixtures/red_runs/causes` covers it. ApollyonCore was not edited here; the owner action is noted in the report.
+Fixed by: ApollyonCore commit a57abba (`ci: pin timeline-smoke to ubuntu-24.04 (Playwright unsupported on 26.04)`) set `timeline-smoke` to `runs-on: ubuntu-24.04`; the newest `main` CI run 50235581911 passed all jobs on 2026-12-18. `scripts/red_runs.py` matches the Playwright message and names K-46; fixture `tests/fixtures/red_runs/causes` and `tests/test_red_runs.py` cover it. No check was weakened and smoke test coverage stayed the same.
 
-Did not work: rerunning on the same runner image failed again; the Playwright package does not support chromium on Ubuntu 26.04.
+Did not work: rerunning on `ubuntu-latest` failed again because it still resolved to Ubuntu 26.04; the Playwright package does not support chromium on Ubuntu 26.04. Upgrading Playwright was not needed and would change more than the runner pin.
 
-Guard: manual - the repo owner pins `runs-on: ubuntu-24.04` or upgrades Playwright to a release that supports ubuntu26.04.
+Guard: manual - the workflow checker has no rule for Playwright runner-image support yet; the repo owner must keep Playwright jobs pinned to a supported image.
 
-Prevention (K-46): pin the runner image to a supported Ubuntu release, or upgrade Playwright before the runner image moves; check `ci.yml` on push and pull_request after a runner image change.
+Prevention (K-46): pin any job that runs Playwright to a supported runner image such as `ubuntu-24.04`; do not use `ubuntu-latest` for Playwright jobs. Upgrade Playwright before you move a Playwright job to a newer runner image. Check `ci.yml` on push and pull_request after a runner image change.
 
 ## 2026-12-18 - test suite failed on a pushed or pull-request commit (K-47) - vacua-site, Stocks-Financial, VacuaInterval, VacuaInterval-Canon, VacuaInterval-GraphicNovel
 
