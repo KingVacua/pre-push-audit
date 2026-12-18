@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-18T13:27:17Z",
+  "changed_at": "2026-12-18T16:52:38Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -40,63 +40,52 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2026-12-18T08:34:24Z",
-      "maintenance": true,
-      "newest": null,
+      "checked_at": "2026-12-18T15:19:50Z",
+      "maintenance": false,
+      "newest": {
+        "workflow": "self-check",
+        "sha": "48f4f92",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-18T15:19:40Z"
+      },
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": [
-        {
-          "workflow": "-",
-          "reason": "maintenance window: status only"
-        }
-      ]
+      "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval",
       "state": "ok",
-      "checked_at": "2026-12-18T07:23:14Z",
+      "checked_at": "2026-12-18T14:12:00Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "bcb3e20",
+        "sha": "30713f3",
         "conclusion": "in_progress",
-        "started_at": "2026-12-18T07:23:02Z"
+        "started_at": "2026-12-18T14:11:45Z"
       },
       "failed": [],
       "late": [
         {
-          "workflow": "Apollyon OPEN world writing batch",
-          "file": "apollyon-world-work.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
           "workflow": "CI incident reporting",
           "file": "ci-response-events.yml",
-          "last": "2026-12-18T05:57:54Z",
-          "reason": "quiet for 85 minutes"
+          "last": "2026-12-18T12:29:04Z",
+          "reason": "quiet for 102 minutes"
         }
       ],
-      "healed": [
-        {
-          "workflow": "Apollyon OPEN world writing batch",
-          "action": "dispatch"
-        }
-      ],
+      "healed": [],
       "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-18T07:18:24Z",
+      "checked_at": "2026-12-18T13:59:10Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "54d2a8e",
+        "sha": "2557d78",
         "conclusion": "in_progress",
-        "started_at": "2026-12-18T07:18:16Z"
+        "started_at": "2026-12-18T13:59:02Z"
       },
       "failed": [],
       "late": [],
@@ -121,24 +110,29 @@
     {
       "repo": "KingVacua/automations",
       "state": "ok",
-      "checked_at": "2026-12-18T07:24:08Z",
+      "checked_at": "2026-12-18T14:14:07Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "e0e0289",
+        "sha": "63647da",
         "conclusion": "in_progress",
-        "started_at": "2026-12-18T07:23:57Z"
+        "started_at": "2026-12-18T14:13:58Z"
       },
       "failed": [],
       "late": [
         {
-          "workflow": "schedule",
-          "file": "scheduled-job.yml",
-          "last": "2026-12-18T02:02:01Z",
-          "reason": "quiet for 322 minutes"
+          "workflow": "complexity",
+          "file": "complexity.yml",
+          "last": null,
+          "reason": "no run on main"
         }
       ],
-      "healed": [],
+      "healed": [
+        {
+          "workflow": "complexity",
+          "action": "dispatch"
+        }
+      ],
       "skipped": []
     },
     {
@@ -224,18 +218,18 @@
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-18T08:29:55Z",
-      "maintenance": true,
-      "newest": null,
+      "checked_at": "2026-12-18T15:17:26Z",
+      "maintenance": false,
+      "newest": {
+        "workflow": "self-check",
+        "sha": "cfc0e65",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-18T15:17:16Z"
+      },
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": [
-        {
-          "workflow": "-",
-          "reason": "maintenance window: status only"
-        }
-      ]
+      "skipped": []
     },
     {
       "repo": "KingVacua/vacua-inbox",
