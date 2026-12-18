@@ -13,8 +13,13 @@ a matching `.json` file with the scan data, and a ready-to-send
 
 Each report compares the findings with the previous monthly report: findings
 fixed, findings still open, findings new, the worst finding, one plain line
-for the customer, and a Payment line with the amount due and a note that the
-owner will send a payment link. The script writes only under
+for the customer, and a Payment line that says `$19.77 due for <month>` from
+`MONTHLY_PRICE`, or `paid` when the ledger shows that month paid. A cancelled
+month gets no new report. The mail body next to the report says `Status: ready
+to send. Not sent.` in its header and has a subject, the month, the payment
+line, the report attached line and the cancel line from the runbook. It has
+no internal names, paths, workflow names or tokens, no card data and no
+payment link. The script writes only under
 `customers/<owner>-<repo>/reports/`. It never sends mail and never takes
 payment.
 
@@ -38,6 +43,21 @@ import customer_status
 import customer_trial
 
 MONTHLY_PRICE = "$19.77 a month"
+READY_TO_SEND_LINE = "Status: ready to send. Not sent."
+REPORT_ATTACHED_LINE = "The report is attached."
+CANCEL_LINE = "To cancel, reply to this email before the 1st of next month."
+MAIL_FORBIDDEN_TERMS = (
+    "customers/",
+    ".github",
+    "workflows/",
+    "scripts/",
+    "GH_TOKEN",
+    "github.com",
+    "KingVacua",
+    "pre-push-audit",
+    "ghp_",
+    "github_pat_",
+)
 REPORT_MONTH = re.compile(r"^(\d{4}-\d{2})\.(?:json|md)$")
 BULLET = re.compile(
     r"^- (High|Medium|Low): (.*?) — `([^`]+)`, line (\d+)\.\s*(.*)$"
@@ -292,12 +312,44 @@ def worst_text(row):
     )
 
 
-def payment_line(month):
+def due_amount():
+    """The dollar amount due each month, taken from `MONTHLY_PRICE`."""
+    return MONTHLY_PRICE.split()[0]
+
+
+def payment_line(month, paid=False):
     """One plain payment line for a monthly report."""
-    return "Payment: %s is due for %s. The owner will send a payment link." % (
-        MONTHLY_PRICE,
-        month,
-    )
+    if paid:
+        return "Payment: paid for %s." % month
+    return "Payment: %s due for %s." % (due_amount(), month)
+
+
+def mail_subject(month):
+    """Short plain-text subject for the monthly report mail body."""
+    return "Your monthly report for %s" % month
+
+
+def mail_problems(month, text):
+    """Return plain reasons a ready-to-send mail body is not usable."""
+    text = str(text or "")
+    lines = text.splitlines()
+    problems = []
+    if not lines or lines[0] != READY_TO_SEND_LINE:
+        problems.append("is missing the ready-to-send header")
+    if ("Subject: %s" % mail_subject(month)) not in lines:
+        problems.append("is missing the subject for %s" % month)
+    due_lines = (payment_line(month), payment_line(month, paid=True))
+    if not any(line in text for line in due_lines):
+        problems.append("does not hold the due line `%s`" % payment_line(month))
+    if REPORT_ATTACHED_LINE not in text:
+        problems.append("is missing the report attached line")
+    if CANCEL_LINE not in text:
+        problems.append("is missing the cancel line")
+    lowered = text.lower()
+    for term in MAIL_FORBIDDEN_TERMS:
+        if term.lower() in lowered:
+            problems.append("has internal term `%s`" % term)
+    return problems
 
 
 def customer_line(repository, month, counts, comparison, worst, has_previous):
@@ -327,7 +379,7 @@ def customer_line(repository, month, counts, comparison, worst, has_previous):
     return " ".join(parts)
 
 
-def build_report(result, month, previous_month, comparison):
+def build_report(result, month, previous_month, comparison, paid=False):
     """Build the report data shared by the Markdown and JSON files."""
     current = flatten_findings(result)
     counts = customer_dispatch.finding_counts(result)
@@ -356,7 +408,7 @@ def build_report(result, month, previous_month, comparison):
         },
         "worst_finding": worst,
         "customer_line": line,
-        "payment_line": payment_line(month),
+        "payment_line": payment_line(month, paid=paid),
         "findings": current,
         "fixed": comparison["fixed"],
         "still_open": comparison["still_open"],
@@ -447,19 +499,26 @@ def render_markdown(report):
 def render_mail(report):
     """Render one short ready-to-send mail body for a monthly report."""
     month = report["month"]
-    repository = report["repository"]
-    folder = customer_scan.report_slug(repository)
-    report_path = "customers/%s/reports/%s.md" % (folder, month)
+    line = report.get("payment_line") or payment_line(month)
     return (
+        "%s\n"
+        "Subject: %s\n\n"
         "Hello,\n\n"
-        "Your monthly report for %s for %s is ready. Read it in %s.\n\n"
-        "Amount due for %s: %s.\n\n"
-        "The owner will follow up with a payment link.\n\n"
+        "Your monthly report for %s is ready. %s\n\n"
+        "%s\n\n"
+        "%s\n\n"
         "Thank you.\n"
-    ) % (repository, month, report_path, month, MONTHLY_PRICE)
+    ) % (
+        READY_TO_SEND_LINE,
+        mail_subject(month),
+        month,
+        REPORT_ATTACHED_LINE,
+        line,
+        CANCEL_LINE,
+    )
 
 
-def watch_customer(record, customers_dir, client, date):
+def watch_customer(record, customers_dir, client, date, paid=False):
     """Scan one customer and write its monthly report."""
     repository = customer_dispatch.repo_from_record(record)
     folder = os.path.join(customers_dir, record["folder"])
@@ -468,7 +527,7 @@ def watch_customer(record, customers_dir, client, date):
     previous_month, previous_findings = load_previous_findings(folder, month)
     current_findings = flatten_findings(result)
     comparison = compare_findings(previous_findings, current_findings)
-    report = build_report(result, month, previous_month, comparison)
+    report = build_report(result, month, previous_month, comparison, paid=paid)
 
     reports_dir = os.path.join(folder, "reports")
     os.makedirs(reports_dir, exist_ok=True)
@@ -550,7 +609,12 @@ def watch_customers(customers_dir, client, date=None):
         for record in records
         if not customer_status.is_example_folder(record["folder"])
     ]
+    import payment_ledger
+
     cancels, _cancel_findings = customer_cancel.scan_cancels(
+        customers_dir, customers
+    )
+    ledgers, _ledger_findings = payment_ledger.scan_ledgers(
         customers_dir, customers
     )
     lines = []
@@ -567,8 +631,11 @@ def watch_customers(customers_dir, client, date=None):
                 % (folder, stop_month, when[:7])
             )
             continue
+        paid = when[:7] in (ledgers.get(folder) or {})
         try:
-            outcome = watch_customer(record, customers_dir, client, when)
+            outcome = watch_customer(
+                record, customers_dir, client, when, paid=paid
+            )
         except Exception as error:  # noqa: BLE001 - one bad repository must not stop the rest
             lines.append(
                 "%s: could not write the monthly report for %s: %s. No report written for %s."

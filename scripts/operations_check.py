@@ -9,7 +9,8 @@ Fails when:
   does not call its script;
 - the month or customer rehearsal script is missing from SERVICE-RUNBOOK.md;
 - a customer monthly report has no matching `-mail.txt` body, or the body
-  does not hold the amount due line with the price from `MONTHLY_PRICE` (K-26).
+  does not match the ready-to-send mail format with the price from
+  `MONTHLY_PRICE` and no internal terms (K-26).
 
 Usage:
     python3 scripts/operations_check.py [--root .] [--operations PATH]
@@ -36,10 +37,6 @@ CUSTOMER_MAIL_MISSING = (
     "missing mail body for the %s report. Write "
     "`customers/%s/reports/%s-mail.txt` so the owner dues issue does not "
     "point at a missing file (K-26)."
-)
-CUSTOMER_MAIL_AMOUNT = (
-    "mail body does not hold the due line `%s` for %s. Write the amount from "
-    "`MONTHLY_PRICE` in `scripts/customers_watch.py` (K-26)."
 )
 CUSTOMERS_WATCH_WORKFLOW = ".github/workflows/customers-watch.yml"
 CUSTOMERS_WATCH_SCRIPT = "scripts/customers_watch.py"
@@ -467,14 +464,9 @@ def check_customer_mail(root):
                     "%s:1: cannot read mail body: %s (K-26)." % (rel, error)
                 )
                 continue
-            due_line = "Amount due for %s: %s." % (
-                month,
-                customers_watch.MONTHLY_PRICE,
-            )
-            if due_line not in mail:
+            for problem in customers_watch.mail_problems(month, mail):
                 findings.append(
-                    "%s:1: " % rel
-                    + CUSTOMER_MAIL_AMOUNT % (due_line, month)
+                    "%s:1: mail body %s (K-26)." % (rel, problem)
                 )
     return findings
 

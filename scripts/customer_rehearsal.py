@@ -641,7 +641,10 @@ def _validate_monthly_output(
     ):
         if not os.path.isfile(path) or os.path.getsize(path) <= 0:
             raise AssertionError("%s is missing or empty: %s" % (label, path))
-    payment_line = customers_watch.payment_line(month)
+    payment_line = "Payment: %s due for %s." % (
+        customers_watch.due_amount(),
+        month,
+    )
     text = _read_text(markdown_path)
     if not text.startswith(
         "# Monthly report for %s - %s\n" % (repository, month)
@@ -708,14 +711,23 @@ def _validate_mail(mail_path, repository, month, price, report_path):
         raise AssertionError("mail body is missing or empty: %s" % mail_path)
     text = _read_text(mail_path)
     for expected in (
-        repository,
-        "Amount due for %s: %s." % (month, price),
-        "The owner will follow up with a payment link.",
-        report_path,
+        customers_watch.READY_TO_SEND_LINE,
+        "Subject: %s" % customers_watch.mail_subject(month),
+        "Payment: %s due for %s." % (customers_watch.due_amount(), month),
+        customers_watch.REPORT_ATTACHED_LINE,
+        customers_watch.CANCEL_LINE,
         "Hello,",
         "Thank you.",
     ):
         _require(text, expected, "mail body")
+    problems = customers_watch.mail_problems(month, text)
+    if problems:
+        raise AssertionError("mail body problems: %s" % "; ".join(problems))
+    for forbidden in (repository, report_path, "customers/", ".github"):
+        if forbidden and forbidden in text:
+            raise AssertionError(
+                "mail body has internal text: %s" % forbidden
+            )
 
 
 def _new_issues(client, before_numbers):
@@ -1593,6 +1605,41 @@ def rehearse(month=None, keep=False, now=None):
             if code != 0:
                 raise AssertionError(
                     "second customers_watch exit code %s: %s"
+                    % (code, err or out or "no output")
+                )
+            paid_line = customers_watch.payment_line(chosen, paid=True)
+            if paid_line not in _read_text(monthly_md):
+                raise AssertionError(
+                    "paid month report did not change to `%s`" % paid_line
+                )
+            with open(monthly_json, encoding="utf-8") as handle:
+                if json.load(handle).get("payment_line") != paid_line:
+                    raise AssertionError(
+                        "paid month JSON did not change to `%s`" % paid_line
+                    )
+            paid_mail = _read_text(monthly_mail)
+            if paid_line not in paid_mail:
+                raise AssertionError(
+                    "paid month mail body did not change to `%s`" % paid_line
+                )
+            if customers_watch.mail_problems(chosen, paid_mail):
+                raise AssertionError(
+                    "paid month mail body is not ready to send: %s"
+                    % "; ".join(
+                        customers_watch.mail_problems(chosen, paid_mail)
+                    )
+                )
+            for path in (monthly_md, monthly_json, monthly_mail):
+                with open(path, "rb") as handle:
+                    files_before[path] = handle.read()
+            code, out, err = _call_main(
+                customers_watch.main,
+                ["--customers-dir", customers_dir, "--date", date],
+                client=repo_client,
+            )
+            if code != 0:
+                raise AssertionError(
+                    "third customers_watch exit code %s: %s"
                     % (code, err or out or "no output")
                 )
 

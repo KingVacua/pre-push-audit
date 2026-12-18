@@ -283,6 +283,11 @@ def _expected_arrears(month, first_month):
     return expected
 
 
+def _read_text(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
 def _validate_written_files(month, customers_dir, previous_month):
     for folder, repository in FAKE_CUSTOMERS:
         reports = os.path.join(customers_dir, folder, "reports")
@@ -321,6 +326,33 @@ def _validate_written_files(month, customers_dir, previous_month):
             raise AssertionError(
                 "report JSON previous month is %r for %s, expected %r"
                 % (data.get("previous_month"), folder, previous_month)
+            )
+        expected_line = "Payment: %s due for %s." % (
+            customers_watch.due_amount(),
+            month,
+        )
+        if data.get("payment_line") != expected_line:
+            raise AssertionError(
+                "report JSON payment line is %r for %s, expected %r"
+                % (data.get("payment_line"), folder, expected_line)
+            )
+        report_text = _read_text(report_path)
+        if expected_line not in report_text:
+            raise AssertionError(
+                "report is missing the due line `%s` for %s"
+                % (expected_line, folder)
+            )
+        mail_text = _read_text(mail_path)
+        problems = customers_watch.mail_problems(month, mail_text)
+        if problems:
+            raise AssertionError(
+                "mail body problems for %s: %s"
+                % (folder, "; ".join(problems))
+            )
+        if expected_line not in mail_text:
+            raise AssertionError(
+                "mail body is missing the due line `%s` for %s"
+                % (expected_line, folder)
             )
 
 

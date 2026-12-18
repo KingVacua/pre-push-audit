@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import customer_cancel  # noqa: E402
 import customer_status  # noqa: E402
+import customers_watch  # noqa: E402
 import money_summary  # noqa: E402
 import owner_dues  # noqa: E402
 import payment_ledger  # noqa: E402
@@ -56,17 +57,16 @@ class CustomerMoneyStatusTest(unittest.TestCase):
             os.path.join(reports, month + ".md"), "w", encoding="utf-8"
         ) as handle:
             handle.write("# Monthly report\n")
-        repository = self.repo_for(folder)
         with open(
             os.path.join(reports, month + "-mail.txt"), "w", encoding="utf-8"
         ) as handle:
             handle.write(
-                "Hello,\n\n"
-                "Your monthly report for %s for %s is ready.\n\n"
-                "Amount due for %s: %s.\n\n"
-                "The owner will follow up with a payment link.\n\n"
-                "Thank you.\n"
-                % (repository, month, month, "$19.77 a month")
+                customers_watch.render_mail(
+                    {
+                        "month": month,
+                        "payment_line": customers_watch.payment_line(month),
+                    }
+                )
             )
 
     def add_payment(self, folder, month):

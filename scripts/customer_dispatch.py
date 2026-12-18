@@ -40,7 +40,6 @@ import customer_status
 
 API = "https://api.github.com"
 PRICE_LINE = "$19.77 per month"
-MAIL_PRICE_LINE = "$19.77 a month"
 MODES = ("report-only", "report-and-commit")
 USER_AGENT = "kingvacua-customer-dispatch"
 LAST_REPORT_LINE = re.compile(r"(?m)^- Last monthly report:.*$")
@@ -231,7 +230,7 @@ def report_paths(customers_dir, repo, date):
     return folder, os.path.join(reports, stem + ".md"), os.path.join(reports, stem + ".json")
 
 
-def write_customer_files(result, customers_dir, date, note):
+def write_customer_files(result, customers_dir, date, note, payment_line=""):
     """Write one dated report and create or update the customer README."""
     repo = result["repository"]
     folder, markdown_path, json_path = report_paths(customers_dir, repo, date)
@@ -240,8 +239,15 @@ def write_customer_files(result, customers_dir, date, note):
         raise ReportExists("Refused: report already exists: %s" % existing)
 
     os.makedirs(os.path.dirname(markdown_path), exist_ok=True)
+    text = customer_scan.render_markdown(result, note=note)
+    if payment_line:
+        date_line = "Date: %s\n" % result["date"]
+        if date_line in text:
+            text = text.replace(
+                date_line, date_line + payment_line + "\n", 1
+            )
     with open(markdown_path, "w", encoding="utf-8") as handle:
-        handle.write(customer_scan.render_markdown(result, note=note))
+        handle.write(text)
     with open(json_path, "w", encoding="utf-8") as handle:
         handle.write(customer_scan.render_json(result))
 
@@ -292,6 +298,7 @@ def dispatch_repository(
     today,
     commit=None,
     runner=subprocess.run,
+    payment_line="",
 ):
     """Scan one repository, write its report and README, and commit if asked."""
     if mode not in MODES:
@@ -301,7 +308,9 @@ def dispatch_repository(
     files, unreadable = fetch_workflow_files(client, repo)
     date = today.isoformat() if hasattr(today, "isoformat") else str(today)
     result = customer_scan.analyze_repository(repo, files, unreadable, date=date)
-    written = write_customer_files(result, customers_dir, date, note)
+    written = write_customer_files(
+        result, customers_dir, date, note, payment_line=payment_line
+    )
     should_commit = mode == "report-and-commit" and (commit is None or bool(commit))
     committed = False
     if should_commit:
@@ -341,18 +350,28 @@ def repo_from_record(record):
     return parse_repository(text.strip("/"))
 
 
-def monthly_mail_text(repo, date, report_md):
+def monthly_mail_text(repo, date, report_md, payment_line=None):
     """Ready-to-send mail body for one dated monthly report."""
+    import customers_watch
+
     month = str(date)[:7]
-    slug = customer_scan.report_slug(repo)
-    report_path = "customers/%s/reports/%s" % (slug, os.path.basename(report_md))
+    line = payment_line or customers_watch.payment_line(month)
     return (
+        "%s\n"
+        "Subject: %s\n\n"
         "Hello,\n\n"
-        "Your monthly report for %s for %s is ready. Read it at %s.\n\n"
-        "Amount due for %s: %s.\n\n"
-        "The owner will follow up with a payment link.\n\n"
+        "Your monthly report for %s is ready. %s\n\n"
+        "%s\n\n"
+        "%s\n\n"
         "Thank you.\n"
-    ) % (repo, month, report_path, month, MAIL_PRICE_LINE)
+    ) % (
+        customers_watch.READY_TO_SEND_LINE,
+        customers_watch.mail_subject(month),
+        month,
+        customers_watch.REPORT_ATTACHED_LINE,
+        line,
+        customers_watch.CANCEL_LINE,
+    )
 
 
 def monthly_pass(customers_dir, client, today, commit=False, runner=subprocess.run):
@@ -376,12 +395,38 @@ def monthly_pass(customers_dir, client, today, commit=False, runner=subprocess.r
         for error in errors
         if not customer_status.is_example_folder(error.get("folder"))
     ]
+    import customer_cancel
+    import customers_watch
+    import payment_ledger
+
+    month = date[:7]
+    customers = [
+        record["folder"]
+        for record in records
+        if not customer_status.is_example_folder(record["folder"])
+    ]
+    cancels, _cancel_findings = customer_cancel.scan_cancels(
+        customers_dir, customers
+    )
+    ledgers, _ledger_findings = payment_ledger.scan_ledgers(
+        customers_dir, customers
+    )
     lines = []
     changed_paths = []
     failed = False
     for record in records:
         if customer_status.is_example_folder(record["folder"]):
             continue
+        folder = record["folder"]
+        if customer_cancel.is_cancelled(cancels, folder, month):
+            stop_month = (cancels.get(folder) or {}).get("month") or ""
+            lines.append(
+                "%s: cancelled from %s. No report written for %s."
+                % (folder, stop_month, month)
+            )
+            continue
+        paid = month in (ledgers.get(folder) or {})
+        line = customers_watch.payment_line(month, paid=paid)
         try:
             repo = repo_from_record(record)
             outcome = dispatch_repository(
@@ -393,6 +438,7 @@ def monthly_pass(customers_dir, client, today, commit=False, runner=subprocess.r
                 today,
                 commit=False,
                 runner=runner,
+                payment_line=line,
             )
         except ReportExists:
             lines.append("%s: report already exists for %s; skipped" % (record["folder"], date))
@@ -405,7 +451,9 @@ def monthly_pass(customers_dir, client, today, commit=False, runner=subprocess.r
         mail_path = os.path.splitext(report_md)[0] + "-mail.txt"
         try:
             with open(mail_path, "w", encoding="utf-8") as handle:
-                handle.write(monthly_mail_text(repo, date, report_md))
+                handle.write(
+                    monthly_mail_text(repo, date, report_md, payment_line=line)
+                )
         except OSError as error:
             lines.append(
                 "%s: could not write the monthly mail body: %s"

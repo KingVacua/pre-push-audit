@@ -388,20 +388,33 @@ class OperationsCheckTest(unittest.TestCase):
         )
         self.assertIn("K-26", result.stdout)
 
+    def good_mail(self, month="2026-12"):
+        return (
+            "Status: ready to send. Not sent.\n"
+            "Subject: Your monthly report for %s\n\n"
+            "Hello,\n\n"
+            "Your monthly report for %s is ready. The report is attached.\n\n"
+            "Payment: $19.77 due for %s.\n\n"
+            "To cancel, reply to this email before the 1st of next month.\n\n"
+            "Thank you.\n"
+        ) % (month, month, month)
+
     def test_customer_mail_body_with_wrong_due_line_fails(self):
         self.add_customer_report(
-            "2026-12", "Amount due for 2026-12: $0.00 a month.\n"
+            "2026-12",
+            self.good_mail().replace(
+                "Payment: $19.77 due for 2026-12.",
+                "Payment: $0.00 due for 2026-12.",
+            ),
         )
         result = self.run_script()
         self.assertEqual(result.returncode, 1)
         self.assertIn("does not hold the due line", result.stdout)
-        self.assertIn("Amount due for 2026-12: $19.77 a month.", result.stdout)
+        self.assertIn("Payment: $19.77 due for 2026-12.", result.stdout)
         self.assertIn("K-26", result.stdout)
 
     def test_customer_mail_body_with_due_line_passes(self):
-        self.add_customer_report(
-            "2026-12", "Amount due for 2026-12: $19.77 a month.\n"
-        )
+        self.add_customer_report("2026-12", self.good_mail())
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Operations page matches the repository.", result.stdout)
