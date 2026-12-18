@@ -28,12 +28,10 @@ Plain Python 3, no third-party packages.
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
 import sys
-import traceback
 
 import check_workflows
 from check_workflow_arguments import _run_start_line
@@ -64,8 +62,12 @@ def failed(error):
     return (
         "checker:1: %s the check itself failed (%s: %s). A run that fails is not a "
         "clean run. Read the log and fix scripts/check_workflow_shell.py."
-        % (RULE, type(error).__name__, error)
+        % (RULE, type(error).__name__, check_workflows.short_text(error))
     )
+
+
+def _display(value, fallback, limit=80):
+    return check_workflows.short_text(value, limit) or fallback
 
 
 def _shell_family(value):
@@ -110,33 +112,39 @@ def _check_workflow(root, path, repo_name):
     findings = []
     rel = os.path.relpath(path, root).replace(os.sep, "/")
     try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-    except OSError as error:
+        text = check_workflows.read_workflow_file(path)
+    except check_workflows.WorkflowReadError as error:
         return [
             finding_tuple(
                 rel,
                 1,
-                "workflow cannot be read (%s). Its shells cannot be checked."
-                % (error.strerror or error),
+                "workflow %s Its shells cannot be checked." % error,
                 repo_name,
             )
         ]
     try:
-        doc = check_workflows.load_yaml(text)
+        doc = check_workflows.load_yaml(text, strict=True)
     except Exception as error:  # noqa: BLE001 - a bad workflow must still get a finding
         return [
             finding_tuple(
                 rel,
                 1,
                 "workflow cannot be parsed (%s). Its shells cannot be checked."
-                % error,
+                % check_workflows.short_text(error),
                 repo_name,
             )
         ]
-    jobs = doc.data.get("jobs") if isinstance(doc.data, dict) else None
-    if not isinstance(jobs, dict):
-        return findings
+    problem = check_workflows.workflow_structure_problem(doc)
+    if problem:
+        return [
+            finding_tuple(
+                rel,
+                1,
+                "%s. Its shells cannot be checked." % problem,
+                repo_name,
+            )
+        ]
+    jobs = doc.data.get("jobs")
     for job_name, index, step, spath in check_workflows.steps_of(doc):
         job = jobs.get(job_name)
         if not isinstance(job, dict):
@@ -148,17 +156,19 @@ def _check_workflow(root, path, repo_name):
         if _shell_family(shell) != "sh":
             continue
         start = _run_start_line(doc, spath)
-        step_name = step.get("name") or "unnamed step"
-        run_lines = run.split("\n")
+        step_name = _display(step.get("name"), "unnamed step")
+        job_label = _display(job_name, "unnamed job")
         for match in PIPEFAIL_RE.finditer(run):
             offset = run.count("\n", 0, match.start()) + 1
-            matched = run_lines[offset - 1].strip() if offset - 1 < len(run_lines) else match.group(0).strip()
+            matched = check_workflows.short_text(
+                match.group(0).strip().lstrip(";&|() \t")
+            )
             message = (
                 "step `%s` in job `%s` runs under `%s` and uses `%s`, which is a "
                 "bash option; sh stops with `Illegal option -o pipefail` before "
                 "any command runs. Add `shell: bash` to the step (or job) or "
                 "remove pipefail (%s)."
-                % (step_name, job_name, source, matched, CAUSE)
+                % (step_name, job_label, source, matched, CAUSE)
             )
             findings.append(finding_tuple(rel, start + offset - 1, message, repo_name))
     return findings
@@ -168,8 +178,27 @@ def check_findings(root, repo_name=""):
     """Return every P44 finding in one checkout as tuples for check_all.py."""
     root = os.path.abspath(root)
     findings = []
-    for path in check_workflows.workflow_files(root):
-        findings.extend(_check_workflow(root, path, repo_name))
+    paths, problems = check_workflows.workflow_scan(root)
+    for rel, problem in problems:
+        findings.append(
+            finding_tuple(
+                rel, 1, "%s Its shells cannot be checked." % problem, repo_name
+            )
+        )
+    for path in paths:
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
+        try:
+            findings.extend(_check_workflow(root, path, repo_name))
+        except Exception as error:  # noqa: BLE001 - one bad file must not stop the rest
+            findings.append(
+                finding_tuple(
+                    rel,
+                    1,
+                    "workflow check failed (%s: %s). Its shells cannot be checked."
+                    % (type(error).__name__, check_workflows.short_text(error)),
+                    repo_name,
+                )
+            )
     unique, seen = [], set()
     for item in findings:
         key = (item[0], item[1], item[2], item[3])
@@ -184,8 +213,8 @@ def check_findings(root, repo_name=""):
 def check(root, repo_name=""):
     """Return a list of finding lines in the format the checker uses."""
     return [
-        finding(rel, line, message, repo_name)
-        for rel, line, rule, message in check_findings(root, repo_name)
+        "%s:%d: %s %s" % (label, line, rule, message)
+        for label, line, rule, message in check_findings(root, repo_name)
         if rule == RULE
     ]
 
@@ -217,7 +246,7 @@ def find_clone(clones, repo_name):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = check_workflows.PlainArgumentParser(
         description="Check that sh steps do not use the bash-only pipefail option."
     )
     parser.add_argument("root", nargs="?", default=".", help="root of the repository to check")
@@ -232,7 +261,11 @@ def main(argv=None):
         default=None,
         help="path to contract.json (default <root>/contract/contract.json)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % check_workflows.short_text(error, 240), file=sys.stderr)
+        return 2
 
     root = os.path.abspath(args.root)
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
@@ -250,8 +283,10 @@ def main(argv=None):
                     continue
                 findings.extend(check_findings(clone, listed))
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
-        traceback.print_exc()
-        findings = [failed(error)]
+        print(failed(error))
+        print("1 findings")
+        return 1
+    findings.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     for label, line, rule, message in findings:
         print("%s:%d: %s %s" % (label, line, rule, message))
     print("%d findings" % len(findings))
