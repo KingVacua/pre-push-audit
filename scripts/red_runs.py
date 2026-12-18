@@ -708,7 +708,7 @@ def newest_main_head(client, repo):
 
 def scope_runs(client, repo, since):
     """Return every completed failure/timed_out run in the window."""
-    since_text = format_time(since) if isinstance(since, dt.datetime) else str(since)
+    since_text = format_time(since.isoformat()) if isinstance(since, dt.datetime) else str(since)
     runs = []
     seen = set()
     for status in SCOPE_CONCLUSIONS:
