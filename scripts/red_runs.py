@@ -159,7 +159,7 @@ CAUSE_PATTERNS = (
     ("K-45", (r"coverage fell to \d+ percent; the floor is \d+ percent",)),
     ("K-46", (r"Playwright does not support chromium on ubuntu26\.04-x64",)),
     ("K-41", (
-        r"(?:unittest|pytest|make test|npm test|go test|cargo test)(?:\s*\([^)]*\))?\s+failed\s+[\u2014\u2013-]+\s+output tail:",
+        r"(?:unittest|pytest|make test|npm test|go test|cargo test)(?:\s*\([^)]*\))?\s+failed\s+[\u2014\u2013-]+\s+(?:output tail|failing tests):",
         r"\u2717\s+tests\s+(?:unittest|pytest|make test|npm test|go test|cargo test)(?:\s*\([^)]*\))?\s+exited\s+[1-9]",
     )),
     ("K-47", (
