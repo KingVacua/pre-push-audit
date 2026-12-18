@@ -121,7 +121,9 @@ def decode_log(raw):
     """Decode a job log, including a ZIP archive when GitHub returns one."""
     if isinstance(raw, str):
         return raw
-    data = raw or b""
+    if not isinstance(raw, (bytes, bytearray, memoryview)):
+        return ""
+    data = bytes(raw or b"")
     if data[:2] == b"PK":
         pieces = []
         try:
@@ -163,22 +165,32 @@ def classify_run(client, repo, run):
     jobs = data.get("jobs") if isinstance(data, dict) else None
     if not isinstance(jobs, list):
         return False, ""
-    failed = [
-        job
-        for job in jobs
-        if isinstance(job, dict)
-        and str(job.get("conclusion") or "").lower() in FAILED_CONCLUSIONS
-    ]
+    failed = []
+    seen_jobs = set()
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        if str(job.get("conclusion") or "").lower() not in FAILED_CONCLUSIONS:
+            continue
+        job_id = job.get("id")
+        if (
+            job_id is None
+            or isinstance(job_id, (dict, list, bool))
+            or str(job_id).strip() == ""
+        ):
+            return False, ""
+        key = str(job_id).strip()
+        if key in seen_jobs:
+            continue
+        seen_jobs.add(key)
+        failed.append(job_id)
     if not failed:
         return False, ""
     matched = ""
-    for job in failed:
-        job_id = job.get("id")
-        if job_id is None:
-            return False, ""
+    for job_id in failed:
         try:
             raw = download(
-                "/repos/%s/actions/jobs/%s/logs" % (repo, job_id)
+                "/repos/%s/actions/jobs/%s/logs" % (repo, str(job_id).strip())
             )
         except Exception:  # noqa: BLE001 - unreadable log stays a real failure
             return False, ""
