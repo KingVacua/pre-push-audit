@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-18T16:52:38Z",
+  "changed_at": "2026-12-18T18:20:31Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -19,13 +19,13 @@
     {
       "repo": "KingVacua/Orca",
       "state": "ok",
-      "checked_at": "2026-12-18T12:33:41Z",
+      "checked_at": "2026-12-18T17:52:55Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "f7e5255",
+        "sha": "ea312e4",
         "conclusion": "in_progress",
-        "started_at": "2026-12-18T12:33:34Z"
+        "started_at": "2026-12-18T17:52:32Z"
       },
       "failed": [],
       "late": [],
@@ -148,13 +148,13 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-18T13:27:02Z",
+      "checked_at": "2026-12-18T18:20:16Z",
       "maintenance": false,
       "newest": {
-        "workflow": "uptime",
-        "sha": "1dbd7c5",
-        "conclusion": "pending",
-        "started_at": "2026-12-18T13:26:58Z"
+        "workflow": "live breaks",
+        "sha": "0e3cb92",
+        "conclusion": "queued",
+        "started_at": "2026-12-18T18:20:12Z"
       },
       "failed": [],
       "late": [
@@ -183,10 +183,22 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "live breaks",
-          "file": "live-breaks.yml",
-          "last": "2026-12-18T08:42:07Z",
-          "reason": "quiet for 284 minutes"
+          "workflow": "money summary",
+          "file": "money-summary.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "money watchdog",
+          "file": "money-watchdog.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "money watchdog",
+          "file": "money-watchdog.yml",
+          "last": null,
+          "reason": "no run on main"
         },
         {
           "workflow": "owner dues",
@@ -205,14 +217,15 @@
           "file": "schedule-reliability.yml",
           "last": null,
           "reason": "no run on main"
-        }
-      ],
-      "healed": [
+        },
         {
-          "workflow": "red runs audit",
-          "action": "dispatch"
+          "workflow": "weekly-audit",
+          "file": "weekly-audit.yml",
+          "last": null,
+          "reason": "no run on main"
         }
       ],
+      "healed": [],
       "skipped": []
     },
     {
