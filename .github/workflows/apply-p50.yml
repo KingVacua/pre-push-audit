@@ -22,8 +22,23 @@ jobs:
           fetch-depth: 0
       - name: Rebuild bundle and push branch
         run: |
-          set -euo pipefail
-          for f in p50-parts/part-*; do tail -n +2 "$f"; done | base64 -d > /tmp/p50.bundle
-          git fetch /tmp/p50.bundle refs/heads/fix/p50-playwright-runner-guard:refs/heads/fix/p50-playwright-runner-guard
-          test "$(git rev-parse refs/heads/fix/p50-playwright-runner-guard)" = "84214e8c898d0181390ea5c0c249f3c4bbe2ea63"
-          git push origin refs/heads/fix/p50-playwright-runner-guard:refs/heads/fix/p50-playwright-runner-guard
+          set -uo pipefail
+          (
+            set -euo pipefail
+            set -x
+            for f in p50-parts/part-*; do tail -n +2 "$f"; done | base64 -d > /tmp/p50.bundle
+            git fetch /tmp/p50.bundle refs/heads/fix/p50-playwright-runner-guard:refs/heads/fix/p50-playwright-runner-guard
+            test "$(git rev-parse refs/heads/fix/p50-playwright-runner-guard)" = "84214e8c898d0181390ea5c0c249f3c4bbe2ea63"
+            git push origin refs/heads/fix/p50-playwright-runner-guard:refs/heads/fix/p50-playwright-runner-guard
+          ) > /tmp/apply.log 2>&1
+          code=$?
+          if [ "$code" -ne 0 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            cp /tmp/apply.log p50-error.txt
+            git add p50-error.txt
+            git commit -m "Record P50 apply error" || true
+            git push origin HEAD:temp/apply-p50 || true
+            cat /tmp/apply.log
+            exit "$code"
+          fi
