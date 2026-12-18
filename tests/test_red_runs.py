@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -283,6 +284,23 @@ class RedRunsTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(comment_client.posts, [])
         self.assertIn("No duplicate comment on issue #61", out)
+
+    def test_scope_runs_sends_a_real_iso_created_filter(self):
+        seen = []
+
+        class RecordingClient:
+            def get(self, path):
+                seen.append(path)
+                return {"total_count": 0, "workflow_runs": []}
+
+        since = NOW - dt.timedelta(days=7)
+        runs = red_runs.scope_runs(RecordingClient(), "KingVacua/Orca", since)
+        self.assertEqual(runs, [])
+        self.assertEqual(len(seen), 2)
+        for path in seen:
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+            self.assertEqual(query["created"], [">=2026-12-10T10:37:06Z"])
+            self.assertNotIn("unknown", path)
 
     def test_break_removing_quota_drop_changes_the_report(self):
         baseline_json = self.path("baseline.json")
