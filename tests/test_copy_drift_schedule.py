@@ -100,6 +100,30 @@ class PromotedRuleGuardTest(unittest.TestCase):
             test_text = handle.read()
         self.assertIn("test_crlf_separator_blocks_push", test_text)
 
+    def test_promoted_p21_checker_rules_are_named_and_kept(self):
+        with open(os.path.join(ROOT, "scripts", "check_workflows.py"), encoding="utf-8") as handle:
+            checker = handle.read()
+        for needle in (
+            "MAX_WORKFLOW_BYTES = 1024 * 1024",
+            "MAX_FINDING_TEXT = 300",
+            "def clean_text(",
+            "def validate_doc(",
+            "duplicate key on line",
+            "symbolic link",
+            "def read_workflow_file(",
+        ):
+            self.assertIn(needle, checker)
+        with open(os.path.join(ROOT, "tests", "test_check_workflows.py"), encoding="utf-8") as handle:
+            tests = handle.read()
+        for name in (
+            "test_workflow_over_one_mib_is_refused",
+            "test_safe_text_keeps_output_on_one_line_and_bounds_it",
+            "test_strict_yaml_rejects_duplicate_keys_and_wrong_types",
+            "test_symlinked_workflow_and_directory_are_refused",
+            "test_schedule_list_is_valid_yaml",
+        ):
+            self.assertIn(name, tests)
+
 
 class CopyDriftScheduleTest(unittest.TestCase):
     def setUp(self):
