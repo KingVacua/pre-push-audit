@@ -1,4 +1,4 @@
-# Temporary helper for the P57 shared-files PR; kept out of the apply commit so GITHUB_TOKEN can push.
+# Temporary helper for the P57 shared-files PR; workflow edits are applied separately.
 name: temp p57 apply
 
 on:
@@ -47,6 +47,7 @@ jobs:
           print('payload ok', len(patch), digest)
           PY
           git apply --index /tmp/p57.patch
+          git restore --staged --worktree .github/workflows/check-workflows.yml
           git rm -r --quiet .tmp-p57
           git config user.name "Jermont Powell"
           git config user.email "powellmonty13@gmail.com"
