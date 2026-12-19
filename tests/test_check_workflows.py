@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/check_workflows.py. One test per rule, plus the reader."""
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -529,6 +531,115 @@ class OutputTest(WorkflowTest):
             """
         )
         self.assertEqual(cw.main([self.repo.root]), 0)
+
+
+class HardeningTest(WorkflowTest):
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cw.main([self.repo.root, *args])
+        except SystemExit as exc:
+            code = exc.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_workflow_over_one_mib_is_refused(self):
+        text = "on: [push, pull_request]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+        self.repo.write(".github/workflows/big.yml", text + "#" * (1024 * 1024))
+        code, _out, err = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertTrue(err.startswith("Error:"), err)
+        self.assertIn("too large", err)
+        self.assertNotIn(self.repo.root, err)
+
+    def test_safe_text_keeps_output_on_one_line_and_bounds_it(self):
+        self.repo.write(
+            ".github/workflows/hostile.yml",
+            'name: w\non: [push, pull_request]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n'
+            '      - uses: "actions/checkout@v4\\nINJECTED@main"\n',
+        )
+        code, out, err = self.run_main("--repo-name", "o/r")
+        self.assertEqual(code, 1, out + err)
+        lines = out.strip().splitlines()
+        self.assertEqual(len(lines), 2, out)
+        self.assertTrue(lines[0].startswith("o/r/.github/workflows/hostile.yml:"), lines[0])
+        self.assertIn("INJECTED", lines[0])
+        self.assertNotIn("\nINJECTED", lines[0])
+        self.assertLessEqual(len(lines[0]), len("o/r/.github/workflows/hostile.yml:1: P2 ") + 300)
+        self.assertEqual(err, "")
+
+    def test_strict_yaml_rejects_duplicate_keys_and_wrong_types(self):
+        self.repo.write(".github/workflows/dup.yml", "name: a\nname: b\non: [push, pull_request]\njobs: {}\n")
+        code, _out, err = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertIn("duplicate key", err)
+        self.repo.write(
+            ".github/workflows/bad.yml",
+            "name: x\non: [push, pull_request]\njobs: []\n",
+        )
+        os.unlink(os.path.join(self.repo.root, ".github/workflows/dup.yml"))
+        code, _out, err = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertTrue(err.startswith("Error:"), err)
+        self.assertIn("jobs", err)
+
+    def test_schedule_list_is_valid_yaml(self):
+        self.repo.write(
+            ".github/workflows/scheduled.yml",
+            "name: s\non:\n  push:\n  pull_request:\n  schedule:\n    - cron: '23 3,15 * * *'\n"
+            "jobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
+        )
+        code, out, err = self.run_main()
+        self.assertEqual(code, 0, out + err)
+
+    def test_symlinked_workflow_and_directory_are_refused(self):
+        outside = os.path.join(self.repo.root, "outside")
+        os.makedirs(outside)
+        target = os.path.join(outside, "evil.yml")
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write("on: [push, pull_request]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n")
+        folder = os.path.join(self.repo.root, ".github", "workflows")
+        os.makedirs(folder)
+        link = os.path.join(folder, "link.yml")
+        os.symlink(target, link)
+        code, _out, err = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertIn("symbolic link", err)
+        self.assertNotIn(self.repo.root, err)
+        os.unlink(link)
+        os.rmdir(folder)
+        os.symlink(outside, folder, target_is_directory=True)
+        code, _out, err = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertIn("symbolic link", err)
+        self.assertNotIn(self.repo.root, err)
+
+    def test_symlinked_shell_script_is_flagged(self):
+        folder = os.path.join(self.repo.root, "hooks")
+        os.makedirs(folder)
+        outside = os.path.join(self.repo.root, "outside.sh")
+        with open(outside, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\nexit 0\n")
+        os.symlink(outside, os.path.join(folder, "tool.sh"))
+        self.workflow("jobs:\n  t:\n    steps:\n      - run: bash hooks/tool.sh\n")
+        findings = self.repo.findings()
+        self.assertTrue(any(f[2] == "P4" and "symbolic link" in f[3] for f in findings), findings)
+
+    def test_bad_arguments_are_one_plain_usage_line(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as caught:
+                cw.main(["--bad-SECRET=1"])
+        self.assertEqual(caught.exception.code, 2)
+        lines = (out.getvalue() + err.getvalue()).strip().splitlines()
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn("usage:", lines[0])
+        self.assertNotIn("SECRET", lines[0])
 
 
 if __name__ == "__main__":

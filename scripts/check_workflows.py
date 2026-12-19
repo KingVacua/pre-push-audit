@@ -7,6 +7,11 @@ Usage:
 Output: one line per finding, `repo/file.yml:line: P<n> what is wrong and how to
 fix it`, then a count. Exit 1 when there are findings, 0 when clean.
 
+Limits: workflow files over 1 MiB are refused, finding text is kept on one line
+and cut at 300 characters, symlinked workflows or workflow directories are
+refused, and bad YAML, duplicate keys or wrong field types stop with a plain
+`Error:` line.
+
 Rules:
     P1 A check must match a marker, not exact content text.
     P2 Every `uses:` action must be pinned to a full 40-character commit SHA.
@@ -30,8 +35,44 @@ import argparse
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
+
+MAX_WORKFLOW_BYTES = 1024 * 1024
+MAX_FINDING_TEXT = 300
+REPO_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+SAFE_LABEL_PART_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+class WorkflowError(Exception):
+    """Bad input or a tool failure that stops the check with a plain Error."""
+
+
+def clean_text(value, limit=MAX_FINDING_TEXT):
+    """Keep a finding on one line and bound its length."""
+    out = []
+    for ch in str(value):
+        if ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ord(ch) < 32 or ord(ch) == 127:
+            out.append("?")
+        else:
+            out.append(ch)
+    text = "".join(out)
+    if len(text) > limit:
+        text = text[: limit - 3] + "..."
+    return text
+
+
+def clean_label(label):
+    """Do not echo hostile file names into finding labels."""
+    parts = str(label).split("/")
+    return "/".join(p if SAFE_LABEL_PART_RE.match(p) else "<unsafe name>" for p in parts)
 
 
 class Rec:
@@ -122,6 +163,8 @@ def _parse_map(recs, idx, indent, path, lines):
             continue
         key = m.group(1).strip().strip("\"'")
         rest = m.group(2)
+        if key in result:
+            raise WorkflowError("duplicate key on line %d" % rec.line)
         lines[path + (key,)] = rec.line
         if rec.block is not None:
             result[key] = rec.block
@@ -246,7 +289,62 @@ def load_yaml(text):
     if not recs:
         return Doc({}, lines)
     data, _ = _parse_block(recs, 0, recs[0].indent, (), lines)
-    return Doc(data if isinstance(data, dict) else {}, lines)
+    if not isinstance(data, dict):
+        raise WorkflowError("top level is not a mapping")
+    return Doc(data, lines)
+
+
+def validate_doc(doc):
+    """Reject empty or wrongly typed workflow documents plainly."""
+    data = doc.data
+    if not data:
+        raise WorkflowError("file is empty")
+    if "on" in data:
+        on = data["on"]
+        if not isinstance(on, (str, list, dict)):
+            raise WorkflowError("`on` must be a string, list or mapping")
+        if isinstance(on, list) and not all(isinstance(item, str) for item in on):
+            raise WorkflowError("`on` list must contain strings")
+        if isinstance(on, dict):
+            for event, node in on.items():
+                if node is None:
+                    continue
+                if event == "schedule":
+                    if not isinstance(node, list) or not node:
+                        raise WorkflowError("`schedule` must be a non-empty list")
+                    for entry in node:
+                        if not isinstance(entry, dict):
+                            raise WorkflowError("each schedule entry must be a mapping")
+                        if "cron" in entry and not isinstance(entry["cron"], str):
+                            raise WorkflowError("schedule `cron` must be a string")
+                    continue
+                if not isinstance(node, dict):
+                    raise WorkflowError("a workflow event must be a mapping")
+                for key in ("paths", "paths-ignore", "branches", "branches-ignore", "tags", "tags-ignore"):
+                    if key in node:
+                        value = node[key]
+                        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                            raise WorkflowError("`%s` must be a list of strings" % key)
+    if not isinstance(data.get("jobs"), dict) or not data["jobs"]:
+        raise WorkflowError("`jobs` must be a non-empty mapping")
+    for job in data["jobs"].values():
+        if not isinstance(job, dict):
+            raise WorkflowError("each job must be a mapping")
+        if "defaults" in job and not isinstance(job["defaults"], dict):
+            raise WorkflowError("job `defaults` must be a mapping")
+        if "steps" in job:
+            steps = job["steps"]
+            if not isinstance(steps, list):
+                raise WorkflowError("`steps` must be a list")
+            for step in steps:
+                if not isinstance(step, dict):
+                    raise WorkflowError("each step must be a mapping")
+                for key in ("run", "uses", "name", "id", "if", "working-directory"):
+                    if key in step and not isinstance(step[key], str):
+                        raise WorkflowError("step `%s` must be a string" % key)
+                for holder in ("env", "with"):
+                    if holder in step and not isinstance(step[holder], dict):
+                        raise WorkflowError("step `%s` must be a mapping" % holder)
 
 
 # --------------------------------------------------------------------------- #
@@ -460,24 +558,59 @@ def check_p4(doc, root):
     """Every shell script a workflow runs must be mode 100755 in git."""
     out = []
     seen = set()
+    root_real = os.path.realpath(root)
     for _job, _index, step, spath in steps_of(doc):
         text = run_text(step)
         for rel in SCRIPT_RE.findall(text) + DOT_SH_RE.findall(text):
             clean = rel[2:] if rel.startswith("./") else rel
-            if not os.path.isfile(os.path.join(root, clean)):
-                continue
-            mode = git_mode(root, clean)
-            if mode is None or mode == "100755":
-                continue
             if clean in seen:
                 continue
             seen.add(clean)
+            line = line_in_block(doc, spath, rel)
+            norm = os.path.normpath(clean)
+            if clean.startswith("/") or norm == ".." or norm.startswith(".." + os.sep):
+                out.append((line, "P4", "script path %s leaves the repository." % clean_text(clean)))
+                continue
+            full = os.path.join(root, norm)
+            if os.path.islink(full):
+                out.append(
+                    (
+                        line,
+                        "P4",
+                        "%s is a symbolic link; the workflow must run a regular file in the repository."
+                        % clean_text(clean),
+                    )
+                )
+                continue
+            if not os.path.isfile(full):
+                continue
+            try:
+                inside = os.path.commonpath([os.path.realpath(full), root_real]) == root_real
+            except ValueError:
+                inside = False
+            if not inside:
+                out.append((line, "P4", "script path %s leaves the repository." % clean_text(clean)))
+                continue
+            mode = git_mode(root, clean)
+            if mode is None:
+                out.append(
+                    (
+                        line,
+                        "P4",
+                        "%s is not tracked in git, so its executable mode cannot be checked."
+                        % clean_text(clean),
+                    )
+                )
+                continue
+            if mode == "100755":
+                continue
             out.append(
                 (
-                    line_in_block(doc, spath, rel),
+                    line,
                     "P4",
                     "%s is mode %s in git but the workflow runs it. Set the executable bit: "
-                    "`git update-index --chmod=+x %s`." % (clean, mode, clean),
+                    "`git update-index --chmod=+x %s`."
+                    % (clean_text(clean), clean_text(mode), clean_text(clean)),
                 )
             )
     return out
@@ -490,9 +623,12 @@ def git_mode(root, rel):
             capture_output=True,
             text=True,
             check=False,
+            timeout=15,
         )
-    except OSError:
-        return None
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise WorkflowError("cannot read git file mode for %s" % clean_text(rel)) from exc
+    if result.returncode != 0:
+        raise WorkflowError("cannot read git file mode for %s" % clean_text(rel))
     for line in result.stdout.splitlines():
         parts = line.split()
         if len(parts) >= 4 and (parts[3] == rel or parts[3].endswith("/" + rel)):
@@ -515,7 +651,17 @@ def check_p5(doc):
         ids = {}
         for index, step in enumerate(steps):
             if isinstance(step, dict) and isinstance(step.get("id"), str):
-                ids[step["id"]] = (index, step)
+                step_id = step["id"]
+                if step_id in ids:
+                    out.append(
+                        (
+                            doc.line(("jobs", job_name, "steps", index)),
+                            "P5",
+                            "duplicate step id %s; give each step a unique id." % clean_text(step_id),
+                        )
+                    )
+                    continue
+                ids[step_id] = (index, step)
         for step_id, (index, step) in ids.items():
             condition = step.get("if")
             if not isinstance(condition, str) or "always()" in condition:
@@ -919,10 +1065,42 @@ def check_p9(docs, repo_name):
 
 
 def workflow_files(root):
+    for rel in (".github", ".github/workflows"):
+        path = os.path.join(root, *rel.split("/"))
+        if os.path.islink(path):
+            raise WorkflowError("%s is a symbolic link" % clean_label(rel))
     base = os.path.join(root, ".github", "workflows")
     if not os.path.isdir(base):
         return []
-    return [os.path.join(base, n) for n in sorted(os.listdir(base)) if n.endswith((".yml", ".yaml"))]
+    try:
+        names = sorted(os.listdir(base))
+    except OSError as exc:
+        raise WorkflowError(".github/workflows cannot be read") from exc
+    return [os.path.join(base, n) for n in names if n.endswith((".yml", ".yaml"))]
+
+
+def read_workflow_file(path, label):
+    try:
+        st = os.lstat(path)
+    except OSError as exc:
+        raise WorkflowError("%s cannot be read" % label) from exc
+    if stat.S_ISLNK(st.st_mode):
+        raise WorkflowError("%s is a symbolic link" % label)
+    if not stat.S_ISREG(st.st_mode):
+        raise WorkflowError("%s is not a regular file" % label)
+    if st.st_size > MAX_WORKFLOW_BYTES:
+        raise WorkflowError("%s is too large (limit %d bytes)" % (label, MAX_WORKFLOW_BYTES))
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(MAX_WORKFLOW_BYTES + 1)
+    except OSError as exc:
+        raise WorkflowError("%s cannot be read" % label) from exc
+    if len(raw) > MAX_WORKFLOW_BYTES:
+        raise WorkflowError("%s is too large (limit %d bytes)" % (label, MAX_WORKFLOW_BYTES))
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise WorkflowError("%s is not valid UTF-8" % label) from exc
 
 
 def check_repo(root, repo_name):
@@ -930,10 +1108,14 @@ def check_repo(root, repo_name):
     docs = []
     for path in workflow_files(root):
         rel = os.path.relpath(path, root).replace(os.sep, "/")
-        label = "%s/%s" % (repo_name, rel) if repo_name else rel
-        with open(path, encoding="utf-8") as handle:
-            doc = load_yaml(handle.read())
-        docs.append((rel, label, doc))
+        label = clean_label(("%s/%s" % (repo_name, rel)) if repo_name else rel)
+        text = read_workflow_file(path, label)
+        try:
+            doc = load_yaml(text)
+            validate_doc(doc)
+        except WorkflowError as exc:
+            raise WorkflowError("%s: %s" % (label, exc)) from exc
+        docs.append((clean_label(rel), label, doc))
         for group in (
             check_p1(doc),
             check_p2(doc),
@@ -945,31 +1127,45 @@ def check_repo(root, repo_name):
             check_p8(doc),
         ):
             for line, rule, message in group:
-                findings.append((label, int(line), rule, message))
+                findings.append((label, int(line), rule, clean_text(message)))
     for label, line, rule, message in check_p9(docs, repo_name):
-        findings.append((label, int(line), rule, message))
+        findings.append((clean_label(label), int(line), rule, clean_text(message)))
     unique, seen = [], set()
     for finding in findings:
         if finding in seen:
             continue
         seen.add(finding)
         unique.append(finding)
-    unique.sort(key=lambda f: (f[0], f[1], f[2]))
+    unique.sort(key=lambda f: (f[0], f[1], f[2], f[3]))
     return unique
 
 
+class PlainArgumentParser(argparse.ArgumentParser):
+    """Print one plain usage line for bad arguments."""
+
+    def error(self, message):
+        print("Error: usage: check_workflows.py <repo-checkout> [--repo-name owner/name]", file=sys.stderr)
+        raise SystemExit(2)
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Check GitHub workflows for CI mistakes.")
+    parser = PlainArgumentParser(description="Check GitHub workflows for CI mistakes.")
     parser.add_argument("repo", help="path to a repository checkout")
     parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")
     args = parser.parse_args(argv)
-
+    if args.repo_name and not REPO_NAME_RE.match(args.repo_name):
+        print("Error: --repo-name must be owner/name", file=sys.stderr)
+        return 2
     root = os.path.abspath(args.repo)
     if not os.path.isdir(root):
-        print("not a directory: %s" % root, file=sys.stderr)
-        return 2
+        print("Error: repository path is not a directory", file=sys.stderr)
+        return 1
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
-    findings = check_repo(root, repo_name)
+    try:
+        findings = check_repo(root, repo_name)
+    except WorkflowError as exc:
+        print("Error: %s" % clean_text(exc), file=sys.stderr)
+        return 1
     for label, line, rule, message in findings:
         print("%s:%d: %s %s" % (label, line, rule, message))
     print("%d findings" % len(findings))
