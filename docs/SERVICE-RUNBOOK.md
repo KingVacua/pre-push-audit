@@ -31,6 +31,31 @@ Keep spent files out of that allowlist. `docs/WORKFLOW-INVENTORY.md` lists all
 21 current workflow files and the retired apply/import names from Actions
 history; never re-add a spent file from the inventory.
 
+## Drifted copies
+
+The workflow checker runs twice a day at 03:23 and 15:23 UTC (21:23 and 09:23
+America/Chicago) and on each push to `main`. Its step `Check every repository`
+runs the existing P10 hook-drift check, the P21 checker-drift check and the P22
+self-check template comparison across the 18 repositories. When a copy differs
+from the canonical file in `KingVacua/pre-push-audit`, the run prints one plain
+line per drifted repository:
+
+```text
+Copy drift: KingVacua/<repo> has P10 hooks/pre-push-audit.sh. Fix: copy the canonical file from KingVacua/pre-push-audit over it.
+```
+
+Fix a drifted copy from inside that repository's checkout, with
+`KingVacua/pre-push-audit` beside it as `../pre-push-audit`:
+
+- P10 hook: `cp ../pre-push-audit/hooks/pre-push-audit.sh hooks/pre-push-audit.sh`
+- P21 checker: `cp ../pre-push-audit/scripts/check_workflows.py scripts/check_workflows.py`
+- P22 self-check: `cp ../pre-push-audit/scripts/self_check.py .github/self-check/self_check.py`
+- P22 heal: `cp ../pre-push-audit/scripts/heal_missed_schedules.py .github/self-check/heal_missed_schedules.py`
+
+Keep the same file mode, open one small PR in that repository, and touch
+nothing else. If the copy has a local change the canonical file lacks, do not
+overwrite it: report it and leave it for Jermont's decision.
+
 ## Site payload fixture and contract list
 
 The contract list lives in `config/site_payload.json`. Each entry names the site repo, site file, branch, event type, pinned site commit, source git blob SHA, fixture path, intake script and intake field constants. To add another cross-repo payload, add one entry to `contracts` and no new script is needed. Run one contract with `--contract <name>`.
