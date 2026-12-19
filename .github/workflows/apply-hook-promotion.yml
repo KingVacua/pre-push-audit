@@ -1,0 +1,63 @@
+# Purpose: Apply the hardened hook promotion on this branch.
+# State: temporary
+name: Apply temporary hook promotion
+
+on:
+  push:
+    branches: [audit/hook-input-output]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: github.event.head_commit.message == 'Trigger hook promotion'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Copy hardened hook and tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch audit/apollyoncore-adversarial https://github.com/KingVacua/ApollyonCore.git /tmp/apo
+          cp /tmp/apo/hooks/pre-push-audit.sh hooks/pre-push-audit.sh
+          chmod +x hooks/pre-push-audit.sh
+          cat > tests/test_hook_input_output.py <<'HEADER'
+          """Input/output tests for hooks/pre-push-audit.sh.
+
+          These tests use only the Python standard library. They run the real hook in
+          small temporary Git repositories with hostile names, large output, invalid
+          UTF-8 bytes, and zero exits that print errors.
+          """
+
+          from __future__ import annotations
+
+          import json
+          import os
+          import shutil
+          import subprocess
+          import tempfile
+          import time
+          import unittest
+          from pathlib import Path
+
+          ROOT = Path(__file__).resolve().parent.parent
+          HOOK = ROOT / "hooks" / "pre-push-audit.sh"
+
+          HEADER
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path('/tmp/apo/tests/test_adversarial.py').read_text()
+          start = src.index('class HookAdversarialTest')
+          end = src.index('class RepositoryGuardTest')
+          with open('tests/test_hook_input_output.py', 'a') as out:
+              out.write(src[start:end].rstrip() + '\n')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add hooks/pre-push-audit.sh tests/test_hook_input_output.py
+          git commit -m 'Harden hook input and output handling'
+          git push origin HEAD:audit/hook-input-output
