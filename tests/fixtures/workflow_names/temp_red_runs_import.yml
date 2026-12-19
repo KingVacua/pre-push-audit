@@ -1,0 +1,11 @@
+# Purpose: Fixture for P56: a __red_runs_import workflow name must fail unless allowlisted.
+# State: live
+name: fixture red runs import
+on: [workflow_dispatch]
+permissions: {}
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo import

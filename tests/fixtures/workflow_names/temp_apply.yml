@@ -1,0 +1,11 @@
+# Purpose: Fixture for P56: an apply- workflow name must fail unless allowlisted.
+# State: live
+name: fixture temporary apply
+on: [workflow_dispatch]
+permissions: {}
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo apply

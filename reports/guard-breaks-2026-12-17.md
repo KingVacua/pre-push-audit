@@ -2,7 +2,7 @@
 
 Scope: every numbered P rule in `README.md`, plus the checkers and scripts wired into `scripts/check_all.py` and `.github/workflows/check-workflows.yml`. Each row names a test that breaks the guarded thing and asserts the check fails on that break. Tests use temporary folders or in-memory copies, so no repository file is touched.
 
-Result: 60 guards or checkers audited. All 60 have a break test. Before this pass, 47 of 48 numbered rules had an explicit break test; P31 had only a passing-case assertion for the Payment line and mail body. The extra month-rehearsal path check in `scripts/operations_check.py` also had no negative test.
+Result: 61 guards or checkers audited. All 61 have a break test. Before this pass, 47 of 48 numbered rules had an explicit break test; P31 had only a passing-case assertion for the Payment line and mail body. The extra month-rehearsal path check in `scripts/operations_check.py` also had no negative test.
 
 ## Guard break matrix
 
@@ -63,6 +63,7 @@ Result: 60 guards or checkers audited. All 60 have a break test. Before this pas
 | P53 | `scripts/check_workflow_paths.py` | `tests/test_workflow_paths.py::WorkflowPathsTest.test_missing_script_fails_k55`; `tests/test_workflow_paths.py::WorkflowPathsTest.test_missing_prefix_paths_fail` | Workflow command calls a missing script or prefixed path | pass |
 | P54 | `scripts/check_workflow_shape.py` | `tests/test_workflow_shape.py::WorkflowShapeTest.test_workflow_only_path_filter_fails_p54_and_names_file_job`; `tests/test_workflow_shape.py::WorkflowShapeTest.test_code_path_filter_passes_p54` | Checker workflow runs only when workflow files change while code exists outside `.github` | pass |
 | P55 | `scripts/check_workflow_shape.py` | `tests/test_workflow_shape.py::WorkflowShapeTest.test_repeated_script_in_one_job_fails_p55_and_names_file_job`; `tests/test_workflow_shape.py::WorkflowShapeTest.test_repeated_full_step_command_fails_p55` | One job runs the same script or step command twice | pass |
+| P56 | `scripts/check_workflow_names.py` | `tests/test_workflow_names.py::WorkflowNamesTest.test_prefix_file_fails_p56_and_names_file_and_reason`; `tests/test_workflow_names.py::WorkflowNamesTest.test_all_forbidden_prefixes_fail_p56` | A new workflow has a temporary apply/import name, or the allowlist has no reason, a stale entry or an unneeded entry | pass |
 | check_site_payload.py | `scripts/check_site_payload.py` | `tests/test_site_payload.py::SitePayloadTest.test_break_check_never_passes_on_mismatch` | Site payload key is renamed; the check must report a mismatch and exit nonzero instead of passing | pass |
 | check_all.py crash handling | `scripts/check_all.py` | `tests/test_check_all.py::CrashTest.test_a_crash_is_a_finding_not_a_clean_run` | A rule checker raises an exception; the crash becomes a P1-P20 finding | pass |
 | contract.py check | `scripts/contract.py` | `tests/test_contract.py::ContractSchemaTest.test_a_broken_contract_fails_loudly`; `tests/test_contract.py::ContractSchemaTest.test_an_unknown_need_reference_is_a_problem` | Contract JSON is malformed or names an unknown need | pass |

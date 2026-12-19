@@ -1,0 +1,6 @@
+# P56 workflow name allowlist for this repository.
+# One line per live workflow that must keep a temporary-looking name, with the reason:
+# .github/workflows/<file>.yml | <why this live workflow needs the name>
+# Blank lines and lines starting with # are ignored.
+# Spent apply/import workflows are listed in docs/WORKFLOW-INVENTORY.md and must not be re-added.
+# A stale entry, an entry without a reason, or an entry whose name needs no exception fails P56.
