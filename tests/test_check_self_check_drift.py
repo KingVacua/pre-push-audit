@@ -426,7 +426,7 @@ class NightlyRunTest(unittest.TestCase):
             json.dumps({"schema_version": 1, "repos": {"KingVacua/Orca": {"needs": ["self-check"]}}}),
         )
         self.write(os.path.join(self.work, "scripts", "repo_list.py"), "print('KingVacua/Orca')\n")
-        for name in ("check_all.py", "check_hook_drift.py", "check_ci_audit_drift.py", "check_action_pin_agreement.py", "check_workflow_state.py"):
+        for name in ("check_all.py", "check_hook_drift.py", "check_ci_audit_drift.py", "check_action_pin_agreement.py", "check_workflow_state.py", "check_shared_drift.py"):
             self.write(os.path.join(self.work, "scripts", name), "print('0 findings')\n")
         with open(os.path.join(ROOT, "scripts", "check_self_check_drift.py"), encoding="utf-8") as handle:
             self.write(os.path.join(self.work, "scripts", "check_self_check_drift.py"), handle.read())

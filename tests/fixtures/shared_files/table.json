@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "about": "Fixture table for rule P57.",
+  "canonical_repo": "KingVacua/pre-push-audit",
+  "files": [
+    {
+      "name": "hook",
+      "rule": "P57",
+      "canonical": "hooks/pre-push-audit.sh",
+      "copy": "hooks/pre-push-audit.sh",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Alpha"
+      ]
+    },
+    {
+      "name": "installer",
+      "rule": "P57",
+      "canonical": "install.sh",
+      "copy": "install.sh",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Alpha",
+        "KingVacua/Beta"
+      ]
+    },
+    {
+      "name": "template-checker",
+      "rule": "P57",
+      "canonical": ".github/self-check/check_template.py",
+      "copy": ".github/self-check/check_template.py",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Alpha"
+      ]
+    },
+    {
+      "name": "self-check-workflow",
+      "rule": "P57",
+      "canonical": ".github/workflows/self-check.yml",
+      "copy": ".github/workflows/self-check.yml",
+      "compare": "render",
+      "template": "scripts/self_check.py",
+      "repos": [
+        "KingVacua/Alpha"
+      ]
+    },
+    {
+      "name": "template-workflow",
+      "rule": "P57",
+      "canonical": ".github/workflows/self-check-template.yml",
+      "copy": ".github/workflows/self-check-template.yml",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Alpha"
+      ]
+    }
+  ]
+}

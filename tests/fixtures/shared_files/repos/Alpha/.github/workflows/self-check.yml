@@ -1,0 +1,8 @@
+name: self-check
+on:
+  schedule:
+    - cron: '9,24,39,54 * * * *'
+    - cron: '7 4 1 * *'
+jobs:
+  self-check:
+    runs-on: ubuntu-latest

@@ -35,10 +35,13 @@ history; never re-add a spent file from the inventory.
 
 The workflow checker runs twice a day at 03:23 and 15:23 UTC (21:23 and 09:23
 America/Chicago) and on each push to `main`. Its step `Check every repository`
-runs the existing P10 hook-drift check, the P21 checker-drift check and the P22
-self-check template comparison across the 18 repositories. When a copy differs
-from the canonical file in `KingVacua/pre-push-audit`, the run prints one plain
-line per drifted repository:
+runs the P10 hook-drift check, the P21 checker-drift check, the P22 self-check
+template comparison and the P57 shared-files table across the 18 repositories.
+The table lives in `config/shared-files.json`; each entry names its canonical
+path, copy path, exact or render comparison and the repositories that must
+carry it. P57 prints one plain line per difference naming the file, repository
+and reason. When a copy differs from the canonical file in
+`KingVacua/pre-push-audit`, the run prints one plain line per drifted repository:
 
 ```text
 Copy drift: KingVacua/<repo> has P10 hooks/pre-push-audit.sh. Fix: copy the canonical file from KingVacua/pre-push-audit over it.
@@ -51,10 +54,20 @@ Fix a drifted copy from inside that repository's checkout, with
 - P21 checker: `cp ../pre-push-audit/scripts/check_workflows.py scripts/check_workflows.py`
 - P22 self-check: `cp ../pre-push-audit/scripts/self_check.py .github/self-check/self_check.py`
 - P22 heal: `cp ../pre-push-audit/scripts/heal_missed_schedules.py .github/self-check/heal_missed_schedules.py`
+- P57 installer: `cp ../pre-push-audit/install.sh install.sh`
+- P57 config example: `cp ../pre-push-audit/.pre-push-audit.conf.example .pre-push-audit.conf.example`
+- P57 template checker: `cp ../pre-push-audit/.github/self-check/check_template.py .github/self-check/check_template.py`
+- P57 self-check template workflow: `cp ../pre-push-audit/.github/workflows/self-check-template.yml .github/workflows/self-check-template.yml`
+- P57 self-check workflow render: render `.github/workflows/self-check.yml` with `scripts/self_check.py` (`workflow_text`) using that repository's two cron lines, then commit it.
 
 Keep the same file mode, open one small PR in that repository, and touch
 nothing else. If the copy has a local change the canonical file lacks, do not
-overwrite it: report it and leave it for Jermont's decision.
+overwrite it: promote any stricter local hardening into the canonical file and
+sync after that, so no gate is lost. If a repository carries a shared-file copy
+that `config/shared-files.json` does not list for it, add the file and
+repository to the table or report it; do not delete the file. A table entry
+with an unsafe path, an unknown repository, a repeated file and repository or
+an unreadable canonical file prints one P57 finding and exits 1.
 
 The local changes in the drifted copies are written out here:
 
@@ -67,6 +80,7 @@ Promoted rules and rejected loose rules are named here:
 - P10 promoted from apollyon-core: the hook separator regex is `^=======[[:space:]]*$`; `tests/test_hook_conflict_separator.py` covers bare, CRLF and trailing-space separators, and `tests/test_copy_drift_schedule.py` names the rule.
 - P21 promoted from StepOne into the canonical checker's own structure: a 1 MiB workflow size cap (`MAX_WORKFLOW_BYTES`), bounded one-line finding text (`clean_text`, 300 characters), strict YAML validation with duplicate-key and wrong-type errors and valid `on.schedule` lists (`validate_doc`), symlinked workflow files, workflow directories and shell scripts refused (`read_workflow_file`, `check_p4`), plus out-of-repo and untracked scripts refused, git errors raised plainly and duplicate step IDs flagged. `tests/test_check_workflows.py::HardeningTest` covers the size cap, safe text, strict YAML, symlink refusal and schedule list; StepOne's `tests/test_hardening.py` stays the copy's behavioral guard after its byte-for-byte sync.
 - P22 promoted rules: secret redaction (`_redact`, `_short`), shared state lock (`acquire_state_lock`, `release_state_lock`), DST-safe repeated and missing hours (`local_day_range`), schedule/script/cron validation (`schedule_problem`, `script_problem`, `cron_problem`), strict state schema with unknown fields refused (`load_state`), full-disk write errors as `InputError` (`save_state`), short skip reasons and nonzero exits on state read/save failures (`heal_missed_schedules.py`). `tests/test_self_check_hardening.py` and `tests/test_copy_drift_schedule.py` guard them, and the tightened `tests/test_keeper_hardening.py::HealHardeningTest` cases prove refusal of corrupt or unknown state and duplicate cron lines. The catch-all HTTP 500 skip path around enable, rerun and dispatch is not promoted: canonical keeps the stricter fail-fast rule proved by `tests/test_self_check.py::test_a_dispatch_500_is_not_recorded_as_skipped`.
+- P57 shared-files table: the `.pre-push-audit.conf.example` Godot comments from `KingVacua/VacuaInterval-RiftWardens` were promoted into the canonical file before sync; they document the existing Godot switches and loosen no gate. No shared file lost a local gate.
 
 ## Site payload fixture and contract list
 

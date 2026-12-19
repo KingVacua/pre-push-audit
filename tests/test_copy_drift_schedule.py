@@ -1,6 +1,6 @@
 """Guard the twice-daily copy-drift check in .github/workflows/check-workflows.yml.
 
-Fails when the twice-daily schedule is removed, when P10/P21/P22 loses a
+Fails when the twice-daily schedule is removed, when P10/P21/P22/P57 loses a
 comparison, when the plain one-line-per-repo summary is removed, or when the
 workflow gains a new secret or loses top-level read-only permissions.
 """
@@ -79,6 +79,10 @@ def assert_scheduled_drift_check(test, text):
         "# END P21 STEP",
         "# BEGIN P22 STEP",
         "# END P22 STEP",
+        "python3 scripts/check_shared_drift.py",
+        '--table "$PWD/config/shared-files.json"',
+        "# BEGIN P57 STEP",
+        "# END P57 STEP",
     ):
         test.assertIn(needle, step, "scheduled copy check lost %s." % needle)
 
@@ -88,7 +92,7 @@ def assert_scheduled_drift_check(test, text):
         script,
         "plain Copy drift line was removed from the summary.",
     )
-    test.assertIn('if rule not in ("P10", "P21", "P22"):', script)
+    test.assertIn('if rule not in ("P10", "P21", "P22", "P57"):', script)
 
 
 class PromotedRuleGuardTest(unittest.TestCase):
@@ -185,6 +189,7 @@ class CopyDriftScheduleTest(unittest.TestCase):
             "python3 scripts/check_hook_drift.py",
             "python3 scripts/check_checker_drift.py",
             "python3 scripts/check_self_check_drift.py",
+            "python3 scripts/check_shared_drift.py",
         ):
             with self.subTest(needle=needle):
                 broken = self.text.replace(needle, "python3 scripts/removed.py")
@@ -221,6 +226,7 @@ class CopyDriftScheduleTest(unittest.TestCase):
                     "KingVacua/StepOne/scripts/check_workflows.py:10: P21 scripts/check_workflows.py differs from the canonical copy (42266 bytes here, 34668 bytes there). Copy scripts/check_workflows.py from KingVacua/pre-push-audit over it.\n"
                     "KingVacua/automations/.github/self-check/heal_missed_schedules.py:34: P22 .github/self-check/heal_missed_schedules.py differs from the canonical heal script (29616 bytes here, 24491 bytes there). Copy scripts/heal_missed_schedules.py from KingVacua/pre-push-audit over it.\n"
                     "KingVacua/automations/.github/self-check/self_check.py:38: P22 .github/self-check/self_check.py differs from the canonical copy (54084 bytes here, 47341 bytes there). Copy scripts/self_check.py from KingVacua/pre-push-audit over it.\n"
+                    "KingVacua/apollyon-core/install.sh:1: P57 install.sh is missing from KingVacua/apollyon-core. The shared-files table lists this repo. Copy install.sh from KingVacua/pre-push-audit into it (K-73).\n"
                 )
             open(os.path.join(work, "clone-errors.txt"), "w", encoding="utf-8").close()
             result = subprocess.run(
@@ -244,6 +250,7 @@ class CopyDriftScheduleTest(unittest.TestCase):
             self.assertTrue(any(repo in line for line in drift_lines), summary)
         self.assertTrue(any("P10 hooks/pre-push-audit.sh" in line for line in drift_lines))
         self.assertTrue(any("P21 scripts/check_workflows.py" in line for line in drift_lines))
+        self.assertTrue(any("P57 install.sh" in line and "KingVacua/apollyon-core" in line for line in drift_lines))
         self.assertTrue(
             any(
                 "P22 .github/self-check/heal_missed_schedules.py, .github/self-check/self_check.py"
