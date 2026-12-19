@@ -91,6 +91,16 @@ def assert_scheduled_drift_check(test, text):
     test.assertIn('if rule not in ("P10", "P21", "P22"):', script)
 
 
+class PromotedRuleGuardTest(unittest.TestCase):
+    def test_promoted_p10_separator_rule_is_named_and_kept(self):
+        with open(os.path.join(ROOT, "hooks", "pre-push-audit.sh"), encoding="utf-8") as handle:
+            hook = handle.read()
+        self.assertIn("^=======[[:space:]]*$", hook)
+        with open(os.path.join(ROOT, "tests", "test_hook_conflict_separator.py"), encoding="utf-8") as handle:
+            test_text = handle.read()
+        self.assertIn("test_crlf_separator_blocks_push", test_text)
+
+
 class CopyDriftScheduleTest(unittest.TestCase):
     def setUp(self):
         self.text = workflow_text()
