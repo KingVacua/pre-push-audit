@@ -81,7 +81,7 @@ class SitePayloadTest(unittest.TestCase):
             self.assertIn(key, lines[0])
 
     def test_renamed_site_key_fails_and_names_both_sides(self):
-        broken = self.site_text.replace('"email": email,', '"email_address": email,')
+        broken = self.site_text.replace('"email": clean_email,', '"email_address": clean_email,')
         self.assertNotEqual(broken, self.site_text)
         result = self.run_check("--site-file", self.write("renamed.py", broken))
         self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -90,7 +90,7 @@ class SitePayloadTest(unittest.TestCase):
         self.assertNotIn("matches", result.stdout)
 
     def test_removed_site_key_fails(self):
-        broken = self.site_text.replace('        "note": note,\n', "")
+        broken = self.site_text.replace('        "note": clean_note,\n', "")
         self.assertNotEqual(broken, self.site_text)
         result = self.run_check("--site-file", self.write("removed.py", broken))
         self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -100,8 +100,8 @@ class SitePayloadTest(unittest.TestCase):
 
     def test_extra_site_key_is_reported_as_extra(self):
         broken = self.site_text.replace(
-            '        "note": note,\n',
-            '        "note": note,\n        "phone": "",\n',
+            '        "note": clean_note,\n',
+            '        "note": clean_note,\n        "phone": "",\n',
         )
         self.assertNotEqual(broken, self.site_text)
         result = self.run_check("--site-file", self.write("extra.py", broken))
@@ -122,7 +122,7 @@ class SitePayloadTest(unittest.TestCase):
         self.assertIn("extra key: email", result.stdout)
 
     def test_break_check_never_passes_on_mismatch(self):
-        broken = self.site_text.replace('"email": email,', '"email_address": email,')
+        broken = self.site_text.replace('"email": clean_email,', '"email_address": clean_email,')
         self.assertNotEqual(broken, self.site_text)
         result = self.run_check("--site-file", self.write("break.py", broken))
         self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -130,7 +130,7 @@ class SitePayloadTest(unittest.TestCase):
         self.assertNotIn("Site payload matches", result.stdout)
 
     def test_fixture_changed_without_manifest_update_fails(self):
-        broken = self.site_text.replace('"email": email,', '"email_address": email,')
+        broken = self.site_text.replace('"email": clean_email,', '"email_address": clean_email,')
         self.assertNotEqual(broken, self.site_text)
         fixture = self.write_repo_fixture("edited_app_intake.py", broken)
         data = json.loads(json.dumps(self.manifest))
@@ -198,7 +198,7 @@ class SitePayloadTest(unittest.TestCase):
             data = handle.read()
         lines = data.splitlines(keepends=True)
         body = b"".join(lines[2:]).decode("utf-8")
-        live = body.replace('"email": email,', '"email_address": email,').encode("utf-8")
+        live = body.replace('"email": clean_email,', '"email_address": clean_email,').encode("utf-8")
         self.assertNotEqual(live, b"".join(lines[2:]))
         with mock.patch.object(check_site_payload, "fetch_url", return_value=live):
             code, output = self.run_in_process("--live")
