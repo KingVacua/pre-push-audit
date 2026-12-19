@@ -1,0 +1,11 @@
+# Purpose: Fixture for P56: an import- workflow name must fail unless allowlisted.
+# State: live
+name: fixture temporary import
+on: [workflow_dispatch]
+permissions: {}
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo import

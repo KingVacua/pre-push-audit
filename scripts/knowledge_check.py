@@ -94,6 +94,7 @@ RULE_SCRIPT_DEFAULTS = {
     53: "check_workflow_paths",
     54: "check_workflow_shape",
     55: "check_workflow_shape",
+    56: "check_workflow_names",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.

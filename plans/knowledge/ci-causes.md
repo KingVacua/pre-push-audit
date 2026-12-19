@@ -1400,3 +1400,23 @@ Did not work: duplicating P12 or P37 would create overlapping rules; flagging ev
 Guard: P54, P55
 
 Prevention (K-71): checker and test workflows include the code paths they cover in every `push` and `pull_request` `paths:` filter, or remove the filter; one job runs each script, test command or step command once, and multi-mode calls pass different arguments or run in separate jobs. Keep each job's `timeout-minutes` (P12) and grant write scopes on the job that needs them, not at workflow level (P37). Run `python3 scripts/check_workflow_shape.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones` after changing workflow triggers or steps; P54 and P55 fail the shape with the file, line, job and K-71.
+
+## 2026-12-19 - temporary apply or import workflow returned while applying a patch bundle (K-72) - pre-push-audit
+
+Seen: 2026-12-19, when starting the workflow inventory and guard piece on `main` at `a3eff7a`.
+
+Status: closed.
+
+Symptom: the GitHub Actions workflow list showed 81 non-dynamic workflow names, mostly one-off `apply-*`, `__apply-*` and `import-*` helpers, while `.github/workflows/` on `main` held only 21 live files. A later patch could add a temporary apply/import workflow back to `main` with no check to stop it.
+
+Cause (K-72): the repository already deleted the temporary apply and import workflows, but no rule checked workflow file names on the default branch. P25 checks purpose and state and P54/P55 check workflow shape, but only a rule that reads workflow file names can reject a new `apply-`, `__apply-`, `import-` or `__red_runs_import` file unless a live workflow is allowlisted with a reason.
+
+Evidence: `git ls-tree -r --name-only HEAD .github/workflows` returned 21 files on 2026-12-19, none with a temporary apply/import prefix; the Actions API reported 82 entries (21 current files, one Dependabot dynamic workflow and 60 retired registrations absent from `main`). `docs/WORKFLOW-INVENTORY.md` lists all 21 live files and the retired names. `tests/test_workflow_names.py` and `tests/fixtures/workflow_names/` cover bad and good workflow names, an allowlisted live name, a missing reason, a stale entry and an unneeded entry for P56.
+
+Fixed by: added `scripts/check_workflow_names.py` for P56, an empty `.github/workflow-name-allowlist.txt` with format comments, `docs/WORKFLOW-INVENTORY.md`, and the P56 wiring in `scripts/check_all.py`, `.github/workflows/check-workflows.yml`, `scripts/knowledge_check.py`, README, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md` and the guard-break report. No workflow file or historical entry was deleted.
+
+Did not work: relying on a manual cleanup list did not stop a new temporary workflow from returning, and adding spent files to an allowlist would preserve the clutter instead of blocking it.
+
+Guard: P56
+
+Prevention (K-72): apply patch bundles through a reviewed branch and pull request, not a temporary workflow on `main`. Never re-add a retired apply/import workflow named in `docs/WORKFLOW-INVENTORY.md`. Keep `.github/workflow-name-allowlist.txt` for live workflows that must keep a matching name, with one line and a one-line reason; a stale, duplicate, unreasoned or unneeded entry fails. Run `python3 scripts/check_workflow_names.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones`; P56 fails the file or allowlist line with K-72.
