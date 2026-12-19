@@ -40,8 +40,11 @@ import zipfile
 
 import ecosystem_report
 import quota_failure
+import report_safety as safety
 
 API = ecosystem_report.API
+MAX_INPUT_BYTES = safety.MAX_INPUT_BYTES
+MAX_RESPONSE_BYTES = 4 * MAX_INPUT_BYTES
 BRANCH = ecosystem_report.BRANCH
 MIN_FAILURES = 2
 WINDOW_DAYS = 7
@@ -99,7 +102,7 @@ class Client(ecosystem_report.Client):
         )
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                body = response.read()
+                body = response.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 raise ecosystem_report.NotFound(
@@ -110,8 +113,13 @@ class Client(ecosystem_report.Client):
             ) from error
         except Exception as error:  # noqa: BLE001 - one step failure is a plain line
             raise ecosystem_report.ApiError(
-                "%s: %s" % (type(error).__name__, error)
+                "%s: %s" % (type(error).__name__, ecosystem_report.reason_text(error))
             ) from error
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise ecosystem_report.ApiError(
+                "the response on %s %s is larger than the %d-byte size limit"
+                % (method, path, MAX_RESPONSE_BYTES)
+            )
         if raw:
             return body
         try:
@@ -139,7 +147,13 @@ class Client(ecosystem_report.Client):
         opener = urllib.request.build_opener(_NoRedirect())
         try:
             with opener.open(request, timeout=30) as response:
-                return response.read()
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise ecosystem_report.ApiError(
+                        "job log on GET %s is larger than the %d-byte size limit"
+                        % (path, MAX_RESPONSE_BYTES)
+                    )
+                return body
         except urllib.error.HTTPError as error:
             if error.code in (301, 302, 303, 307, 308):
                 location = error.headers.get("Location")
@@ -150,7 +164,13 @@ class Client(ecosystem_report.Client):
                 location = urllib.parse.urljoin(url, location)
                 try:
                     with urllib.request.urlopen(location, timeout=60) as response:
-                        return response.read()
+                        body = response.read(MAX_RESPONSE_BYTES + 1)
+                        if len(body) > MAX_RESPONSE_BYTES:
+                            raise ecosystem_report.ApiError(
+                                "job log on GET %s is larger than the %d-byte size limit"
+                                % (path, MAX_RESPONSE_BYTES)
+                            )
+                        return body
                 except Exception as redirect_error:  # noqa: BLE001
                     raise ecosystem_report.ApiError(
                         "job log download failed: %s"
@@ -181,8 +201,7 @@ def reason(error):
 
 def load_causes(path):
     """Read the K entries from ci-causes.md."""
-    with open(path, encoding="utf-8") as handle:
-        text = handle.read()
+    text = safety.read_text(path, label=path, allow_empty=False)
     entries = []
     for section in re.split(r"(?m)^##\s+", text)[1:]:
         heading, _, body = section.partition("\n")
@@ -190,7 +209,7 @@ def load_causes(path):
         match = K_HEADING.match(heading)
         if not match:
             continue
-        title = match.group(2).strip()
+        title = safety.safe_text(match.group(2).strip(), 160)
         text_lower = heading.lower() + "\n" + body.lower()
         entries.append(
             {
@@ -200,6 +219,8 @@ def load_causes(path):
                 "text": text_lower,
             }
         )
+    if not entries:
+        raise ValueError("%s has no K entries" % path)
     return entries
 
 
@@ -275,25 +296,42 @@ def closest_cause(entries, workflow, workflow_path, log_text):
 def decode_log(raw):
     """Decode a job log, including a ZIP archive when GitHub returns one."""
     if isinstance(raw, str):
-        return raw
-    data = raw or b""
-    if data[:2] == b"PK":
-        pieces = []
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                for name in sorted(archive.namelist()):
-                    if name.endswith("/"):
-                        continue
-                    try:
-                        pieces.append(archive.read(name).decode("utf-8", "replace"))
-                    except Exception:  # noqa: BLE001 - skip an unreadable archive member
-                        continue
-        except Exception as error:  # noqa: BLE001
-            raise ecosystem_report.ApiError(
-                "job log archive could not be read: %s" % reason(error)
-            ) from error
-        return "\n".join(pieces)
-    return data.decode("utf-8", "replace")
+        text = raw
+    else:
+        data = raw or b""
+        if data[:2] == b"PK":
+            pieces = []
+            total = 0
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    for name in sorted(archive.namelist()):
+                        if name.endswith("/"):
+                            continue
+                        try:
+                            piece = archive.read(name).decode("utf-8", "replace")
+                        except Exception:  # noqa: BLE001 - skip an unreadable archive member
+                            continue
+                        total += len(piece.encode("utf-8", "replace"))
+                        if total > MAX_INPUT_BYTES:
+                            raise ecosystem_report.ApiError(
+                                "job log is larger than the %d-byte size limit"
+                                % MAX_INPUT_BYTES
+                            )
+                        pieces.append(piece)
+            except ecosystem_report.ApiError:
+                raise
+            except Exception as error:  # noqa: BLE001
+                raise ecosystem_report.ApiError(
+                    "job log archive could not be read: %s" % reason(error)
+                ) from error
+            text = "\n".join(pieces)
+        else:
+            text = data.decode("utf-8", "replace")
+    if len(text.encode("utf-8", "replace")) > MAX_INPUT_BYTES:
+        raise ecosystem_report.ApiError(
+            "job log is larger than the %d-byte size limit" % MAX_INPUT_BYTES
+        )
+    return text
 
 
 def last_ten_lines(text):
@@ -310,6 +348,10 @@ def find_failing_job(client, repo, run):
     run_id = run.get("id")
     if not run_id:
         return None, "the newest failing run has no run id"
+    try:
+        run_id = safety.positive_id(run_id, "run id")
+    except ValueError as error:
+        return None, str(error)
     data = client.get(
         "/repos/%s/actions/runs/%s/jobs?%s"
         % (repo, run_id, query({"filter": "latest", "per_page": 100}))
@@ -337,13 +379,24 @@ def find_failing_job(client, repo, run):
     if not candidates:
         return None, "no job found in the newest failing run"
 
+    valid = []
+    for job in candidates:
+        try:
+            job_id = safety.positive_id(job.get("id"), "job id")
+        except ValueError:
+            continue
+        valid.append((job, job_id))
+    if not valid:
+        return None, "the failing job id must be a positive integer"
+
     def when(job):
         moment = ecosystem_report.parse_time(
             job.get("completed_at") or job.get("started_at") or ""
         )
         return moment.timestamp() if moment else 0.0
 
-    return max(candidates, key=lambda job: (when(job), job.get("id") or 0)), None
+    job, _job_id = max(valid, key=lambda pair: (when(pair[0]), pair[1]))
+    return job, None
 
 
 def newest_log(client, repo, run):
@@ -357,6 +410,10 @@ def newest_log(client, repo, run):
     job_id = job.get("id")
     if not job_id:
         return None, [], "the failing job has no job id"
+    try:
+        job_id = safety.positive_id(job_id, "job id")
+    except ValueError as error:
+        return None, [], str(error)
     try:
         raw = client.download("/repos/%s/actions/jobs/%s/logs" % (repo, job_id))
     except Exception as error:  # noqa: BLE001
@@ -442,7 +499,7 @@ def group_failed_runs(runs):
     """Group failed runs by workflow name."""
     groups = collections.defaultdict(list)
     for run in runs:
-        name = str(run.get("name") or run.get("path") or "unknown")
+        name = safety.safe_title(run.get("name") or run.get("path") or "unknown", 120) or "unknown"
         groups[name].append(run)
     return groups
 
@@ -456,19 +513,21 @@ def run_when(run):
 
 
 def run_link(repo, run):
-    """The link to one workflow run."""
-    link = str(run.get("html_url") or "").strip()
-    if link:
-        return link
-    if run.get("id"):
-        return "https://github.com/%s/actions/runs/%s" % (repo, run.get("id"))
-    return "(no link)"
+    """The canonical link to one workflow run."""
+    try:
+        repo = safety.validate_repo_name(repo)
+        run_id = safety.positive_id(run.get("id"), "run id")
+    except ValueError:
+        return "(no link)"
+    return "https://github.com/%s/actions/runs/%s" % (repo, run_id)
 
 
 def short_sha(run):
     """The short commit SHA for one run."""
-    sha = str(run.get("head_sha") or "").strip()
-    return sha[:7] if sha else "unknown"
+    sha = str(run.get("head_sha") or "").strip().lower()
+    if len(sha) >= 7 and re.fullmatch(r"[0-9a-f]{7,40}", sha):
+        return sha[:7]
+    return "unknown"
 
 
 def run_time(run):
@@ -478,16 +537,35 @@ def run_time(run):
     )
 
 
+def issue_title(workflow):
+    """Return the safe deterministic issue title for one workflow name."""
+    return TITLE_FORMAT % safety.safe_title(workflow, 120)
+
+
+def _issue_number_key(issue):
+    try:
+        return safety.positive_id(issue.get("number"), "issue number")
+    except ValueError:
+        return 10 ** 18
+
+
 def existing_issue(issues, title, now):
     """Return (open_issue, recent_closed_issue) for a title."""
-    matches = [issue for issue in issues if str(issue.get("title") or "") == title]
-    open_issue = next(
-        (issue for issue in matches if str(issue.get("state") or "").lower() == "open"),
-        None,
-    )
-    if open_issue is not None:
-        return open_issue, None
-    for issue in matches:
+    wanted = safety.safe_text(title, 256)
+    matches = [
+        issue
+        for issue in issues
+        if isinstance(issue, dict)
+        and safety.safe_text(issue.get("title") or "", 256) == wanted
+    ]
+    open_issues = [
+        issue
+        for issue in matches
+        if str(issue.get("state") or "").lower() == "open"
+    ]
+    if open_issues:
+        return min(open_issues, key=_issue_number_key), None
+    for issue in sorted(matches, key=_issue_number_key):
         when = ecosystem_report.parse_time(
             issue.get("closed_at") or issue.get("created_at") or ""
         )
@@ -511,24 +589,29 @@ def render_body(
     labels_missing,
 ):
     """Build one issue body in plain words."""
+    safe_workflow = safety.safe_title(workflow, 120) or "unknown"
     lines = [
-        "# %s" % (TITLE_FORMAT % workflow),
+        "# %s" % issue_title(safe_workflow),
         "",
         "Workflow `%s` failed on main %d times in the last 7 days." % (
-            workflow,
+            safe_workflow,
             len(runs),
         ),
         "",
         "- Newest failing run: %s (commit `%s`, %s)."
-        % (run_link(repo, newest), short_sha(newest), run_time(newest)),
+        % (run_link(repo, newest), short_sha(newest), safety.safe_text(run_time(newest), 80)),
         "- Oldest failing run: %s (commit `%s`, %s)."
-        % (run_link(repo, oldest), short_sha(oldest), run_time(oldest)),
+        % (run_link(repo, oldest), short_sha(oldest), safety.safe_text(run_time(oldest), 80)),
         "",
     ]
     if cause:
         lines.append(
             "Closest known cause: %s - %s (matched by %s)."
-            % (cause["id"], cause["title"], matched_by)
+            % (
+                safety.safe_text(cause["id"], 20),
+                safety.safe_text(cause["title"], 160),
+                safety.safe_text(matched_by, 160),
+            )
         )
     else:
         lines.append(
@@ -538,44 +621,67 @@ def render_body(
     lines += ["", "Last 10 lines of the newest failing job log:", ""]
     if log_lines:
         lines.append("```text")
-        lines.extend(log_lines)
+        lines.extend(safety.safe_text(line, 400) for line in log_lines)
         lines.append("```")
     elif log_error:
-        lines.append("Could not read the newest failing job log: %s" % log_error)
+        lines.append(
+            "Could not read the newest failing job log: %s"
+            % safety.safe_text(log_error, 300)
+        )
     else:
         lines.append("The newest failing job log was empty.")
     lines.append("")
     if labels_added:
-        lines.append("Labels added: %s." % ", ".join(labels_added))
+        lines.append(
+            "Labels added: %s."
+            % ", ".join(safety.safe_text(label, 60) for label in labels_added)
+        )
     else:
         lines.append("Labels added: none.")
     if labels_missing:
         lines.append(
             "Labels skipped because they do not exist in this repo: %s."
-            % ", ".join(labels_missing)
+            % ", ".join(safety.safe_text(label, 60) for label in labels_missing)
         )
     return "\n".join(lines) + "\n"
 
 
 def write_log(lines, path):
-    """Write the plain log file. Raise OSError when it cannot be written."""
-    folder = os.path.dirname(os.path.abspath(path))
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + ("\n" if lines else ""))
+    """Write the plain log file in its requested path."""
+    safety.write_text_atomic(
+        path, "\n".join(lines) + ("\n" if lines else ""), label="repeat issue log"
+    )
 
 
 def main(argv=None, client=None, now=None):
-    parser = argparse.ArgumentParser(
+    parser = safety.PlainArgumentParser(
         description="Open issues for workflows that failed twice in the last week."
     )
     parser.add_argument("--contract", default=DEFAULT_CONTRACT)
     parser.add_argument("--causes", default=DEFAULT_CAUSES)
     parser.add_argument("--log", default=DEFAULT_LOG)
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % safety.one_line(error), file=sys.stderr)
+        return 1
+    try:
+        safety.ensure_distinct(
+            [
+                ("contract", args.contract),
+                ("causes", args.causes),
+                ("log", args.log),
+            ],
+            label="repeat issue output",
+        )
+    except ValueError as error:
+        print("Error: %s" % safety.one_line(error), file=sys.stderr)
+        return 1
 
     now = now or dt.datetime.now(dt.timezone.utc)
+    if not isinstance(now, dt.datetime):
+        print("Error: now must be a datetime", file=sys.stderr)
+        return 1
     if now.tzinfo is None:
         now = now.replace(tzinfo=dt.timezone.utc)
     now = now.astimezone(dt.timezone.utc)
@@ -583,18 +689,18 @@ def main(argv=None, client=None, now=None):
     log_lines = []
 
     def note(line):
-        log_lines.append(line)
+        log_lines.append(safety.safe_text(line, 400))
 
     try:
         contract = ecosystem_report.load_contract(args.contract)
     except (OSError, ValueError) as error:
-        note("Could not read the contract: %s" % reason(error))
-        contract = None
+        print("Error: Could not read the contract: %s" % safety.one_line(error, 300), file=sys.stderr)
+        return 1
     try:
         causes = load_causes(args.causes)
-    except OSError as error:
-        note("Could not read ci-causes.md: %s" % reason(error))
-        causes = []
+    except (OSError, ValueError) as error:
+        print("Error: Could not read ci-causes.md: %s" % safety.one_line(error, 300), file=sys.stderr)
+        return 1
 
     if client is None:
         token = os.environ.get("GH_TOKEN", "").strip() or os.environ.get(
@@ -602,116 +708,149 @@ def main(argv=None, client=None, now=None):
         ).strip()
         client = Client(token)
 
-    if contract is not None:
-        for repo in sorted(contract.get("repos") or {}):
+    for repo in sorted(contract.get("repos") or {}):
+        try:
+            raw_runs = ecosystem_report.failed_runs(client, repo, now)
+        except Exception as error:  # noqa: BLE001 - skip one unreadable repo
+            note("Skipped %s: %s" % (repo, reason(error)))
+            continue
+        runs = []
+        for raw_run in raw_runs:
             try:
-                runs = ecosystem_report.failed_runs(client, repo, now)
-            except Exception as error:  # noqa: BLE001 - skip one unreadable repo
-                note("Skipped %s: %s" % (repo, reason(error)))
-                continue
-            real_runs, quota_runs = split_quota_runs(client, repo, runs)
-            for run in quota_runs:
+                run_id = safety.positive_id(raw_run.get("id"), "run id")
+            except ValueError:
                 note(
-                    quota_failure.quota_skip_line(
-                        "%s %s run %s"
-                        % (
-                            repo,
-                            str(run.get("name") or run.get("path") or "unknown"),
-                            run.get("id"),
-                        )
+                    "Skipped %s run: invalid run id; must be a positive integer." % repo
+                )
+                continue
+            raw_time = raw_run.get("created_at") or raw_run.get("run_started_at") or ""
+            if ecosystem_report.parse_time(raw_time) is None:
+                note(
+                    "Skipped %s run %s: invalid run date." % (repo, run_id)
+                )
+                continue
+            clean_run = dict(raw_run)
+            clean_run["id"] = run_id
+            runs.append(clean_run)
+        real_runs, quota_runs = split_quota_runs(client, repo, runs)
+        for run in quota_runs:
+            note(
+                quota_failure.quota_skip_line(
+                    "%s %s run %s"
+                    % (
+                        repo,
+                        str(run.get("name") or run.get("path") or "unknown"),
+                        run.get("id"),
                     )
                 )
-            groups = group_failed_runs(real_runs)
-            eligible = [
-                (workflow, group)
-                for workflow, group in sorted(groups.items())
-                if len(group) >= MIN_FAILURES
-            ]
-            if not eligible:
+            )
+        groups = group_failed_runs(real_runs)
+        eligible = [
+            (workflow, group)
+            for workflow, group in sorted(groups.items())
+            if len(group) >= MIN_FAILURES
+        ]
+        if not eligible:
+            note(
+                "Checked %s: no workflow failed 2 or more times in the last 7 days."
+                % repo
+            )
+            continue
+        try:
+            issues = list_issues(client, repo)
+            all_labels = list_labels(client, repo)
+        except Exception as error:  # noqa: BLE001 - skip this repo with a line
+            note("Skipped %s: %s" % (repo, reason(error)))
+            continue
+        label_lookup = {name.lower(): name for name in all_labels}
+        labels_added = [
+            label_lookup[desired.lower()]
+            for desired in DESIRED_LABELS
+            if desired.lower() in label_lookup
+        ]
+        labels_missing = [
+            desired
+            for desired in DESIRED_LABELS
+            if desired.lower() not in label_lookup
+        ]
+        for workflow, group in eligible:
+            title = issue_title(workflow)
+            open_issue, recent_closed = existing_issue(issues, title, now)
+            if open_issue is not None:
+                number = open_issue.get("number", "?")
                 note(
-                    "Checked %s: no workflow failed 2 or more times in the last 7 days."
-                    % repo
+                    "Skipped %s %s: open issue #%s already exists."
+                    % (repo, workflow, safety.safe_text(number, 20) or "?")
                 )
                 continue
+            if recent_closed is not None:
+                number = recent_closed.get("number", "?")
+                note(
+                    "Skipped %s %s: closed issue #%s is from this week; not reopened."
+                    % (repo, workflow, safety.safe_text(number, 20) or "?")
+                )
+                continue
+            ordered = sorted(
+                group,
+                key=lambda run: (
+                    run_when(run),
+                    safety.positive_id(run.get("id"), "run id"),
+                ),
+                reverse=True,
+            )
+            newest, oldest = ordered[0], ordered[-1]
+            full_log, log_lines_for_body, log_error = newest_log(client, repo, newest)
+            cause, matched_by = closest_cause(
+                causes,
+                workflow,
+                newest.get("path") or "",
+                full_log or "",
+            )
+            body = render_body(
+                repo,
+                workflow,
+                group,
+                newest,
+                oldest,
+                full_log,
+                log_lines_for_body,
+                log_error,
+                cause,
+                matched_by,
+                labels_added,
+                labels_missing,
+            )
             try:
-                issues = list_issues(client, repo)
-                all_labels = list_labels(client, repo)
-            except Exception as error:  # noqa: BLE001 - skip this repo with a line
-                note("Skipped %s: %s" % (repo, reason(error)))
+                created = client.post(
+                    "/repos/%s/issues" % repo,
+                    {"title": title, "body": body, "labels": labels_added},
+                )
+            except Exception as error:  # noqa: BLE001 - log and keep going
+                note(
+                    "Skipped %s %s: could not open issue: %s"
+                    % (repo, workflow, reason(error))
+                )
                 continue
-            label_lookup = {name.lower(): name for name in all_labels}
-            labels_added = [
-                label_lookup[desired.lower()]
-                for desired in DESIRED_LABELS
-                if desired.lower() in label_lookup
-            ]
-            labels_missing = [
-                desired
-                for desired in DESIRED_LABELS
-                if desired.lower() not in label_lookup
-            ]
-            for workflow, group in eligible:
-                title = TITLE_FORMAT % workflow
-                open_issue, recent_closed = existing_issue(issues, title, now)
-                if open_issue is not None:
-                    note(
-                        "Skipped %s %s: open issue #%s already exists."
-                        % (repo, workflow, open_issue.get("number", "?"))
-                    )
-                    continue
-                if recent_closed is not None:
-                    note(
-                        "Skipped %s %s: closed issue #%s is from this week; not reopened."
-                        % (repo, workflow, recent_closed.get("number", "?"))
-                    )
-                    continue
-                ordered = sorted(group, key=run_when, reverse=True)
-                newest, oldest = ordered[0], ordered[-1]
-                full_log, log_lines, log_error = newest_log(client, repo, newest)
-                cause, matched_by = closest_cause(
-                    causes,
-                    workflow,
-                    newest.get("path") or "",
-                    full_log or "",
-                )
-                body = render_body(
-                    repo,
-                    workflow,
-                    group,
-                    newest,
-                    oldest,
-                    full_log,
-                    log_lines,
-                    log_error,
-                    cause,
-                    matched_by,
-                    labels_added,
-                    labels_missing,
-                )
+            number = created.get("number") if isinstance(created, dict) else None
+            url = created.get("html_url") if isinstance(created, dict) else ""
+            if number:
                 try:
-                    created = client.post(
-                        "/repos/%s/issues" % repo,
-                        {"title": title, "body": body, "labels": labels_added},
-                    )
-                except Exception as error:  # noqa: BLE001 - log and keep going
-                    note(
-                        "Skipped %s %s: could not open issue: %s"
-                        % (repo, workflow, reason(error))
-                    )
-                    continue
-                number = created.get("number") if isinstance(created, dict) else None
-                url = created.get("html_url") if isinstance(created, dict) else ""
-                label = "#%s" % number if number else "an issue"
-                note(
-                    "Opened %s for %s %s%s"
-                    % (label, repo, workflow, (": " + url) if url else ".")
-                )
+                    label = "#%d" % safety.positive_id(number, "issue number")
+                except ValueError:
+                    label = "an issue"
+            else:
+                label = "an issue"
+            suffix = (": " + safety.safe_text(url, 200)) if url else "."
+            note(
+                "Opened %s for %s %s%s"
+                % (label, repo, workflow, suffix)
+            )
 
     try:
         write_log(log_lines, args.log)
-    except OSError as error:
+    except (OSError, ValueError) as error:
         print(
-            "::error title=Repeat issue log not written::%s" % reason(error),
+            "Error: Repeat issue log not written: %s" % safety.one_line(error, 300),
             file=sys.stderr,
         )
         return 1

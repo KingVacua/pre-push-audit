@@ -39,6 +39,8 @@ import json
 import os
 import re
 import sys
+
+import report_safety as safety
 from decimal import Decimal
 
 CUSTOMERS_DIR = "customers"
@@ -90,14 +92,13 @@ def _read_customer(folder, path):
     fixed_section = False
     section = None
     try:
-        with open(path, encoding="utf-8") as handle:
-            lines = handle.read().splitlines()
-    except OSError as error:
+        lines = safety.read_text(path, label="README.md", allow_empty=True).splitlines()
+    except (OSError, ValueError) as error:
         return None, [
             {
                 "folder": folder,
                 "field": "README.md",
-                "message": "cannot read README.md: %s" % error,
+                "message": "cannot read README.md: %s" % safety.one_line(error),
             }
         ]
 

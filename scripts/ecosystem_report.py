@@ -37,10 +37,13 @@ import check_action_pin_agreement
 import check_workflow_state
 import customer_status
 import quota_failure
+import report_safety as safety
 import schedule_reliability
 import uptime
 
 API = "https://api.github.com"
+MAX_INPUT_BYTES = safety.MAX_INPUT_BYTES
+MAX_RESPONSE_BYTES = 4 * MAX_INPUT_BYTES
 BRANCH = "main"
 EXEMPTIONS_PATH = ".github/workflow-state-exemptions.txt"
 FAILED_WINDOW_DAYS = 7
@@ -84,8 +87,7 @@ def format_time(value):
 
 def reason_text(error):
     """One short line that says why a repository was not read."""
-    text = " ".join(str(error).split())
-    return (text or type(error).__name__)[:300]
+    return safety.reason_text(error, limit=300)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -113,14 +115,24 @@ class Client:
         request = urllib.request.Request(self.base + path, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                raw = response.read()
+                raw = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise ApiError(
+                    "the response for GET %s is larger than the %d-byte size limit"
+                    % (path, MAX_RESPONSE_BYTES)
+                )
+            try:
                 return json.loads(raw) if raw else {}
+            except ValueError as error:
+                raise ApiError("invalid JSON response on GET %s" % path) from error
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 raise NotFound("HTTP 404 on GET %s" % path) from error
             raise ApiError("HTTP %d on GET %s" % (error.code, path)) from error
+        except ApiError:
+            raise
         except Exception as error:  # noqa: BLE001 - a network error is a report line
-            raise ApiError("%s: %s" % (type(error).__name__, error)) from error
+            raise ApiError("%s: %s" % (type(error).__name__, reason_text(error))) from error
 
     def download(self, path):
         """Download a job log and return its bytes, following one redirect."""
@@ -136,7 +148,13 @@ class Client:
         opener = urllib.request.build_opener(_NoRedirect)
         try:
             with opener.open(request, timeout=30) as response:
-                return response.read()
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(body) > MAX_RESPONSE_BYTES:
+                raise ApiError(
+                    "job log on GET %s is larger than the %d-byte size limit"
+                    % (path, MAX_RESPONSE_BYTES)
+                )
+            return body
         except urllib.error.HTTPError as error:
             location = (error.headers or {}).get("Location")
             if error.code in (301, 302, 303, 307, 308) and location:
@@ -146,7 +164,13 @@ class Client:
                         target, headers={"User-Agent": "kingvacua-ecosystem-report"}
                     )
                     with urllib.request.urlopen(redirect, timeout=60) as response:
-                        return response.read()
+                        body = response.read(MAX_RESPONSE_BYTES + 1)
+                    if len(body) > MAX_RESPONSE_BYTES:
+                        raise ApiError(
+                            "job log on GET %s is larger than the %d-byte size limit"
+                            % (path, MAX_RESPONSE_BYTES)
+                        )
+                    return body
                 except Exception as redirect_error:  # noqa: BLE001
                     raise ApiError(
                         "job log download failed: %s" % reason_text(redirect_error)
@@ -165,12 +189,27 @@ def decode_content(item, label):
     content = item.get("content")
     if content is None:
         raise ApiError("%s has no content" % label)
-    if (item.get("encoding") or "base64") == "base64":
+    if not isinstance(content, str):
+        raise ApiError("%s content is not text" % label)
+    encoding = item.get("encoding") or "base64"
+    if not isinstance(encoding, str):
+        raise ApiError("%s encoding is not text" % label)
+    if encoding == "base64":
+        if len(content) > 2 * MAX_INPUT_BYTES:
+            raise ApiError("%s is larger than the %d-byte size limit" % (label, MAX_INPUT_BYTES))
         try:
-            return base64.b64decode(content).decode("utf-8")
-        except (ValueError, UnicodeDecodeError) as error:
-            raise ApiError("%s is not readable text (%s)" % (label, error)) from error
-    return str(content)
+            raw = base64.b64decode("".join(content.split()), validate=True)
+        except (TypeError, ValueError) as error:
+            raise ApiError("%s is not valid base64 (%s)" % (label, error)) from error
+        if len(raw) > MAX_INPUT_BYTES:
+            raise ApiError("%s is larger than the %d-byte size limit" % (label, MAX_INPUT_BYTES))
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise ApiError("%s is not readable UTF-8 text" % label) from error
+    if len(content.encode("utf-8", "replace")) > MAX_INPUT_BYTES:
+        raise ApiError("%s is larger than the %d-byte size limit" % (label, MAX_INPUT_BYTES))
+    return content
 
 
 def newest_main_run(client, repo):
@@ -184,12 +223,17 @@ def newest_main_run(client, repo):
         raise ApiError("the runs response for %s has no workflow_runs list" % repo)
     if not runs:
         return None
-    run = runs[0] if isinstance(runs[0], dict) else {}
+    if not isinstance(runs[0], dict):
+        raise ApiError("the newest run response for %s is not an object" % repo)
+    run = runs[0]
+    raw_time = run.get("created_at") or run.get("run_started_at") or ""
+    if parse_time(raw_time) is None:
+        raise ApiError("the newest run date/time for %s is missing or invalid" % repo)
     return {
-        "workflow": str(run.get("name") or run.get("path") or "unknown"),
-        "conclusion": str(run.get("conclusion") or run.get("status") or "unknown"),
-        "commit": str(run.get("head_sha") or "")[:7] or "unknown",
-        "time": run.get("created_at") or run.get("run_started_at") or "",
+        "workflow": safety.safe_text(run.get("name") or run.get("path") or "unknown", 120),
+        "conclusion": safety.safe_text(run.get("conclusion") or run.get("status") or "unknown", 60),
+        "commit": safety.safe_text(str(run.get("head_sha") or "")[:7] or "unknown", 20),
+        "time": raw_time,
     }
 
 
@@ -219,7 +263,10 @@ def failed_runs(client, repo, now):
         batch = data.get("workflow_runs") or []
         if not isinstance(batch, list):
             raise ApiError("the failed-runs response for %s has no workflow_runs list" % repo)
-        runs.extend(run for run in batch if isinstance(run, dict))
+        for run in batch:
+            if not isinstance(run, dict):
+                raise ApiError("the failed-runs response for %s has a run that is not an object" % repo)
+            runs.append(run)
         total = data.get("total_count")
         if not batch or len(batch) < 100:
             break
@@ -244,7 +291,8 @@ def summarize_failed_runs(client, repo, runs):
 
 def _failed_counts(runs):
     counts = collections.Counter(
-        str(run.get("name") or run.get("path") or "unknown") for run in runs
+        safety.safe_text(run.get("name") or run.get("path") or "unknown", 120)
+        for run in runs
     )
     return {
         "count": len(runs),
@@ -272,7 +320,7 @@ def open_dependabot_prs(client, repo):
             raise ApiError("the pull request response for %s is not a list" % repo)
         for pull in data:
             if not isinstance(pull, dict):
-                continue
+                raise ApiError("the pull request response for %s has an item that is not an object" % repo)
             login = str(((pull.get("user") or {}).get("login")) or "").lower()
             head_ref = str(((pull.get("head") or {}).get("ref")) or "").lower()
             if login.startswith("dependabot") or head_ref.startswith("dependabot/"):
@@ -293,7 +341,7 @@ def fetch_workflows(client, repo):
     files = {}
     for item in listing:
         if not isinstance(item, dict):
-            continue
+            raise ApiError("the workflow list for %s has an item that is not an object" % repo)
         if item.get("type") not in (None, "file"):
             continue
         path = str(item.get("path") or "")
@@ -488,13 +536,32 @@ def sort_key(row):
 
 def build_report(contract, client, now, customers_dir="customers"):
     """Build the JSON payload for every repository in the contract."""
+    if not isinstance(now, dt.datetime):
+        raise ValueError("now must be a datetime")
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
+    now = now.astimezone(dt.timezone.utc)
+    if not isinstance(contract, dict):
+        raise ValueError("the contract must be a JSON object")
+    repos = contract.get("repos")
+    if not isinstance(repos, dict) or not repos:
+        raise ValueError("the contract has no repos object with at least one repository")
+    clean_repos = {}
+    for repo in sorted(repos):
+        try:
+            clean = safety.validate_repo_name(repo)
+        except ValueError as error:
+            raise ValueError(str(error)) from error
+        if not isinstance(repos[repo], dict):
+            raise ValueError("repo %s must be an object" % repo)
+        clean_repos[clean] = repos[repo]
     reliability = ReliabilityCollector(now)
     rows = [
         collect_repo(client, repo, now, reliability=reliability)
-        for repo in sorted(contract.get("repos") or {})
+        for repo in sorted(clean_repos)
     ]
     rows.sort(key=sort_key)
-    today = now.date() if now.tzinfo is None else now.astimezone(dt.timezone.utc).date()
+    today = now.date()
     records, errors = customer_status.load_customers(customers_dir)
     customers = []
     report_month = today.strftime("%Y-%m")
@@ -504,26 +571,30 @@ def build_report(contract, client, now, customers_dir="customers"):
         missing_current_month = customer_status.missing_current_month(record, today)
         customers.append(
             {
-                "folder": record["folder"],
-                "repository": record["repository"],
+                "folder": safety.safe_text(record["folder"], 120),
+                "repository": safety.safe_text(record["repository"], 140),
                 "start_date": record["start_date"].isoformat(),
                 "fixes": record["fixes"],
                 "last_report": record["last_report"].isoformat() if record["last_report"] else None,
                 "report_month": report_month,
                 "missing_current_month": missing_current_month,
                 "overdue": customer_status.is_overdue(record, today) or missing_current_month,
-                "line": customer_status.format_line(record, today),
+                "line": safety.safe_text(customer_status.format_line(record, today), 400),
             }
         )
     return {
         "schema_version": 1,
-        "generated_at": now.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "branch": BRANCH,
         "repos": rows,
         "schedules": reliability.payload(),
         "customers": customers,
         "customer_errors": [
-            {"folder": error["folder"], "field": error["field"], "message": error["message"]}
+            {
+                "folder": safety.safe_text(error["folder"], 120),
+                "field": safety.safe_text(error["field"], 80),
+                "message": safety.safe_text(error["message"], 400),
+            }
             for error in errors
             if not customer_status.is_example_folder(error["folder"])
         ],
@@ -542,9 +613,9 @@ def render_markdown(payload):
         "",
     ]
     for row in rows:
-        lines.append("## %s" % row.get("repo", "unknown"))
+        lines.append("## %s" % safety.safe_text(row.get("repo", "unknown"), 140))
         if row.get("status") != "read":
-            lines.append("- Not read: %s" % row.get("reason", "unknown reason"))
+            lines.append("- Not read: %s" % safety.safe_text(row.get("reason", "unknown reason"), 300))
             lines.append("")
             continue
         newest = row.get("newest_run")
@@ -552,10 +623,10 @@ def render_markdown(payload):
             lines.append(
                 "- Newest main run: %s; commit %s; %s; workflow %s."
                 % (
-                    newest.get("conclusion") or "unknown",
-                    newest.get("commit") or "unknown",
+                    safety.safe_text(newest.get("conclusion") or "unknown", 60),
+                    safety.safe_text(newest.get("commit") or "unknown", 20),
                     format_time(newest.get("time")),
-                    newest.get("workflow") or "unknown",
+                    safety.safe_text(newest.get("workflow") or "unknown", 120),
                 )
             )
         else:
@@ -564,7 +635,10 @@ def render_markdown(payload):
         count = failed.get("count") or 0
         names = failed.get("workflows") or {}
         if count:
-            detail = ", ".join("%s (%d)" % (name, names[name]) for name in sorted(names))
+            detail = ", ".join(
+                "%s (%d)" % (safety.safe_text(name, 120), names[name])
+                for name in sorted(names)
+            )
             lines.append("- Failed runs on main in the last 7 days: %d (%s)." % (count, detail))
         else:
             lines.append("- Failed runs on main in the last 7 days: 0.")
@@ -573,7 +647,7 @@ def render_markdown(payload):
         quota_names = quota.get("workflows") or {}
         if quota_count:
             quota_detail = ", ".join(
-                "%s (%d)" % (name, quota_names[name])
+                "%s (%d)" % (safety.safe_text(name, 120), quota_names[name])
                 for name in sorted(quota_names)
             )
             lines.append(
@@ -595,7 +669,7 @@ def render_markdown(payload):
         else:
             parts = []
             for item in late:
-                name = item.get("workflow") or item.get("file") or "unknown"
+                name = safety.safe_text(item.get("workflow") or item.get("file") or "unknown", 120)
                 last = format_time(item.get("last_run")) if item.get("last_run") else "no scheduled run"
                 parts.append("%s (%s)" % (name, last))
             lines.append("- Scheduled workflows running late: %s." % ", ".join(parts))
@@ -612,7 +686,10 @@ def render_markdown(payload):
     for error in payload.get("customer_errors") or []:
         lines.append(
             "- %s: %s"
-            % (error.get("folder") or "unknown", error.get("message") or "invalid folder")
+            % (
+                safety.safe_text(error.get("folder") or "unknown", 120),
+                safety.safe_text(error.get("message") or "invalid folder", 400),
+            )
         )
     lines.append("")
     return "\n".join(lines).rstrip() + "\n"
@@ -620,58 +697,92 @@ def render_markdown(payload):
 
 def load_contract(path):
     """Read the repository names from the contract."""
-    with open(path, encoding="utf-8") as handle:
-        data = json.load(handle)
+    data = safety.read_json(path)
     repos = data.get("repos") if isinstance(data, dict) else None
     if not isinstance(repos, dict) or not repos:
         raise ValueError("%s has no repos object with at least one repository." % path)
+    for repo in sorted(repos):
+        try:
+            safety.validate_repo_name(repo)
+        except ValueError as error:
+            raise ValueError("%s: %s" % (path, error)) from error
+        if not isinstance(repos[repo], dict):
+            raise ValueError("%s: repo %s must be an object" % (path, repo))
     return data
 
 
 def write_text(path, text):
     """Write one report file and raise OSError when it cannot be written."""
-    folder = os.path.dirname(os.path.abspath(path))
-    os.makedirs(folder, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    safety.write_text_atomic(path, text)
 
 
 def main(argv=None, client=None, now=None):
-    parser = argparse.ArgumentParser(description="Write a weekly report on every repository.")
+    parser = safety.PlainArgumentParser(description="Write a weekly report on every repository.")
     parser.add_argument("--contract", default="contract/contract.json")
     parser.add_argument("--out-md", default="status/ecosystem-report.md")
     parser.add_argument("--out-json", default="status/ecosystem-report.json")
     parser.add_argument("--customers-dir", default="customers")
     parser.add_argument("--summary", default=os.environ.get("GITHUB_STEP_SUMMARY", ""))
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % safety.one_line(error), file=sys.stderr)
+        return 1
+    try:
+        safety.ensure_distinct(
+            [
+                ("contract", args.contract),
+                ("out-md", args.out_md),
+                ("out-json", args.out_json),
+                ("summary", args.summary),
+            ],
+            label="report output",
+        )
+        customers_real = os.path.realpath(os.path.abspath(args.customers_dir))
+        for role, path in (
+            ("--out-md", args.out_md),
+            ("--out-json", args.out_json),
+            ("--summary", args.summary),
+        ):
+            if not path:
+                continue
+            target_real = os.path.realpath(os.path.abspath(path))
+            try:
+                inside = os.path.commonpath([customers_real, target_real]) == customers_real
+            except ValueError:
+                inside = False
+            if inside:
+                raise ValueError(
+                    "%s must not overwrite customer input under %s"
+                    % (role, args.customers_dir)
+                )
+    except ValueError as error:
+        print("Error: Report not written: %s" % safety.one_line(error), file=sys.stderr)
+        return 1
 
     now = now or dt.datetime.now(dt.timezone.utc)
     try:
         contract = load_contract(args.contract)
     except (OSError, ValueError) as error:
-        print("::error title=Report not written::%s" % reason_text(error), file=sys.stderr)
+        print("Error: Report not written: %s" % safety.one_line(error, 300), file=sys.stderr)
         return 1
 
     if client is None:
         token = os.environ.get("GH_TOKEN", "").strip() or os.environ.get("GITHUB_TOKEN", "").strip()
         client = Client(token)
 
-    payload = build_report(contract, client, now, customers_dir=args.customers_dir)
-    markdown = render_markdown(payload)
     try:
+        payload = build_report(contract, client, now, customers_dir=args.customers_dir)
+        markdown = render_markdown(payload)
         write_text(args.out_md, markdown)
         write_text(args.out_json, json.dumps(payload, indent=2) + "\n")
-    except OSError as error:
-        print("::error title=Report not written::%s" % reason_text(error), file=sys.stderr)
+        if args.summary:
+            safety.append_text_atomic(args.summary, markdown)
+    except (OSError, ValueError) as error:
+        print("Error: Report not written: %s" % safety.one_line(error, 300), file=sys.stderr)
         return 1
 
     print(markdown)
-    if args.summary:
-        try:
-            with open(args.summary, "a", encoding="utf-8") as handle:
-                handle.write(markdown)
-        except OSError as error:
-            print("::warning::Could not write the step summary: %s" % reason_text(error), file=sys.stderr)
     return 0
 
 

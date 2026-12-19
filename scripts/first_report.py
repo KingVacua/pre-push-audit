@@ -29,7 +29,10 @@ import add_customer_from_request as onboarding
 import customer_dispatch
 import customer_scan
 import customer_trial
+import report_safety as safety
 
+MAX_INPUT_BYTES = safety.MAX_INPUT_BYTES
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REPORT_FILE = "FIRST-REPORT.md"
 SEVERITY_LABEL = {"high": "High", "medium": "Medium", "low": "Low"}
 SEVERITY_ORDER = {"low": 1, "medium": 2, "high": 3}
@@ -43,6 +46,17 @@ MONTHLY_LINE = (
 
 class FirstReportError(RuntimeError):
     """The customer folder or request cannot be used."""
+
+
+def parse_date_text(value):
+    """Return one strict YYYY-MM-DD date or raise ValueError plainly."""
+    text = str(value or "").strip()
+    if not DATE_RE.fullmatch(text):
+        raise ValueError("date must be YYYY-MM-DD")
+    try:
+        return dt.date.fromisoformat(text).isoformat()
+    except ValueError as error:
+        raise ValueError("date must be YYYY-MM-DD") from error
 
 
 def scan_repository(repository, client, date=None):
@@ -81,8 +95,7 @@ def worst_findings(result, limit=3):
 
 
 def _reason(error):
-    text = " ".join(str(error).split())
-    return text or type(error).__name__
+    return safety.reason_text(error, limit=300)
 
 
 def render_needs_access(repository, reason):
@@ -126,9 +139,9 @@ def _fix_first_text(result, worst):
         "After High findings, fix Medium findings, then Low advice."
         % (
             SEVERITY_LABEL.get(severity, severity.capitalize()),
-            top.get("file") or "",
+            safety.safe_text(top.get("file") or "", 200),
             int(top.get("line") or 0),
-            top.get("title") or "finding",
+            safety.safe_text(top.get("title") or "finding", 300),
             _why_text(severity),
         )
     )
@@ -164,7 +177,10 @@ def render_report(result):
         for item in unreadable:
             lines.append(
                 "- Could not read `%s`: %s."
-                % (item.get("path") or "unknown", item.get("reason") or "could not be read")
+                % (
+                    safety.safe_text(item.get("path") or "unknown", 200),
+                    safety.safe_text(item.get("reason") or "could not be read", 300),
+                )
             )
     lines.extend(
         [
@@ -188,8 +204,8 @@ def render_report(result):
                 "- %s: %s — `%s`, line %d."
                 % (
                     SEVERITY_LABEL.get(str(row.get("severity")), str(row.get("severity")).capitalize()),
-                    row.get("title") or "finding",
-                    row.get("file") or "",
+                    safety.safe_text(row.get("title") or "finding", 300),
+                    safety.safe_text(row.get("file") or "", 200),
                     int(row.get("line") or 0),
                 )
             )
@@ -209,42 +225,109 @@ def render_report(result):
     return "\n".join(lines)
 
 
+def _write_state(folder, state):
+    """Write one customer state file atomically inside the folder."""
+    if state not in onboarding.STATES:
+        raise FirstReportError("unknown customer state: %s" % state)
+    path = os.path.join(folder, onboarding.STATE_FILE)
+    try:
+        safety.write_text_atomic(path, state + "\n", label=path, root=folder)
+    except (OSError, ValueError) as error:
+        raise FirstReportError(str(error)) from error
+
+
+def _check_customer_inputs(folder):
+    """Refuse missing, symlinked, empty, binary, corrupt or huge README input."""
+    folder = os.path.abspath(folder)
+    if os.path.islink(folder):
+        raise FirstReportError("customer folder is a symlink; refusing to use it: %s" % folder)
+    if not os.path.isdir(folder):
+        raise FirstReportError("customer folder does not exist: %s" % folder)
+    readme_path = os.path.join(folder, "README.md")
+    if os.path.islink(readme_path):
+        raise FirstReportError("README.md is a symlink; refusing to read it: %s" % readme_path)
+    try:
+        safety.read_text(readme_path, label=readme_path, allow_empty=False)
+    except ValueError as error:
+        raise FirstReportError(str(error)) from error
+    return folder
+
+
+def _check_index(index_dir):
+    """Refuse a symlinked, corrupt, empty or huge customers index."""
+    index_path = os.path.join(index_dir, onboarding.INDEX_FILE)
+    if os.path.islink(index_path):
+        raise FirstReportError("customers index is a symlink; refusing to use it: %s" % index_path)
+    if os.path.exists(index_path):
+        try:
+            data = safety.read_json(index_path, label=index_path)
+        except ValueError as error:
+            raise FirstReportError(str(error)) from error
+        if not isinstance(data, dict):
+            raise FirstReportError("%s must be a JSON object" % index_path)
+
+
+def _refresh_index_safe(index_dir):
+    """Refresh the customer index without following a temp-file symlink."""
+    temp = os.path.join(index_dir, onboarding.INDEX_FILE + ".tmp")
+    if os.path.islink(temp):
+        raise FirstReportError(
+            "customers index temp path is a symlink; refusing to write: %s" % temp
+        )
+    try:
+        onboarding.refresh_index(index_dir)
+    except (OSError, ValueError, onboarding.RequestError) as error:
+        raise FirstReportError(str(error)) from error
+
+
 def update_readme(folder, date, counts):
     """Record the measured Day 1 findings and report date in the README."""
     path = os.path.join(folder, "README.md")
     try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-    except OSError as error:
-        raise FirstReportError("cannot read %s: %s" % (path, error)) from error
+        text = safety.read_text(path, label=path, allow_empty=True)
+    except ValueError as error:
+        raise FirstReportError(str(error)) from error
     replacement_day = "- Day 1 findings: %s" % customer_dispatch.format_findings(counts)
     replacement_last = "- Last monthly report: %s" % date
     if DAY_1_LINE.search(text):
         text = DAY_1_LINE.sub(lambda _m: replacement_day, text, count=1)
     if LAST_REPORT_LINE.search(text):
         text = LAST_REPORT_LINE.sub(lambda _m: replacement_last, text, count=1)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    try:
+        safety.write_text_atomic(path, text, label=path, root=folder)
+    except (OSError, ValueError) as error:
+        raise FirstReportError(str(error)) from error
 
 
 def run_first_report(folder, client, date=None, customers_dir=None):
     """Scan one customer folder and write its FIRST-REPORT.md and state."""
-    folder = os.path.abspath(folder)
-    if not os.path.isdir(folder):
-        raise FirstReportError("customer folder does not exist: %s" % folder)
+    folder = _check_customer_inputs(folder)
     repository = onboarding.repository_from_readme(folder)
-    when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
+    try:
+        when = parse_date_text(
+            date or dt.datetime.now(dt.timezone.utc).date().isoformat()
+        )
+    except ValueError as error:
+        raise FirstReportError(str(error)) from error
     report_path = os.path.join(folder, REPORT_FILE)
     index_dir = customers_dir or os.path.dirname(folder)
+    _check_index(index_dir)
 
     try:
         result = scan_repository(repository, client, date=when)
     except Exception as error:  # noqa: BLE001 - an unreadable repo is a clear state
         reason = _reason(error)
-        with open(report_path, "w", encoding="utf-8") as handle:
-            handle.write(render_needs_access(repository, reason))
-        onboarding.write_state(folder, onboarding.NEEDS_ACCESS)
-        onboarding.refresh_index(index_dir)
+        try:
+            safety.write_text_atomic(
+                report_path,
+                render_needs_access(repository, reason),
+                label=report_path,
+                root=folder,
+            )
+        except (OSError, ValueError) as write_error:
+            raise FirstReportError(str(write_error)) from write_error
+        _write_state(folder, onboarding.NEEDS_ACCESS)
+        _refresh_index_safe(index_dir)
         return {
             "repository": repository,
             "folder": folder,
@@ -255,11 +338,18 @@ def run_first_report(folder, client, date=None, customers_dir=None):
         }
 
     counts = customer_dispatch.finding_counts(result)
-    with open(report_path, "w", encoding="utf-8") as handle:
-        handle.write(render_report(result))
-    onboarding.write_state(folder, onboarding.READY)
+    try:
+        safety.write_text_atomic(
+            report_path,
+            render_report(result),
+            label=report_path,
+            root=folder,
+        )
+    except (OSError, ValueError) as error:
+        raise FirstReportError(str(error)) from error
+    _write_state(folder, onboarding.READY)
     update_readme(folder, when, counts)
-    onboarding.refresh_index(index_dir)
+    _refresh_index_safe(index_dir)
     return {
         "repository": repository,
         "folder": folder,
@@ -281,7 +371,7 @@ def _write_github_output(outcome):
 
 
 def main(argv=None, client=None, date=None):
-    parser = argparse.ArgumentParser(
+    parser = safety.PlainArgumentParser(
         description="Write the measured first report for one customer folder."
     )
     parser.add_argument(
@@ -305,23 +395,28 @@ def main(argv=None, client=None, date=None):
         default=None,
         help="report date as YYYY-MM-DD (default: today in UTC)",
     )
-    args = parser.parse_args(argv)
-    if args.folder and args.repository:
-        print("Refused: give one customer folder or one repository, not both.", file=sys.stderr)
-        return 2
     try:
-        when = date or args.date or dt.datetime.now(dt.timezone.utc).date().isoformat()
-        dt.date.fromisoformat(when)
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % safety.one_line(error), file=sys.stderr)
+        return 1
+    if args.folder and args.repository:
+        print("Error: give one customer folder or one repository, not both.", file=sys.stderr)
+        return 1
+    try:
+        when = parse_date_text(
+            date or args.date or dt.datetime.now(dt.timezone.utc).date().isoformat()
+        )
         if args.repository:
             repository = onboarding.clean_repository_address(args.repository)
             folder = onboarding.customer_folder(args.customers_dir, repository)
         elif args.folder:
             folder = args.folder
         else:
-            raise FirstReportError("Refused: give one customer folder or --repository.")
+            raise FirstReportError("give one customer folder or --repository")
     except (ValueError, onboarding.RequestError, FirstReportError) as error:
-        print(str(error), file=sys.stderr)
-        return 2
+        print("Error: %s" % safety.one_line(error), file=sys.stderr)
+        return 1
 
     if client is None:
         client = customer_trial.make_client()
@@ -333,8 +428,8 @@ def main(argv=None, client=None, date=None):
             customers_dir=args.customers_dir if args.repository else None,
         )
     except (OSError, ValueError, onboarding.RequestError, FirstReportError) as error:
-        print("first report: %s" % error, file=sys.stderr)
-        return 2
+        print("Error: %s" % safety.one_line(error), file=sys.stderr)
+        return 1
 
     if outcome["result"] is None:
         print(
