@@ -188,7 +188,7 @@ Did not work: copying only the Python file did not work because the committed wo
 
 Guard: P22
 
-Prevention (K-11): when the canonical `scripts/self_check.py` changes, copy it to every repository's `.github/self-check/self_check.py` and re-render every `.github/workflows/self-check.yml` from the new canonical template in the same change, keeping each repository's own cron lines. Never edit the canonical file to match an old copy, and never weaken the comparison to hide a stale copy.
+Prevention (K-11): when the canonical `scripts/self_check.py` changes, copy it to every repository's `.github/self-check/self_check.py` and re-render every `.github/workflows/self-check.yml` from the new canonical template in the same change, keeping each repository's own cron lines. From the drifted repository, the exact one-line fix is `cp ../pre-push-audit/scripts/self_check.py .github/self-check/self_check.py` and for the heal script `cp ../pre-push-audit/scripts/heal_missed_schedules.py .github/self-check/heal_missed_schedules.py`; keep the same mode and open one PR. Never edit the canonical file to match an old copy, and never weaken the comparison to hide a stale copy. If the copy has a local change the canonical file lacks, report it and leave it for Jermont's decision.
 
 ## 2026-12-16 - action pins drifted between workflow files (K-12) - VacuaInterval, VacuaInterval-RiftWardens, vacua-bridge, vacua-site
 
@@ -1299,7 +1299,7 @@ Did not work: leaving copies out of sync after the canonical hook change kept th
 
 Guard: P10
 
-Prevention (K-66): when the canonical `hooks/pre-push-audit.sh` changes, copy it to every repository in the same change (or roll it back together) and run `python3 scripts/check_hook_drift.py` / the workflow checker before pushing; never weaken P10 to hide a drifted copy. Drift can point either way: when a repository copy has stricter checks than canonical, promote that stricter copy into canonical before syncing.
+Prevention (K-66): when the canonical `hooks/pre-push-audit.sh` changes, copy it to every repository in the same change (or roll it back together) and run `python3 scripts/check_hook_drift.py` / the workflow checker before pushing; never weaken P10 to hide a drifted copy. From the drifted repository, the exact one-line fix is `cp ../pre-push-audit/hooks/pre-push-audit.sh hooks/pre-push-audit.sh`; keep the same mode and open one PR. Drift can point either way: when a repository copy has stricter checks than canonical, promote that stricter copy into canonical before syncing, unless the copy has a local change the canonical lacks; then report it and leave it for Jermont's decision.
 
 ## 2026-12-18 - site payload fixture was stale after a public intake change (K-67) - pre-push-audit
 

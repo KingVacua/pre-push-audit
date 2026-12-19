@@ -146,7 +146,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `status/contract-state.json` | The shared state: every open need and a short message per reader |
 | `scripts/uptime.py` | Reads every repo's own status file and writes one report; no token |
 | `scripts/self_check.py` | One repo heals itself with its own token; also renders that workflow |
-| `.github/workflows/check-workflows.yml` | Nightly run of rules P1–P20, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47, P48, P49, P50, P51, P52, P53, P54, P55 and P56 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the nightly schedule only |
+| `.github/workflows/check-workflows.yml` | Twice-daily run (03:23 and 15:23 UTC) of rules P1–P20, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47, P48, P49, P50, P51, P52, P53, P54, P55 and P56 (`check_all.py`) on every KingVacua repo, plus P10, P21, P22, P23, P24, P25, P27, P28, P33, P34, P35 and P36; P26 runs on the schedule only; copy drift prints one plain `Copy drift:` line per drifted repository |
 | `.github/workflows/site-payload-drift.yml` | Daily live site payload check — runs every day at 14:27 UTC (08:27 America/Chicago), on each push to `main`, and by hand; runs `scripts/check_site_payload.py --live`, compares the public `KingVacua/vacua-site` `app/intake.py` at `main` with the pinned fixture and customer intake, fails the run on a stale fixture or payload mismatch, and tracks one issue assigned to KingVacua titled `Site payload drift found (YYYY-MM-DD)` with marker `site-payload-drift`; comments only when facts change, comments on and closes the open issue when the check passes, writes no file, uses this repository's own `GITHUB_TOKEN` only in the issue job, and stays separate from the blocking workflow checker |
 | `.github/workflows/weekly-audit.yml` | Monday run of the checker, the contract and the achievement calculator on all 18 repos; writes `reports/weekly-audit.md` and `reports/achievements.md` in the run and keeps one issue |
 | `.github/workflows/heartbeat.yml` | Uptime report every 15 minutes; no token, no secret |
@@ -199,6 +199,10 @@ against that repo's committed `.github/workflows/self-check.yml`, and requires t
 for every repo the contract marks with the `self-check` need. A repo without
 `.github/workflows/self-check.yml`, `.github/self-check/self_check.py` or the contract
 `self-check` need skips an app-only `scripts/self_check.py` (K-40).
+The scheduled workflow checker runs twice a day (03:23 and 15:23 UTC) and prints one plain
+`Copy drift: <repo> ...` line for each repository flagged by P10, P21 or P22. Exact one-line
+`cp` fixes for each drifted file are in `docs/SERVICE-RUNBOOK.md` under `## Drifted copies`;
+`tests/test_copy_drift_schedule.py` fails if the schedule, a comparison or the plain lines are removed.
 P23 is in `scripts/check_ci_audit_drift.py`; it compares every action pin in a repo's root
 `ci-audit.yml` with the pins for the same action in its `.github/workflows/*.yml` files, so the
 root template cannot go stale when Dependabot updates a canonical workflow.

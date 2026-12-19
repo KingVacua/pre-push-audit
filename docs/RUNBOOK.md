@@ -117,7 +117,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: stale self-check template copies failed the canonical comparison.
 - Check first: 1) Open run 49691754159 (workflow `workflow checker`, step `Check every repository`). 2) Check `scripts/self_check.py`, `.github/self-check/self_check.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/self_check.py`, `.github/self-check/self_check.py`, `.github/workflows/self-check.yml`, `self-check.yml`
+- Fix in repo: `scripts/self_check.py`, `.github/self-check/self_check.py`, `.github/workflows/self-check.yml`, `.github/self-check/heal_missed_schedules.py` and 1 more in the entry
 - Can it wait: ask Buffy
 
 ### K-12 - action pins drifted between workflow files
