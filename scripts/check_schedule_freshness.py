@@ -41,13 +41,25 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-import check_workflows
+from workflow_text import (
+    PlainArgumentParser,
+    WorkflowParseError,
+    WorkflowReadError,
+    flow_root_state,
+    load_yaml,
+    read_workflow_file,
+    short_text,
+    workflow_scan,
+)
 
 RULE = "P26"
 WORKFLOW_DIR = os.path.join(".github", "workflows")
 API = "https://api.github.com"
 TOKEN_ENV = "GH_TOKEN"
 USER_AGENT = "kingvacua-pre-push-audit"
+MAX_INPUT_BYTES = 1024 * 1024
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+MIN_TIME = dt.datetime(2000, 1, 1, tzinfo=dt.timezone.utc)
 
 
 class LimitReached(RuntimeError):
@@ -204,15 +216,23 @@ def _workflow_name(doc, filename):
 
 def scheduled_workflows(root):
     """Every workflow with a `schedule` trigger, grouped one per workflow file."""
-    folder = os.path.join(root, WORKFLOW_DIR)
-    if not os.path.isdir(folder):
-        return []
+    if not os.path.isdir(root):
+        raise ValueError("repository root %s is not a directory" % root)
+    paths, problems = workflow_scan(root)
     out = []
-    for filename in sorted(os.listdir(folder)):
-        if not filename.endswith((".yml", ".yaml")):
-            continue
+    for rel, problem in problems:
+        out.append({
+            "file": os.path.basename(rel),
+            "rel": rel,
+            "path": rel,
+            "name": os.path.basename(rel),
+            "line": 1,
+            "crons": [],
+            "parse_error": problem,
+        })
+    for path in sorted(paths):
+        filename = os.path.basename(path)
         rel = WORKFLOW_DIR.replace(os.sep, "/") + "/" + filename
-        path = os.path.join(folder, filename)
         item = {
             "file": filename,
             "rel": rel,
@@ -223,11 +243,15 @@ def scheduled_workflows(root):
             "parse_error": None,
         }
         try:
-            with open(path, encoding="utf-8") as handle:
-                text = handle.read()
-            doc = check_workflows.load_yaml(text)
-        except Exception as error:  # noqa: BLE001 - one bad YAML file must not stop the check
-            item["parse_error"] = "%s: %s" % (type(error).__name__, error)
+            text = read_workflow_file(path)
+            if "\x00" in text:
+                raise ValueError("workflow contains a NUL byte")
+            is_flow, flow_problem = flow_root_state(text)
+            if is_flow and flow_problem:
+                raise ValueError(flow_problem)
+            doc = load_yaml(text, strict=True)
+        except (WorkflowReadError, WorkflowParseError, ValueError, OSError) as error:
+            item["parse_error"] = short_text(error, 180)
             out.append(item)
             continue
         item["name"] = _workflow_name(doc, filename)
@@ -241,8 +265,11 @@ def scheduled_workflows(root):
             for index, entry in enumerate(node):
                 if not isinstance(entry, dict) or "cron" not in entry:
                     continue
-                cron = str(entry.get("cron", "")).strip().strip("'\"")
-                if not cron:
+                raw_cron = entry.get("cron")
+                if not isinstance(raw_cron, str):
+                    continue
+                cron = raw_cron.strip().strip("'\"")
+                if not cron or cron in crons:
                     continue
                 crons.append(cron)
                 lines.append(
@@ -251,12 +278,17 @@ def scheduled_workflows(root):
                         doc.line(("on", "schedule"), doc.line(("on",), 1)),
                     )
                 )
+        elif isinstance(node, dict) and isinstance(node.get("cron"), str):
+            cron = node["cron"].strip().strip("'\"")
+            if cron:
+                crons.append(cron)
         item["crons"] = crons
         if lines:
             item["line"] = int(lines[0])
         else:
             item["line"] = int(doc.line(("on", "schedule"), doc.line(("on",), 1)))
         out.append(item)
+    out.sort(key=lambda entry: entry["rel"])
     return out
 
 
@@ -297,6 +329,8 @@ class Client:
         try:
             with self.opener(request, timeout=30) as response:
                 raw = response.read()
+                if len(raw) > MAX_RESPONSE_BYTES:
+                    raise ApiError("response is larger than the size limit")
         except urllib.error.HTTPError as error:
             headers = error.headers or {}
             body = ""
@@ -325,12 +359,16 @@ class Client:
             raise ApiError("network error: %s" % getattr(error, "reason", error))
         try:
             text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
+            if not isinstance(text, str):
+                raise ValueError("response is not text")
             return json.loads(text) if text else {}
+        except ApiError:
+            raise
         except Exception as error:  # noqa: BLE001 - a bad response is unknown, not a crash
-            raise ApiError("invalid JSON response: %s" % error)
+            raise ApiError("invalid JSON response: %s" % short_text(error, 120))
 
 
-def _parse_time(value):
+def _parse_time(value, now=None):
     if not isinstance(value, str) or not value.strip():
         return None
     text = value.strip()
@@ -342,10 +380,15 @@ def _parse_time(value):
         return None
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=dt.timezone.utc)
-    return moment.astimezone(dt.timezone.utc)
+    moment = moment.astimezone(dt.timezone.utc)
+    if moment < MIN_TIME:
+        return None
+    if now is not None and moment > now + dt.timedelta(minutes=1):
+        return None
+    return moment
 
 
-def _newest_completed_time(payload):
+def _newest_completed_time(payload, now=None):
     """Return (time, reason) for the newest completed run in an API payload."""
     if not isinstance(payload, dict) or not isinstance(payload.get("workflow_runs"), list):
         raise ApiError("response has no workflow_runs list")
@@ -354,15 +397,27 @@ def _newest_completed_time(payload):
         return None, "no completed run on main"
     newest = None
     unreadable = False
+    seen_ids = set()
     for run in runs:
         if not isinstance(run, dict):
             unreadable = True
             continue
+        run_id = run.get("id")
+        if run_id is not None:
+            if isinstance(run_id, bool) or not isinstance(run_id, (int, str)) or not str(run_id).strip():
+                unreadable = True
+                continue
+            key = str(run_id).strip()
+            if key in seen_ids:
+                continue
+            seen_ids.add(key)
         when = None
         for key in ("created_at", "run_started_at", "updated_at"):
-            when = _parse_time(run.get(key))
-            if when is not None:
-                break
+            value = run.get(key)
+            if value not in (None, ""):
+                when = _parse_time(value, now)
+                if when is not None:
+                    break
         if when is None:
             unreadable = True
             continue
@@ -446,14 +501,15 @@ def evaluate(root, repo_name="", *, now=None, token=None, client=None):
     results = []
     for index, schedule in enumerate(workflows):
         if schedule.get("parse_error"):
-            results.append(
-                _unknown(
-                    schedule,
-                    repo_name,
-                    "workflow could not be read: %s" % schedule["parse_error"],
-                    token_available=api_available,
-                )
+            record = _unknown(
+                schedule,
+                repo_name,
+                "workflow could not be read: %s" % schedule["parse_error"],
+                token_available=api_available,
+                api_failed=True,
+                as_finding=True,
             )
+            results.append(record)
             continue
         if not schedule["crons"]:
             results.append(
@@ -512,7 +568,7 @@ def evaluate(root, repo_name="", *, now=None, token=None, client=None):
 
         try:
             payload = client.newest_completed(repo_name, schedule["file"])
-            newest, reason = _newest_completed_time(payload)
+            newest, reason = _newest_completed_time(payload, now)
         except LimitReached as error:
             reason = str(error)
             record = _unknown(
@@ -624,7 +680,7 @@ def notice_lines(records):
         notice = record.get("notice")
         if notice:
             lines.append(notice)
-    return lines
+    return sorted(lines)
 
 
 def check_findings(root, repo_name="", *, now=None, token=None, client=None):
@@ -646,26 +702,32 @@ def check(root, repo_name="", *, now=None, token=None, client=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = PlainArgumentParser(
         description="Check that every scheduled workflow has a recent completed run."
     )
     parser.add_argument("repo", help="path to a repository checkout")
     parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % short_text(error, 240), file=sys.stderr)
+        return 1
 
     root = os.path.abspath(args.repo)
     if not os.path.isdir(root):
-        print("not a directory: %s" % root, file=sys.stderr)
-        return 2
+        print("Error: %s: is not a directory" % args.repo, file=sys.stderr)
+        return 1
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
     try:
         records = evaluate(root, repo_name)
+    except ValueError as error:
+        print("Error: %s" % short_text(error, 300), file=sys.stderr)
+        return 1
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
-        traceback.print_exc()
         print(failed(error))
         print("1 findings")
         return 1
-    findings = [record["finding"] for record in records if record.get("finding")]
+    findings = sorted((record["finding"] for record in records if record.get("finding")), key=lambda item: (item[0], item[1], item[2], item[3]))
     for value in findings:
         print(format_finding(value))
     for line in notice_lines(records):

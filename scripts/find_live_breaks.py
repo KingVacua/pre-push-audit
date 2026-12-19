@@ -47,8 +47,13 @@ import urllib.parse
 import urllib.request
 
 import quota_failure
+from workflow_text import PlainArgumentParser, short_text
 
 API = "https://api.github.com"
+MAX_INPUT_BYTES = 1024 * 1024
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+RUN_ID_RE = re.compile(r"^[0-9]{1,30}$")
+SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_REPOS = os.path.join(HERE, "..", "uptime", "repos.txt")
 DEFAULT_REPO = "KingVacua/pre-push-audit"
@@ -68,7 +73,7 @@ class ApiError(Exception):
 
 
 def _one_line(value):
-    return " ".join(str(value or "").split())
+    return short_text(value, 300)
 
 
 def reason_text(error):
@@ -84,17 +89,27 @@ def query(params):
 
 def read_repos(path):
     """Read `owner/name` repositories from a file, skipping comments and blanks."""
-    with open(path, encoding="utf-8") as handle:
-        lines = handle.read().splitlines()
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(MAX_INPUT_BYTES + 1)
+    except OSError as error:
+        raise ValueError("repository file %s cannot be read (%s)" % (path, error.strerror or error))
+    if len(raw) > MAX_INPUT_BYTES:
+        raise ValueError("repository file %s is larger than the %d-byte size limit" % (path, MAX_INPUT_BYTES))
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("repository file %s is not valid UTF-8 text" % path)
+    lines = text.splitlines()
     repos = []
     seen = set()
     bad = []
-    for raw in lines:
-        line = raw.strip()
+    for raw_line in lines:
+        line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
-        if not NAME.match(line):
-            bad.append(line)
+        if len(line) > 200 or not NAME.match(line):
+            bad.append(short_text(line, 80))
             continue
         if line not in seen:
             seen.add(line)
@@ -102,7 +117,7 @@ def read_repos(path):
     if bad:
         raise ValueError(
             "repository file %s has a name that is not `owner/name`: %s"
-            % (path, ", ".join(bad))
+            % (path, ", ".join(bad[:5]))
         )
     if not repos:
         raise ValueError("repository file %s has no repositories" % path)
@@ -111,61 +126,65 @@ def read_repos(path):
 
 def is_live_break(run, head_sha):
     """True only when one failed completed run on main is on the current head."""
-    if not isinstance(run, dict):
+    if not isinstance(run, dict) or not isinstance(head_sha, str):
         return False
     branch = run.get("head_branch")
-    if branch is not None and str(branch) != BRANCH:
+    if branch is not None and (not isinstance(branch, str) or branch != BRANCH):
         return False
     status = run.get("status")
-    if status is not None and str(status) != "completed":
+    if status is not None and (not isinstance(status, str) or status != "completed"):
         return False
-    conclusion = str(run.get("conclusion") or "").lower()
-    if conclusion not in FAILED_CONCLUSIONS:
+    conclusion = run.get("conclusion")
+    if not isinstance(conclusion, str) or conclusion.lower() not in FAILED_CONCLUSIONS:
         return False
-    current = str(head_sha or "").strip()
-    run_sha = str(run.get("head_sha") or "").strip()
-    return bool(current and run_sha and run_sha == current)
+    current = head_sha.strip()
+    run_sha = run.get("head_sha")
+    return bool(isinstance(run_sha, str) and SHA_RE.match(current) and run_sha.strip() == current)
 
 
 def is_green_run(run, head_sha):
     """True when one completed success run is on the current head of main."""
-    if not isinstance(run, dict):
+    if not isinstance(run, dict) or not isinstance(head_sha, str):
         return False
     branch = run.get("head_branch")
-    if branch is not None and str(branch) != BRANCH:
+    if branch is not None and (not isinstance(branch, str) or branch != BRANCH):
         return False
     status = run.get("status")
-    if status is not None and str(status) != "completed":
+    if status is not None and (not isinstance(status, str) or status != "completed"):
         return False
-    conclusion = str(run.get("conclusion") or "").lower()
-    if conclusion not in GREEN_CONCLUSIONS:
+    conclusion = run.get("conclusion")
+    if not isinstance(conclusion, str) or conclusion.lower() not in GREEN_CONCLUSIONS:
         return False
-    current = str(head_sha or "").strip()
-    run_sha = str(run.get("head_sha") or "").strip()
-    return bool(current and run_sha and run_sha == current)
+    current = head_sha.strip()
+    run_sha = run.get("head_sha")
+    return bool(isinstance(run_sha, str) and SHA_RE.match(current) and run_sha.strip() == current)
 
 
 def workflow_name(run):
     """Return the workflow name for one run."""
-    value = (
-        run.get("name")
-        or run.get("workflow_name")
-        or run.get("path")
-        or "unknown workflow"
-    )
+    value = None
+    for key in ("name", "workflow_name", "path"):
+        candidate = run.get(key) if isinstance(run, dict) else None
+        if isinstance(candidate, str) and candidate.strip():
+            value = candidate
+            break
     return _one_line(value) or "unknown workflow"
 
 
 def run_id_of(run):
     """Return the run id as a string, or raise ApiError when it is missing."""
-    value = run.get("id")
-    if value is None or str(value).strip() == "":
-        url = str(run.get("html_url") or "")
+    value = run.get("id") if isinstance(run, dict) else None
+    if isinstance(value, bool):
+        value = None
+    text = str(value).strip() if value is not None else ""
+    if not text:
+        url = str(run.get("html_url") or "") if isinstance(run, dict) else ""
         match = RUN_URL_IN_BODY.search(url)
         if match:
-            return match.group(1)
-        raise ApiError("the run for %s has no id" % (run.get("name") or "unknown"))
-    return str(value).strip()
+            text = match.group(1)
+    if not RUN_ID_RE.match(text):
+        raise ApiError("the run for %s has no readable id" % workflow_name(run))
+    return text
 
 
 def run_url(repo, run):
@@ -188,13 +207,15 @@ def issue_marker(repo):
 
 def issue_run_id(issue):
     """Return the run id stored on an old live-break issue, or None."""
-    body = str(issue.get("body") or "")
+    body = str(issue.get("body") or "") if isinstance(issue, dict) else ""
     match = RUN_MARKER_IN_BODY.search(body)
     if match:
-        return match.group(1)
+        candidate = match.group(1)
+        return candidate if RUN_ID_RE.match(candidate) else None
     match = RUN_URL_IN_BODY.search(body)
     if match:
-        return match.group(1)
+        candidate = match.group(1)
+        return candidate if RUN_ID_RE.match(candidate) else None
     return None
 
 
@@ -272,11 +293,13 @@ class Client:
         )
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                body = response.read()
+                body = response.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as error:
             raise ApiError("HTTP %d on %s %s" % (error.code, method, path)) from error
         except Exception as error:  # noqa: BLE001 - one plain error line
             raise ApiError("%s: %s" % (type(error).__name__, error)) from error
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise ApiError("response on %s %s is larger than the size limit" % (method, path))
         try:
             return json.loads(body) if body else {}
         except ValueError as error:
@@ -299,7 +322,10 @@ class Client:
         opener = urllib.request.build_opener(_NoRedirect)
         try:
             with opener.open(request, timeout=30) as response:
-                return response.read()
+                raw = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(raw) > MAX_RESPONSE_BYTES:
+                    raise ApiError("job log on GET %s is larger than the size limit" % path)
+                return raw
         except urllib.error.HTTPError as error:
             location = (error.headers or {}).get("Location")
             if error.code in (301, 302, 303, 307, 308) and location:
@@ -309,12 +335,19 @@ class Client:
                         target, headers={"User-Agent": "kingvacua-live-breaks"}
                     )
                     with urllib.request.urlopen(redirect, timeout=60) as response:
-                        return response.read()
+                        raw = response.read(MAX_RESPONSE_BYTES + 1)
+                        if len(raw) > MAX_RESPONSE_BYTES:
+                            raise ApiError("job log download is larger than the size limit")
+                        return raw
+                except ApiError:
+                    raise
                 except Exception as redirect_error:  # noqa: BLE001
                     raise ApiError(
                         "job log download failed: %s" % reason_text(redirect_error)
                     ) from redirect_error
             raise ApiError("HTTP %d on GET %s" % (error.code, path)) from error
+        except ApiError:
+            raise
         except Exception as error:  # noqa: BLE001 - one plain error line
             raise ApiError("%s: %s" % (type(error).__name__, error)) from error
 
@@ -330,8 +363,9 @@ def current_head(client, repo):
     data = client.get("/repos/%s/commits/%s" % (repo, BRANCH))
     if not isinstance(data, dict):
         raise ApiError("the main commit response for %s is not an object" % repo)
-    sha = str(data.get("sha") or "").strip()
-    if not sha:
+    raw = data.get("sha")
+    sha = raw.strip() if isinstance(raw, str) else ""
+    if not SHA_RE.match(sha):
         raise ApiError("the main commit response for %s has no sha" % repo)
     return sha
 
@@ -418,10 +452,12 @@ def list_issues(client, repo):
 def find_marker_issue(issues, repo):
     """Return (open issue, closed issue) carrying one repository's marker."""
     marker = issue_marker(repo)
+    pattern = re.compile(r"(?<![A-Za-z0-9_.\-/])" + re.escape(marker) + r"(?![A-Za-z0-9_.\-/])")
     matches = [
         issue
         for issue in issues
-        if isinstance(issue, dict) and marker in str(issue.get("body") or "")
+        if isinstance(issue, dict)
+        and pattern.search(str(issue.get("body") or ""))
     ]
     open_issue = next(
         (
@@ -480,6 +516,7 @@ def collect_repo(client, repo):
         "quota_run": quota_run,
         "quota_line": quota_line,
         "green_run": green_run,
+        "head_has_run": newest_on_head is not None,
         "failed_jobs": jobs,
     }
 
@@ -538,7 +575,15 @@ def process_state(client, target_repo, state, dry_run=False):
             )
         if closed_issue is not None:
             old_run_id = issue_run_id(closed_issue)
-            if old_run_id is not None and str(old_run_id) == new_run_id:
+            if old_run_id is None:
+                return (
+                    [
+                        "%s: issue %s is closed and has no recorded run id; not reopened."
+                        % (repo, issue_label(closed_issue))
+                    ],
+                    "closed-unknown",
+                )
+            if str(old_run_id) == new_run_id:
                 return (
                     [
                         "%s: issue %s is closed for this run; not reopened."
@@ -643,11 +688,16 @@ def process_state(client, target_repo, state, dry_run=False):
             ],
             "open-waiting",
         )
+    if not state.get("head_has_run"):
+        return (
+            ["%s: no live break; main head is not green: no completed run on the head." % repo],
+            "none",
+        )
     return (["%s: no live break." % repo], "none")
 
 
 def main(argv=None, client=None):
-    parser = argparse.ArgumentParser(
+    parser = PlainArgumentParser(
         description="Find failed runs on the current head of main and open issues."
     )
     parser.add_argument(
@@ -666,20 +716,24 @@ def main(argv=None, client=None):
         action="store_true",
         help="print what it would do and write no issues or comments",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % short_text(error, 240), file=sys.stderr)
+        return 1
 
     try:
         repos = read_repos(args.repos)
     except (OSError, ValueError) as error:
-        print("live breaks: %s" % reason_text(error), file=sys.stderr)
-        return 2
+        print("Error: %s" % reason_text(error), file=sys.stderr)
+        return 1
     target_repo = str(args.repo or "").strip()
     if not NAME.match(target_repo):
         print(
-            "live breaks: --repo must be owner/name, got %s" % target_repo,
+            "Error: --repo must be owner/name, got %s" % short_text(target_repo, 120),
             file=sys.stderr,
         )
-        return 2
+        return 1
 
     if client is None:
         token = os.environ.get("GITHUB_TOKEN", "").strip() or os.environ.get(
@@ -687,7 +741,7 @@ def main(argv=None, client=None):
         ).strip()
         if not token:
             print(
-                "live breaks: GITHUB_TOKEN is not set. The live breaks script needs "
+                "Error: GITHUB_TOKEN is not set. The live breaks script needs "
                 "this repository's own token.",
                 file=sys.stderr,
             )

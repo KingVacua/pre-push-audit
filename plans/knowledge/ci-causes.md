@@ -1320,3 +1320,23 @@ Did not work: keeping the old pinned fixture made the live check fail on every p
 Guard: manual - the live `site-payload-drift` workflow runs `scripts/check_site_payload.py --live` on each push to `main` and daily; the owner must refresh the pinned fixture with the `docs/SERVICE-RUNBOOK.md` steps.
 
 Prevention (K-67): after a public change to `KingVacua/vacua-site` `app/intake.py`, refresh the pinned fixture and `config/site_payload.json` commit/blob pin in the same change, then run `python3 scripts/check_site_payload.py --live`; never weaken the live check to hide drift.
+
+## 2026-12-19 - keeper scripts trusted bad inputs and could look clean on empty data (K-68) - pre-push-audit
+
+Seen: 2026-12-19
+
+Symptom: the 24/7 keeper scripts could crash, write outside their checkout, duplicate a heal, or report a quiet or green result on bad or empty data.
+
+Status: closed.
+
+Cause (K-68): an adversarial review of the eight keeper scripts found unsafe file reads and state handling. Workflow, state, contract, status, repository-list and table files had no size cap, symlink boundary or UTF-8 check. Corrupt state could be read as empty, future and epoch-0 timestamps were accepted, duplicate runs and workflows were not consistently deduped, `find_live_breaks.py` printed `no live break` with no head run and matched issue markers by prefix, `uptime.py` accepted empty or mismatched status files as `ok`, and all eight scripts used stock `argparse`. Possible causes checked: (1) hostile or corrupt inputs; (2) writes escaping the checkout; (3) green output on empty data; (4) argument errors from stock `argparse`. Evidence picks all four: temporary fixtures reproduced each shape without network access.
+
+Evidence: `tests/test_keeper_hardening.py` reproduces bad flags and missing values for all eight scripts, corrupt/empty/wrong-type/future/epoch-0 state and JSON, outside symlinks, oversized and non-UTF-8 workflows, duplicate crons, duplicate runs and cron entries, prefix marker collisions, a closed issue without a run id, a missing head run, and two `PYTHONHASHSEED` values for output stability. The full unittest suite and `check_all.py` stay green.
+
+Fixed by: each script now reads files with a size cap, symlink boundary and UTF-8 check and prints one plain `Error:` line naming the file. State and JSON shapes and timestamps are validated, duplicate workflows and runs are skipped with one line, writes are atomic inside the checkout, heal never duplicates a dispatch, empty or mismatched uptime and live-break data is never green, findings and notices are sorted, and bad flags exit 1 with one plain line. Added the audit at `docs/audits/keeper-scripts-hardening.md` and `tests/test_keeper_hardening.py`. Canonical `self_check.py` and `heal_missed_schedules.py` copies are synced in this repository; no check was weakened and no other workflow was changed.
+
+Did not work: tolerating corrupt state as empty could dispatch a healed workflow again; trusting empty API data or prefix markers could hide a missing run; stock `argparse` printed a usage dump instead of one plain error.
+
+Guard: P46 and P22
+
+Prevention (K-68): keeper scripts read every input with a bounded, root-contained, UTF-8 safe reader and refuse or skip bad data with one plain line naming the file. They never write outside their checkout, never repeat a heal, never report green on empty or missing data, sort their findings, and keep fake-transport tests for bad flags and hostile inputs. Run `python3 -m unittest tests.test_keeper_hardening -v`, the full unittest suite, `check_all.py` and `check_doc_commands.py` after changing a keeper script, and sync canonical self-check copies to every self-check repository so P22 stays green.

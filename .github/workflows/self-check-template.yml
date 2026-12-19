@@ -1,38 +1,33 @@
-# Purpose: Apply the keeper hardening patch on the feature branch, then restore this file.
+# Purpose: Compare the rendered self-check template with the committed workflow.
 # State: live
-name: keepers apply
+# Fails when the committed self-check.yml is not what the self-check template
+# renders. The template writes the workflow from two cron lines. This check
+# reads those lines from the committed file, renders the workflow again and
+# compares the two texts. A template change without a new render, or a hand
+# edit of the workflow, fails here. This repo holds two copies of the template,
+# and both must render the same workflow.
+name: self-check template
+
 on:
-  workflow_dispatch:
-permissions: {}
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-check-template-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  apply:
-    permissions:
-      contents: write
+  render:
+    name: Render the template and compare
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: status-writers-main
-      cancel-in-progress: false
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Apply patch and push
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -Eeuo pipefail
-          git config user.name freebuff
-          git config user.email freebuff@invalid
-          cat status/keeper-payload-*.b64 | base64 -d | gzip -d > /tmp/keeper.patch
-          git apply --index /tmp/keeper.patch
-          rm -f status/keeper-payload-*.b64 .github/workflows/apply-keeper.yml
-          git fetch --depth=1 origin 3fa4dffd70489c2ea5632b8903992999e3cb4d69
-          git checkout FETCH_HEAD -- .github/workflows/self-check-template.yml
-          git add -A
-          git commit -m 'Harden 24/7 keeper scripts against hostile inputs'
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          for attempt in 1 2 3; do
-            git push origin HEAD:"${GITHUB_REF_NAME}" && break
-            git pull --rebase origin "${GITHUB_REF_NAME}"
-          done
+      - name: Render the template and compare
+        run: python3 .github/self-check/check_template.py
