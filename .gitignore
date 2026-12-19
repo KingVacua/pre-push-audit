@@ -1,2 +1,22 @@
 .pre-push-audit.conf
 out/
+# Workflow check and audit scratch outputs
+repos.txt
+clones/
+findings.txt
+clone-errors.txt
+summary.md
+exit-code.txt
+audit-summary.txt
+live-check.txt
+check-exit-code.txt
+request.json
+reports/repeat-issues.log
+reports/learned/
+reports/red-runs.md
+reports/red-runs.json
+reports/weekly-audit.md
+reports/weekly-audit-findings.txt
+reports/contract-needs.md
+reports/achievements.md
+status/achievements.json
