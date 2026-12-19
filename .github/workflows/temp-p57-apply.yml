@@ -1,4 +1,4 @@
-# Temporary helper for the P57 shared-files PR; removed in the same commit it applies.
+# Temporary helper for the P57 shared-files PR; kept out of the apply commit so GITHUB_TOKEN can push.
 name: temp p57 apply
 
 on:
@@ -25,6 +25,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ -f config/shared-files.json ]; then
+            echo 'already applied'
+            exit 0
+          fi
           python3 - <<'PY'
           import base64
           import hashlib
@@ -43,7 +47,7 @@ jobs:
           print('payload ok', len(patch), digest)
           PY
           git apply --index /tmp/p57.patch
-          git rm -r --quiet .tmp-p57 .github/workflows/temp-p57-apply.yml
+          git rm -r --quiet .tmp-p57
           git config user.name "Jermont Powell"
           git config user.email "powellmonty13@gmail.com"
           git commit -m "Add shared-files drift table and P57 guard" -m "Record every shared file with its canonical path and carrier repos, compare every repo, add fixtures and break tests, wire P57 into the twice-daily checker, update the docs and guard report, and record K-73."
