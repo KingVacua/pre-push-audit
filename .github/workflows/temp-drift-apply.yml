@@ -3,6 +3,8 @@
 # Bring back: none; this temporary helper is deleted after applying the patch.
 name: temp-drift-apply
 on:
+  push:
+    branches: [fix/copy-drift-check]
   workflow_dispatch:
 permissions: {}
 jobs:
