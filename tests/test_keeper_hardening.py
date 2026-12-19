@@ -276,7 +276,7 @@ class HealHardeningTest(TempCase):
             code = heal.run(args, now=NOW, client=client)
         return code, out.getvalue(), err.getvalue()
 
-    def test_duplicate_cron_lines_in_one_workflow_dispatch_only_once(self):
+    def test_duplicate_cron_lines_in_one_workflow_are_refused(self):
         self.workflow("heartbeat.yml", workflow_text().replace(
             "  workflow_dispatch:", "    - cron: '9,24,39,54 * * * *'\n  workflow_dispatch:"
         ))
@@ -285,7 +285,9 @@ class HealHardeningTest(TempCase):
                                "created_at": stamp, "updated_at": stamp}])
         code, out, err = self.run_heal(client)
         self.assertEqual(code, 0)
-        self.assertEqual(len(client.dispatches), 1)
+        self.assertEqual(client.dispatches, [])
+        self.assertEqual(client.calls, [])
+        self.assertIn("duplicate cron line", err)
 
     def test_bad_future_and_epoch_run_timestamps_are_skipped_with_one_error(self):
         self.workflow()
@@ -317,7 +319,7 @@ class HealHardeningTest(TempCase):
         client = self.Client([{"id": 7, "status": "completed",
                                "created_at": (NOW - dt.timedelta(minutes=40)).strftime("%Y-%m-%dT%H:%M:%SZ")}])
         code, out, err = self.run_heal(client)
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertEqual(client.calls, [])
         self.assertEqual(client.dispatches, [])
         self.assertIn("Error:", err)
@@ -326,23 +328,26 @@ class HealHardeningTest(TempCase):
         os.unlink(state)
         self.write(state, "{not json")
         code, out, err = self.run_heal(client)
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         self.assertEqual(client.calls, [])
+        self.assertIn("Error:", err)
 
-    def test_unrelated_state_is_preserved_when_dispatching(self):
+    def test_unknown_state_field_is_refused_and_state_is_preserved(self):
         self.workflow()
-        state = self.write(os.path.join(self.root, "status", "heal.json"), json.dumps({
+        original = json.dumps({
             "reruns": {}, "dispatches": {}, "extra": {"keep": "me"},
-        }))
+        })
+        state = self.write(os.path.join(self.root, "status", "heal.json"), original)
         stamp = (NOW - dt.timedelta(minutes=40)).strftime("%Y-%m-%dT%H:%M:%SZ")
         client = self.Client([{"id": 7, "status": "completed", "conclusion": "success",
                                "created_at": stamp, "updated_at": stamp}])
         code, out, err = self.run_heal(client, args=self.args(state=state))
-        self.assertEqual(code, 0)
-        self.assertEqual(len(client.dispatches), 1)
+        self.assertEqual(code, 1)
+        self.assertEqual(client.dispatches, [])
+        self.assertEqual(client.calls, [])
+        self.assertIn("unknown field", err)
         with open(state, encoding="utf-8") as handle:
-            saved = json.loads(handle.read())
-        self.assertEqual(saved["extra"], {"keep": "me"})
+            self.assertEqual(handle.read(), original)
 
 
 class FreshnessHardeningTest(TempCase):
