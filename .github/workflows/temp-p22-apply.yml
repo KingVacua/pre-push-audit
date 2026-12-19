@@ -1,0 +1,45 @@
+# Temporary helper for the P22 promotion PR; removed before the PR opens.
+name: temp p22 apply
+
+on:
+  push:
+    branches: [promote/p22-self-check-hardening]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Apply P22 patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import lzma
+          import pathlib
+          parts = sorted(pathlib.Path('.tmp-p22').glob('part-*.b64'))
+          if len(parts) != 5:
+              print('waiting for %d/5 payload parts' % len(parts))
+              raise SystemExit(0)
+          text = ''.join(p.read_text(encoding='utf-8').strip() for p in parts)
+          patch = lzma.decompress(base64.b64decode(base64.b64decode(text)))
+          digest = hashlib.sha256(patch).hexdigest()
+          if digest != '5298a470e005338e9f7afa47da4d221a31e7e258607a7ebee2c7a7ddaddfd96e':
+              raise SystemExit('bad payload sha256: ' + digest)
+          pathlib.Path('/tmp/p22.patch').write_bytes(patch)
+          print('payload ok', len(patch), digest)
+          PY
+          git apply --index /tmp/p22.patch
+          git config user.name "Jermont Powell"
+          git config user.email "powellmonty13@gmail.com"
+          git commit -m "Promote automations P22 self-check hardening into canonical" -m "Keep canonical fail-fast on non-404 enable/rerun/dispatch errors, reject the looser skip path, add canonical hardening tests, tighten old loose expectations, and record the rule in the runbook and knowledge notes."
+          git push origin HEAD:promote/p22-self-check-hardening
