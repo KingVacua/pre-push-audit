@@ -1,7 +1,8 @@
 # Purpose: Check every KingVacua repo's workflows twice a day and list rule findings.
 # State: live
-# Tests the workflow files of every KingVacua repo against rules P1-P56, and
-# compares each repo's copy of the pre-push hook with the canonical copy (P10).
+# Tests the workflow files of every KingVacua repo against rules P1-P56,
+# compares each repo's copy of the pre-push hook with the canonical copy (P10),
+# and compares every shared file with the shared-files table (P57).
 # `scripts/check_all.py` runs P1-P9 from check_workflows.py, P11-P19 from
 # hardening_rules.py, P20 from collect_rules.py, P25 from
 # check_workflow_state.py, P26 from check_schedule_freshness.py, P36 from
@@ -17,7 +18,8 @@
 # from check_workflow_names.py on the nightly schedule. Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
-# (P22), compares the action pins in the root ci-audit.yml template with the
+# (P22), compares every shared file with `config/shared-files.json` (P57),
+# compares the action pins in the root ci-audit.yml template with the
 # canonical workflows (P23), checks that every action in the canonical
 # workflows uses one SHA in all workflows (P24), checks that every workflow
 # declares a backed-up purpose and state (P25), checks the repo contract and
@@ -31,7 +33,8 @@ on:
     branches: [main]
   schedule:
     # Twice a day at 03:23 and 15:23 UTC (21:23 and 09:23 in America/Chicago),
-    # off the busy :00 minute. The twice-daily copy checks are P10, P21 and P22.
+    # off the busy :00 minute. The twice-daily copy checks are P10, P21, P22
+    # and P57.
     - cron: '23 3,15 * * *'
   workflow_dispatch:
 
@@ -258,6 +261,31 @@ jobs:
             echo "P22 exit code: $p22_code"
             rm -f "$p22_report"
             # END P22 STEP
+            # P57 compares every shared file in config/shared-files.json with
+            # the canonical copy in this repo, renders the self-check workflow
+            # from the canonical template, and reports a missing file, a
+            # drifted file or an unlisted shared copy as one plain line.
+            # It fails this run when a file drifts, is missing or differs from
+            # the table, and it prints a finding when the check itself cannot
+            # run: a run that stops with an error is not a clean run.
+            # BEGIN P57 STEP
+            p57_report="$(mktemp)"
+            p57_code=0
+            python3 scripts/check_shared_drift.py "$target" --repo-name "$repo" \
+              --table "$PWD/config/shared-files.json" \
+              --canonical-dir "$PWD" \
+              --contract "$PWD/contract/contract.json" \
+              > "$p57_report" 2>&1 || p57_code=$?
+            # Only a line with the rule name counts as a finding. A failed run
+            # without one is a crash, and a crash must fail this run too.
+            grep "P57 " "$p57_report" >> findings.txt || true
+            if [ "$p57_code" -ne 0 ] && ! grep -q "P57 " "$p57_report"; then
+              printf '%s\n' "$repo/config/shared-files.json:1: P57 the check did not run (exit $p57_code). A run that fails is not a clean run. Read the log and fix scripts/check_shared_drift.py." >> findings.txt
+            fi
+            cat "$p57_report"
+            echo "P57 exit code: $p57_code"
+            rm -f "$p57_report"
+            # END P57 STEP
             # P23 compares the action pins in the root ci-audit.yml template
             # with the pins for the same actions in the repo's own canonical
             # workflows. A repo without the template is skipped. It fails this
@@ -358,7 +386,7 @@ jobs:
               if not sep:
                   continue
               rule = rest.split(" ", 1)[0]
-              if rule not in ("P10", "P21", "P22"):
+              if rule not in ("P10", "P21", "P22", "P57"):
                   continue
               path = where.rsplit(":", 1)[0]
               parts = path.split("/")
@@ -373,10 +401,12 @@ jobs:
               for repo in sorted(drift):
                   details = []
                   files = []
-                  for rule in ("P10", "P21", "P22"):
-                      rels = sorted(drift[repo].get(rule, ()))
+                  seen_files = set()
+                  for rule in ("P10", "P21", "P22", "P57"):
+                      rels = sorted(rel for rel in drift[repo].get(rule, ()) if rel not in seen_files)
                       if rels:
                           details.append("%s %s" % (rule, ", ".join(rels)))
+                          seen_files.update(rels)
                           files.extend(rels)
                   many = len(files) > 1
                   lines.append(
