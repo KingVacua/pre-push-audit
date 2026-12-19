@@ -1299,7 +1299,7 @@ Did not work: leaving copies out of sync after the canonical hook change kept th
 
 Guard: P10
 
-Prevention (K-66): when the canonical `hooks/pre-push-audit.sh` changes, copy it to every repository in the same change (or roll it back together) and run `python3 scripts/check_hook_drift.py` / the workflow checker before pushing; never weaken P10 to hide a drifted copy.
+Prevention (K-66): when the canonical `hooks/pre-push-audit.sh` changes, copy it to every repository in the same change (or roll it back together) and run `python3 scripts/check_hook_drift.py` / the workflow checker before pushing; never weaken P10 to hide a drifted copy. Drift can point either way: when a repository copy has stricter checks than canonical, promote that stricter copy into canonical before syncing.
 
 ## 2026-12-18 - site payload fixture was stale after a public intake change (K-67) - pre-push-audit
 
