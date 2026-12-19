@@ -95,10 +95,11 @@ RULE_SCRIPT_DEFAULTS = {
     54: "check_workflow_shape",
     55: "check_workflow_shape",
     56: "check_workflow_names",
+    57: "check_shared_drift",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.
-EXTERNAL_SCRIPT_RULES = {10, 21, 22, 23, 24, 30, 35, 40}
+EXTERNAL_SCRIPT_RULES = {10, 21, 22, 23, 24, 30, 35, 40, 57}
 # These rules are enforced by tests that the workflow test step discovers.
 TEST_SCRIPT_RULES = {29, 31, 32}
 

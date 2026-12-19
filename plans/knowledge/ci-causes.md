@@ -1420,3 +1420,23 @@ Did not work: relying on a manual cleanup list did not stop a new temporary work
 Guard: P56
 
 Prevention (K-72): apply patch bundles through a reviewed branch and pull request, not a temporary workflow on `main`. Never re-add a retired apply/import workflow named in `docs/WORKFLOW-INVENTORY.md`. Keep `.github/workflow-name-allowlist.txt` for live workflows that must keep a matching name, with one line and a one-line reason; a stale, duplicate, unreasoned or unneeded entry fails. Run `python3 scripts/check_workflow_names.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones`; P56 fails the file or allowlist line with K-72.
+
+## 2026-12-19 - shared-file drift check missed the installer, config template, checker script and self-check template workflow (K-73) - pre-push-audit
+
+Seen: 2026-12-19, when starting the shared-files drift piece on `main` at `705b482`.
+
+Status: closed.
+
+Symptom: the copy drift check was green while shared copies still differed. Fresh clones of all 18 repositories showed 12 stale `.pre-push-audit.conf.example` copies without the Godot lines, 4 repositories with no `.pre-push-audit.conf.example`, 3 repositories with a comment-drifted `.github/workflows/self-check-template.yml`, and `KingVacua/apollyon-core` with no `install.sh`. P10, P21 and P22 stayed green because each rule only looked at the file it already knew.
+
+Cause (K-73): the drift rules were file-specific and no machine-readable list tied each shared file to the repositories that must carry it. A new shared file or a repository that gains or loses a copy sat outside every rule, and no rule flagged a repository that carried a copy missing from the list. K-66 covered only hook drift and K-11 only the self-check template.
+
+Evidence: reading the canonical repo and all 18 clones found 9 shared files with these carrier counts: pre-push hook 18, `install.sh` 18, `.pre-push-audit.conf.example` 18, `scripts/check_workflows.py` 2 (`pre-push-audit` and `StepOne`), `.github/self-check/check_template.py` 4, `scripts/self_check.py` 7, `scripts/heal_missed_schedules.py` 7, `.github/workflows/self-check.yml` 7 and `.github/workflows/self-check-template.yml` 4. `python3 scripts/check_shared_drift.py . --repo-name KingVacua/pre-push-audit --table config/shared-files.json --canonical-dir . --clones /tmp/all-repos-final` reported 21 findings on `main` before the sync: 17 config-example findings (12 stale, 4 missing and the old canonical clone), 3 self-check-template comments and 1 missing installer. `tests/test_shared_drift.py` and `tests/fixtures/shared_files/` prove the unlisted-copy finding and the missing-listed-file finding, and the shipped-table test proves the canonical repository matches the table and the counts above.
+
+Fixed by: added `config/shared-files.json` and `scripts/check_shared_drift.py` (P57), with fixtures and break tests in `tests/test_shared_drift.py` and `tests/fixtures/shared_files/`; promoted the `.pre-push-audit.conf.example` Godot comments from `VacuaInterval-RiftWardens` into the canonical file; wired P57 into `.github/workflows/check-workflows.yml` and the twice-daily copy-drift summary, `scripts/knowledge_check.py`, README, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `docs/WORKFLOW-INVENTORY.md` and the guard-break report; regenerated `docs/RUNBOOK.md`; and synced every differing repository in one small PR each. No file was deleted and no check was weakened.
+
+Did not work: relying on a separate file-specific drift rule per shared file left the installer, config template, template checker and self-check template workflow outside every check, and a check that only knows today's list cannot notice an unlisted copy.
+
+Guard: P57
+
+Prevention (K-73): every shared file is one entry in `config/shared-files.json` with its canonical path, copy path, exact or render comparison and the repositories that must carry it. A new shared file or a repository that starts or stops carrying one updates the table in the same change. Run `python3 scripts/check_shared_drift.py <repo-root> --repo-name KingVacua/<repo> --table config/shared-files.json --canonical-dir . --contract contract/contract.json`, or use `--clones clones`; the twice-daily workflow checker runs P57 on every checkout and prints one plain line per difference. Promote stricter local hardening into the canonical copy before syncing and never delete a shared file to silence the rule.

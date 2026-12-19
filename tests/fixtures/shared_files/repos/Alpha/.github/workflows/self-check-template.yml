@@ -1,0 +1,4 @@
+name: self-check-template
+# Fixture template workflow for P57.
+on:
+  workflow_dispatch:

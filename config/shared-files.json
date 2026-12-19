@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "about": "Shared files that are copies of a canonical file in KingVacua/pre-push-audit. Every repo in repos must carry copy byte for byte, or render it from template when compare is render. Rule P57 checks this table; P10, P21 and P22 keep their own checks.",
+  "canonical_repo": "KingVacua/pre-push-audit",
+  "files": [
+    {
+      "name": "pre-push-hook",
+      "rule": "P10",
+      "canonical": "hooks/pre-push-audit.sh",
+      "copy": "hooks/pre-push-audit.sh",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/ApollyonCore",
+        "KingVacua/Helios",
+        "KingVacua/Orca",
+        "KingVacua/StepOne",
+        "KingVacua/Stocks-Financial",
+        "KingVacua/VacuaInterval",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/VacuaInterval-GraphicNovel",
+        "KingVacua/VacuaInterval-RiftWardens",
+        "KingVacua/apollyon-core",
+        "KingVacua/automations",
+        "KingVacua/db-hygiene-audit",
+        "KingVacua/my-device",
+        "KingVacua/pre-push-audit",
+        "KingVacua/vacua-bridge",
+        "KingVacua/vacua-inbox",
+        "KingVacua/vacua-prompt-library",
+        "KingVacua/vacua-site"
+      ]
+    },
+    {
+      "name": "installer",
+      "rule": "P57",
+      "canonical": "install.sh",
+      "copy": "install.sh",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/ApollyonCore",
+        "KingVacua/Helios",
+        "KingVacua/Orca",
+        "KingVacua/StepOne",
+        "KingVacua/Stocks-Financial",
+        "KingVacua/VacuaInterval",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/VacuaInterval-GraphicNovel",
+        "KingVacua/VacuaInterval-RiftWardens",
+        "KingVacua/apollyon-core",
+        "KingVacua/automations",
+        "KingVacua/db-hygiene-audit",
+        "KingVacua/my-device",
+        "KingVacua/pre-push-audit",
+        "KingVacua/vacua-bridge",
+        "KingVacua/vacua-inbox",
+        "KingVacua/vacua-prompt-library",
+        "KingVacua/vacua-site"
+      ]
+    },
+    {
+      "name": "config-example",
+      "rule": "P57",
+      "canonical": ".pre-push-audit.conf.example",
+      "copy": ".pre-push-audit.conf.example",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/ApollyonCore",
+        "KingVacua/Helios",
+        "KingVacua/Orca",
+        "KingVacua/StepOne",
+        "KingVacua/Stocks-Financial",
+        "KingVacua/VacuaInterval",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/VacuaInterval-GraphicNovel",
+        "KingVacua/VacuaInterval-RiftWardens",
+        "KingVacua/apollyon-core",
+        "KingVacua/automations",
+        "KingVacua/db-hygiene-audit",
+        "KingVacua/my-device",
+        "KingVacua/pre-push-audit",
+        "KingVacua/vacua-bridge",
+        "KingVacua/vacua-inbox",
+        "KingVacua/vacua-prompt-library",
+        "KingVacua/vacua-site"
+      ]
+    },
+    {
+      "name": "workflow-checker",
+      "rule": "P21",
+      "canonical": "scripts/check_workflows.py",
+      "copy": "scripts/check_workflows.py",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/StepOne",
+        "KingVacua/pre-push-audit"
+      ]
+    },
+    {
+      "name": "template-checker",
+      "rule": "P57",
+      "canonical": ".github/self-check/check_template.py",
+      "copy": ".github/self-check/check_template.py",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Orca",
+        "KingVacua/VacuaInterval",
+        "KingVacua/automations",
+        "KingVacua/pre-push-audit"
+      ]
+    },
+    {
+      "name": "self-check-script",
+      "rule": "P22",
+      "canonical": "scripts/self_check.py",
+      "copy": ".github/self-check/self_check.py",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Orca",
+        "KingVacua/Stocks-Financial",
+        "KingVacua/VacuaInterval",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/automations",
+        "KingVacua/pre-push-audit",
+        "KingVacua/vacua-bridge"
+      ]
+    },
+    {
+      "name": "heal-script",
+      "rule": "P22",
+      "canonical": "scripts/heal_missed_schedules.py",
+      "copy": ".github/self-check/heal_missed_schedules.py",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Orca",
+        "KingVacua/Stocks-Financial",
+        "KingVacua/VacuaInterval",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/automations",
+        "KingVacua/pre-push-audit",
+        "KingVacua/vacua-bridge"
+      ]
+    },
+    {
+      "name": "self-check-workflow",
+      "rule": "P22",
+      "canonical": ".github/workflows/self-check.yml",
+      "copy": ".github/workflows/self-check.yml",
+      "compare": "render",
+      "template": "scripts/self_check.py",
+      "repos": [
+        "KingVacua/Orca",
+        "KingVacua/Stocks-Financial",
+        "KingVacua/VacuaInterval",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/automations",
+        "KingVacua/pre-push-audit",
+        "KingVacua/vacua-bridge"
+      ]
+    },
+    {
+      "name": "self-check-template-workflow",
+      "rule": "P57",
+      "canonical": ".github/workflows/self-check-template.yml",
+      "copy": ".github/workflows/self-check-template.yml",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Orca",
+        "KingVacua/VacuaInterval",
+        "KingVacua/automations",
+        "KingVacua/pre-push-audit"
+      ]
+    }
+  ]
+}
