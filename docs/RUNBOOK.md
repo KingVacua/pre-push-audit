@@ -453,7 +453,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: pre-push hook copies drifted from the canonical hook.
 - Check first: 1) Check `hooks/pre-push-audit.sh` at line 7. 2) Run `python3 scripts/check_hook_drift.py`. 3) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`, `hooks/pre-push-audit.sh`, `scripts/check_hook_drift.py`
+- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`, `hooks/pre-push-audit.sh`, `scripts/check_hook_drift.py` and 3 more in the entry
 - Can it wait: ask Buffy
 
 ### K-67 - site payload fixture was stale after a public intake change
