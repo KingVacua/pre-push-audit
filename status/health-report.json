@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-19T17:21:21Z",
+  "changed_at": "2026-12-19T19:18:34Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -40,57 +40,85 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2026-12-19T14:48:23Z",
+      "checked_at": "2026-12-19T18:58:15Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "bf63a32",
+        "sha": "71b9648",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T14:48:14Z"
+        "started_at": "2026-12-19T18:58:08Z"
       },
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": [
-        {
-          "workflow": "-",
-          "reason": "skipped a run with an unreadable workflow path"
-        }
-      ]
+      "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval",
       "state": "ok",
-      "checked_at": "2026-12-19T13:09:46Z",
+      "checked_at": "2026-12-19T17:43:40Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "3e1c662",
+        "sha": "ffef547",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T13:09:30Z"
+        "started_at": "2026-12-19T17:43:28Z"
       },
       "failed": [],
       "late": [
         {
+          "workflow": "Apollyon OPEN world writing batch",
+          "file": "apollyon-world-work.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "BOOK-VACUA acceptance evidence",
+          "file": "book-vacua-acceptance-evidence.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "BOOK-VACUA visual asset audit",
+          "file": "book-vacua-visual-assets.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "Database hygiene audit",
+          "file": "database-hygiene-audit.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
           "workflow": "Read-Write Governance Observer",
           "file": "read-write-governance-observer.yml",
-          "last": "2026-12-19T07:47:19Z",
-          "reason": "quiet for 322 minutes"
+          "last": "2026-12-19T14:03:03Z",
+          "reason": "quiet for 220 minutes"
         }
       ],
-      "healed": [],
+      "healed": [
+        {
+          "workflow": "BOOK-VACUA acceptance evidence",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "BOOK-VACUA visual asset audit",
+          "action": "dispatch"
+        }
+      ],
       "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-19T12:50:28Z",
+      "checked_at": "2026-12-19T17:21:38Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "e662199",
+        "sha": "b6b2a90",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T12:50:19Z"
+        "started_at": "2026-12-19T17:21:29Z"
       },
       "failed": [],
       "late": [],
@@ -115,24 +143,29 @@
     {
       "repo": "KingVacua/automations",
       "state": "ok",
-      "checked_at": "2026-12-19T13:11:38Z",
+      "checked_at": "2026-12-19T17:43:57Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "a2212d7",
+        "sha": "a905c2a",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T13:11:25Z"
+        "started_at": "2026-12-19T17:43:46Z"
       },
       "failed": [],
       "late": [
         {
-          "workflow": "schedule",
-          "file": "scheduled-job.yml",
-          "last": "2026-12-19T10:35:55Z",
-          "reason": "quiet for 155 minutes"
+          "workflow": "complexity",
+          "file": "complexity.yml",
+          "last": null,
+          "reason": "no run on main"
         }
       ],
-      "healed": [],
+      "healed": [
+        {
+          "workflow": "complexity",
+          "action": "dispatch"
+        }
+      ],
       "skipped": []
     },
     {
@@ -237,13 +270,13 @@
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-19T14:23:17Z",
+      "checked_at": "2026-12-19T18:39:20Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "f1754c0",
+        "sha": "6071810",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T14:23:08Z"
+        "started_at": "2026-12-19T18:39:06Z"
       },
       "failed": [],
       "late": [],
