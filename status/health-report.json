@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-19T20:21:03Z",
+  "changed_at": "2026-12-19T22:25:33Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -40,13 +40,13 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2026-12-19T18:58:15Z",
+      "checked_at": "2026-12-19T22:04:19Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "71b9648",
+        "sha": "e283480",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T18:58:08Z"
+        "started_at": "2026-12-19T22:04:10Z"
       },
       "failed": [],
       "late": [],
@@ -56,16 +56,22 @@
     {
       "repo": "KingVacua/VacuaInterval",
       "state": "ok",
-      "checked_at": "2026-12-19T17:43:40Z",
+      "checked_at": "2026-12-19T20:37:12Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "ffef547",
+        "sha": "b6db1dc",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T17:43:28Z"
+        "started_at": "2026-12-19T20:36:58Z"
       },
       "failed": [],
       "late": [
+        {
+          "workflow": "Apollyon read-only observer",
+          "file": "apollyon-observer.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
         {
           "workflow": "Apollyon OPEN world writing batch",
           "file": "apollyon-world-work.yml",
@@ -79,12 +85,6 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "BOOK-VACUA visual asset audit",
-          "file": "book-vacua-visual-assets.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
           "workflow": "Database hygiene audit",
           "file": "database-hygiene-audit.yml",
           "last": null,
@@ -93,17 +93,13 @@
         {
           "workflow": "Read-Write Governance Observer",
           "file": "read-write-governance-observer.yml",
-          "last": "2026-12-19T14:03:03Z",
-          "reason": "quiet for 220 minutes"
+          "last": "2026-12-19T18:19:39Z",
+          "reason": "quiet for 137 minutes"
         }
       ],
       "healed": [
         {
-          "workflow": "BOOK-VACUA acceptance evidence",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "BOOK-VACUA visual asset audit",
+          "workflow": "Apollyon read-only observer",
           "action": "dispatch"
         }
       ],
@@ -112,13 +108,13 @@
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-19T17:21:38Z",
+      "checked_at": "2026-12-19T20:21:02Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "b6b2a90",
+        "sha": "802b3ca",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T17:21:29Z"
+        "started_at": "2026-12-19T20:20:54Z"
       },
       "failed": [],
       "late": [],
@@ -143,29 +139,17 @@
     {
       "repo": "KingVacua/automations",
       "state": "ok",
-      "checked_at": "2026-12-19T17:43:57Z",
+      "checked_at": "2026-12-19T20:37:26Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "a905c2a",
+        "sha": "59abede",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T17:43:46Z"
+        "started_at": "2026-12-19T20:37:16Z"
       },
       "failed": [],
-      "late": [
-        {
-          "workflow": "complexity",
-          "file": "complexity.yml",
-          "last": null,
-          "reason": "no run on main"
-        }
-      ],
-      "healed": [
-        {
-          "workflow": "complexity",
-          "action": "dispatch"
-        }
-      ],
+      "late": [],
+      "healed": [],
       "skipped": []
     },
     {
@@ -270,23 +254,18 @@
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-19T18:39:20Z",
+      "checked_at": "2026-12-19T21:45:58Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "6071810",
+        "sha": "fbdc631",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T18:39:06Z"
+        "started_at": "2026-12-19T21:45:47Z"
       },
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": [
-        {
-          "workflow": "-",
-          "reason": "skipped a run with an unreadable workflow path"
-        }
-      ]
+      "skipped": []
     },
     {
       "repo": "KingVacua/vacua-inbox",
