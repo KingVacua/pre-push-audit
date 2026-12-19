@@ -41,6 +41,21 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 RULE = "P46"
+MAX_INPUT_BYTES = 1024 * 1024
+
+
+def short_text(value, limit=160):
+    text = " ".join(str("" if value is None else value).split())
+    if len(text) > limit:
+        text = text[: max(0, limit - 3)].rstrip() + "..."
+    return text
+
+
+class PlainArgumentParser(argparse.ArgumentParser):
+    """Argument parser whose errors become one plain Error line."""
+
+    def error(self, message):
+        raise ValueError(short_text(message, 240))
 CAUSE = "K-34, K-38 and K-40"
 CONTRACT = os.path.join("contract", "contract.json")
 
@@ -77,6 +92,35 @@ def failed(error):
         "clean run. Read the log and fix scripts/check_self_check_guard.py."
         % (RULE, type(error).__name__, error)
     )
+
+
+def _inside(root, path):
+    try:
+        return os.path.commonpath([os.path.realpath(root), os.path.realpath(path)]) == os.path.realpath(root)
+    except ValueError:
+        return False
+
+
+def _read_safe(root, path, label=None):
+    """Read one text file safely; raise ValueError with one plain reason."""
+    label = label or path
+    if not os.path.lexists(path):
+        raise ValueError("%s does not exist" % label)
+    if not _inside(root, path):
+        raise ValueError("%s resolves outside the repository" % label)
+    if not os.path.isfile(path):
+        raise ValueError("%s is not a regular file" % label)
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(MAX_INPUT_BYTES + 1)
+    except OSError as error:
+        raise ValueError("%s cannot be read (%s)" % (label, error.strerror or error))
+    if len(raw) > MAX_INPUT_BYTES:
+        raise ValueError("%s is larger than the %d-byte size limit" % (label, MAX_INPUT_BYTES))
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("%s is not valid UTF-8 text" % label)
 
 
 def _code_lines(text):
@@ -146,12 +190,9 @@ def _script_creates_status_dir(root, refs):
     paths = [rel for _line, rel in refs]
     for rel in list(paths) + [SELF_SCRIPT, CANONICAL_SCRIPT]:
         path = os.path.join(root, *rel.replace("/", os.sep).split("/"))
-        if not os.path.isfile(path):
-            continue
         try:
-            with open(path, encoding="utf-8") as handle:
-                source = handle.read()
-        except OSError:
+            source = _read_safe(root, path, rel)
+        except ValueError:
             continue
         if MAKEDIRS_RE.search(source) and DIRNAME_RE.search(source):
             return True
@@ -161,9 +202,9 @@ def _script_creates_status_dir(root, refs):
 def _check_repo(root, repo_name):
     findings = []
     workflow_path = os.path.join(root, SELF_WORKFLOW)
-    has_workflow = os.path.isfile(workflow_path)
-    has_script = os.path.isfile(os.path.join(root, SELF_SCRIPT))
-    has_canonical = os.path.isfile(os.path.join(root, CANONICAL_SCRIPT))
+    has_workflow = os.path.lexists(workflow_path)
+    has_script = os.path.lexists(os.path.join(root, SELF_SCRIPT))
+    has_canonical = os.path.lexists(os.path.join(root, CANONICAL_SCRIPT))
     # The canonical scripts/self_check.py is the template source only when the
     # repository also has the self-check workflow or its local copy. An app
     # script with the same name is not the self-heal template (K-40).
@@ -173,16 +214,16 @@ def _check_repo(root, repo_name):
     refs = []
     workflow_text = ""
     if has_workflow:
+        rel_workflow = SELF_WORKFLOW.replace(os.sep, "/")
         try:
-            with open(workflow_path, encoding="utf-8") as handle:
-                workflow_text = handle.read()
-        except OSError as error:
+            workflow_text = _read_safe(root, workflow_path, rel_workflow)
+        except ValueError as error:
             findings.append(
                 finding_tuple(
-                    SELF_WORKFLOW.replace(os.sep, "/"),
+                    rel_workflow,
                     1,
                     "self-check workflow cannot be read (%s); its scripts cannot be "
-                    "checked (%s)." % (error.strerror or error, CAUSE),
+                    "checked (%s)." % (error, CAUSE),
                     repo_name,
                 )
             )
@@ -190,31 +231,44 @@ def _check_repo(root, repo_name):
         if workflow_text:
             refs = _script_refs(root, workflow_text)
             for line_number, rel in refs:
-                if not os.path.isfile(os.path.join(root, *rel.replace("/", os.sep).split("/"))):
+                path = os.path.join(root, *rel.replace("/", os.sep).split("/"))
+                if not os.path.lexists(path):
                     findings.append(
                         finding_tuple(
-                            SELF_WORKFLOW.replace(os.sep, "/"),
+                            rel_workflow,
                             line_number,
                             "step runs `%s`, but that file does not exist in the "
                             "repository (K-38)." % rel,
                             repo_name,
                         )
                     )
+                    continue
+                try:
+                    _read_safe(root, path, rel)
+                except ValueError as error:
+                    findings.append(
+                        finding_tuple(
+                            rel_workflow,
+                            line_number,
+                            "step runs `%s`, but that file cannot be read: %s (K-38)." % (rel, error),
+                            repo_name,
+                        )
+                    )
 
     for rel in (SELF_SCRIPT, CANONICAL_SCRIPT):
         path = os.path.join(root, rel)
-        if not os.path.isfile(path):
+        if not os.path.lexists(path):
             continue
+        rel_text = rel.replace(os.sep, "/")
         try:
-            with open(path, encoding="utf-8") as handle:
-                source = handle.read()
-        except OSError as error:
+            source = _read_safe(root, path, rel_text)
+        except ValueError as error:
             findings.append(
                 finding_tuple(
-                    rel.replace(os.sep, "/"),
+                    rel_text,
                     1,
                     "self-check script cannot be read (%s); its dispatch cannot be "
-                    "checked (%s)." % (error.strerror or error, CAUSE),
+                    "checked (%s)." % (error, CAUSE),
                     repo_name,
                 )
             )
@@ -222,21 +276,30 @@ def _check_repo(root, repo_name):
         problem = _dispatch_problem(source)
         if problem:
             line, message = problem
-            findings.append(finding_tuple(rel.replace(os.sep, "/"), line, message, repo_name))
+            findings.append(finding_tuple(rel_text, line, message, repo_name))
 
     if has_canonical:
         test_path = os.path.join(root, SELF_TEST)
+        rel_test = SELF_TEST.replace(os.sep, "/")
         test_text = ""
-        if os.path.isfile(test_path):
+        if os.path.lexists(test_path):
             try:
-                with open(test_path, encoding="utf-8") as handle:
-                    test_text = handle.read()
-            except OSError:
-                test_text = ""
-        if not re.search(r"\bdef\s+%s\s*\(" % re.escape(DISPATCH_TEST), test_text):
+                test_text = _read_safe(root, test_path, rel_test)
+            except ValueError as error:
+                findings.append(
+                    finding_tuple(
+                        rel_test,
+                        1,
+                        "self-check test file cannot be read (%s); the dispatch regression "
+                        "test cannot be checked (%s)." % (error, CAUSE),
+                        repo_name,
+                    )
+                )
+                test_text = None
+        if test_text is not None and not re.search(r"\bdef\s+%s\s*\(" % re.escape(DISPATCH_TEST), test_text):
             findings.append(
                 finding_tuple(
-                    SELF_TEST.replace(os.sep, "/"),
+                    rel_test,
                     1,
                     "test `%s` is missing; keep the regression test that proves a "
                     "display name with a space never reaches the dispatch URL (K-34)."
@@ -297,8 +360,25 @@ def check(root, repo_name=""):
 
 
 def contract_repos(path):
-    with open(path, encoding="utf-8") as handle:
-        data = json.load(handle)
+    if not os.path.lexists(path):
+        raise ValueError("%s does not exist" % path)
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(MAX_INPUT_BYTES + 1)
+    except OSError as error:
+        raise ValueError("%s cannot be read (%s)" % (path, error.strerror or error))
+    if len(raw) > MAX_INPUT_BYTES:
+        raise ValueError("%s is larger than the %d-byte size limit" % (path, MAX_INPUT_BYTES))
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("%s is not valid UTF-8 text" % path)
+    if not text.strip():
+        raise ValueError("%s is empty" % path)
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise ValueError("%s is not valid JSON" % path)
     repos = data.get("repos") if isinstance(data, dict) else None
     if not isinstance(repos, dict) or not repos:
         raise ValueError("%s has no `repos` object with at least one repository." % path)
@@ -323,7 +403,7 @@ def find_clone(clones, repo_name):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = PlainArgumentParser(
         description="Check the self-check workflow template and scripts (%s)." % RULE
     )
     parser.add_argument("root", nargs="?", default=".", help="root of the repository to check")
@@ -338,9 +418,16 @@ def main(argv=None):
         default=None,
         help="path to contract.json (default <root>/contract/contract.json)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % short_text(error, 240), file=sys.stderr)
+        return 1
 
     root = os.path.abspath(args.root)
+    if not os.path.isdir(root):
+        print("Error: %s: is not a directory" % args.root, file=sys.stderr)
+        return 1
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
     try:
         findings = check_findings(root, repo_name)
@@ -355,9 +442,20 @@ def main(argv=None):
                 if clone is None or os.path.realpath(clone) == root_real:
                     continue
                 findings.extend(check_findings(clone, listed))
+    except ValueError as error:
+        print("Error: %s" % short_text(error, 300), file=sys.stderr)
+        return 1
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
         traceback.print_exc()
         findings = [failed(error)]
+    unique, seen = [], set()
+    for item in findings:
+        key = (item[0], item[1], item[2], item[3])
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    unique.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+    findings = unique
     for label, line, rule, message in findings:
         print("%s:%d: %s %s" % (label, line, rule, message))
     print("%d findings" % len(findings))

@@ -46,6 +46,21 @@ import re
 import sys
 import traceback
 
+MAX_INPUT_BYTES = 1024 * 1024
+
+
+def short_text(value, limit=160):
+    text = " ".join(str("" if value is None else value).split())
+    if len(text) > limit:
+        text = text[: max(0, limit - 3)].rstrip() + "..."
+    return text
+
+
+class PlainArgumentParser(argparse.ArgumentParser):
+    """Argument parser whose errors become one plain Error line."""
+
+    def error(self, message):
+        raise ValueError(short_text(message, 240))
 WORKFLOW = os.path.join(".github", "workflows", "self-check.yml")
 TEMPLATES = (
     os.path.join(".github", "self-check", "self_check.py"),
@@ -58,6 +73,39 @@ SOURCE = "KingVacua/pre-push-audit"
 CONTRACT = os.path.join("contract", "contract.json")
 SELF_CHECK_NEED = "self-check"
 CRON = re.compile(r"^\s+- cron: '([^']+)'$", re.MULTILINE)
+
+
+def _inside(root, path):
+    try:
+        return os.path.commonpath([os.path.realpath(root), os.path.realpath(path)]) == os.path.realpath(root)
+    except ValueError:
+        return False
+
+
+def _read_bytes(path, root=None):
+    """Read one file safely; raise ValueError or FileNotFoundError with plain text."""
+    if not os.path.lexists(path):
+        raise FileNotFoundError(path)
+    if root is not None and not _inside(root, path):
+        raise ValueError("resolves outside the repository")
+    if not os.path.isfile(path):
+        raise ValueError("cannot be read (not a regular file)")
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(MAX_INPUT_BYTES + 1)
+    except OSError as error:
+        raise ValueError("cannot be read (%s)" % (error.strerror or error))
+    if len(raw) > MAX_INPUT_BYTES:
+        raise ValueError("is larger than the %d-byte size limit" % MAX_INPUT_BYTES)
+    return raw
+
+
+def _read_text(path, root=None):
+    raw = _read_bytes(path, root)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("is not valid UTF-8 text")
 
 
 def first_different_line(mine, theirs):
@@ -106,11 +154,35 @@ def unusable_contract(reason, path):
 
 def contract_requires_self_check(contract_path, repo_name):
     """True when the contract marks this repository with the self-check need."""
-    with open(contract_path, encoding="utf-8") as handle:
-        data = json.load(handle)
+    try:
+        text = _read_text(contract_path)
+    except FileNotFoundError:
+        raise FileNotFoundError(contract_path)
+    except ValueError as error:
+        if str(error).startswith("is not valid UTF-8"):
+            raise ValueError("%s is not valid UTF-8 text" % contract_path)
+        raise ValueError("%s %s" % (contract_path, error))
+    if not text.strip():
+        raise ValueError("%s is empty" % contract_path)
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        raise ValueError("%s is not JSON (%s)" % (contract_path, error))
+    if not isinstance(data, dict):
+        raise ValueError("%s must be a JSON object" % contract_path)
     repos = data.get("repos")
     if not isinstance(repos, dict):
         raise ValueError("repos must be an object")
+    for name, spec in repos.items():
+        if not isinstance(name, str):
+            raise ValueError("repo names must be text")
+        if spec is not None and not isinstance(spec, dict):
+            raise ValueError("repo spec for %s must be an object" % short_text(name, 80))
+        needs = spec.get("needs") if isinstance(spec, dict) else None
+        if needs is not None and (
+            not isinstance(needs, list) or any(not isinstance(item, str) for item in needs)
+        ):
+            raise ValueError("needs for %s must be a list of text" % short_text(name, 80))
     if not repo_name:
         return False
     wanted = repo_name.lower()
@@ -151,9 +223,23 @@ def failed(error):
     return "checker:1: %s" % message
 
 
+def _sorted(findings):
+    unique, seen = [], set()
+    for line in findings:
+        if line not in seen:
+            seen.add(line)
+            unique.append(line)
+    unique.sort()
+    return unique
+
+
 def load_template(root, rel):
     """Import one self-check template and return its module."""
     path = os.path.join(root, rel)
+    try:
+        _read_bytes(path, root)
+    except (FileNotFoundError, ValueError) as error:
+        raise ImportError("cannot load %s (%s)" % (label_of(rel, ""), error))
     name = "self_check_template_" + re.sub(r"\W", "_", rel)
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
@@ -171,14 +257,14 @@ def check(root, canonical, repo_name="", contract=None):
         canon_findings.append(unusable("no canonical copy was given", None))
     else:
         try:
-            with open(canonical, "rb") as handle:
-                canon = handle.read()
+            canon = _read_bytes(canonical)
         except FileNotFoundError:
             canon_findings.append(unusable("%s does not exist" % canonical, canonical))
-        except OSError as error:
-            canon_findings.append(
-                unusable("%s cannot be read (%s)" % (canonical, error.strerror or error), canonical)
-            )
+        except ValueError as error:
+            canon_findings.append(unusable("%s %s" % (canonical, error), canonical))
+        if canon is not None and not canon:
+            canon_findings.append(unusable("%s is empty" % canonical, canonical))
+            canon = None
 
     contract_path = contract
     if contract_path is None and canonical:
@@ -206,8 +292,8 @@ def check(root, canonical, repo_name="", contract=None):
             canon_findings.append(unusable_contract(str(error), contract_path))
 
     workflow_path = os.path.join(root, WORKFLOW)
-    has_workflow = os.path.isfile(workflow_path)
-    has_local_template = os.path.isfile(os.path.join(root, TEMPLATES[0]))
+    has_workflow = os.path.lexists(workflow_path)
+    has_local_template = os.path.lexists(os.path.join(root, TEMPLATES[0]))
     if not has_local_template and required:
         canon_findings.append(
             finding(
@@ -229,11 +315,11 @@ def check(root, canonical, repo_name="", contract=None):
     # contract need is not a self-check repository. Its scripts/self_check.py
     # can be an app script with the same name, so leave it alone (K-40).
     if not (required or has_workflow or has_local_template):
-        return canon_findings
+        return _sorted(canon_findings)
 
-    templates = [rel for rel in TEMPLATES if os.path.isfile(os.path.join(root, rel))]
+    templates = [rel for rel in TEMPLATES if os.path.lexists(os.path.join(root, rel))]
     if not templates:
-        return canon_findings
+        return _sorted(canon_findings)
 
     heal_canon = None
     if canon is not None:
@@ -241,26 +327,25 @@ def check(root, canonical, repo_name="", contract=None):
             os.path.dirname(os.path.abspath(canonical)), os.path.basename(HEAL_SCRIPTS)
         )
         try:
-            with open(canonical_heal, "rb") as handle:
-                heal_canon = handle.read()
+            heal_canon = _read_bytes(canonical_heal)
         except FileNotFoundError:
             canon_findings.append(unusable_heal("%s does not exist" % canonical_heal, canonical_heal))
-        except OSError as error:
+        except ValueError as error:
             canon_findings.append(
-                unusable_heal(
-                    "%s cannot be read (%s)" % (canonical_heal, error.strerror or error),
-                    canonical_heal,
-                )
+                unusable_heal("%s %s" % (canonical_heal, error), canonical_heal)
             )
+        if heal_canon is not None and not heal_canon:
+            canon_findings.append(unusable_heal("%s is empty" % canonical_heal, canonical_heal))
+            heal_canon = None
 
     heal_copies = [HEAL]
-    if os.path.isfile(os.path.join(root, HEAL_SCRIPTS)):
+    if os.path.lexists(os.path.join(root, HEAL_SCRIPTS)):
         heal_copies.append(HEAL_SCRIPTS)
     if heal_canon is not None:
         for rel in heal_copies:
             heal_label = label_of(rel, "")
             path = os.path.join(root, rel)
-            if not os.path.isfile(path):
+            if not os.path.lexists(path):
                 canon_findings.append(
                     finding(
                         rel,
@@ -272,15 +357,14 @@ def check(root, canonical, repo_name="", contract=None):
                 )
                 continue
             try:
-                with open(path, "rb") as handle:
-                    mine_heal = handle.read()
-            except OSError as error:
+                mine_heal = _read_bytes(path, root)
+            except (FileNotFoundError, ValueError) as error:
                 canon_findings.append(
                     finding(
                         rel,
                         1,
                         "%s cannot be read (%s). The heal script copy cannot be compared "
-                        "with the canonical file." % (heal_label, error.strerror or error),
+                        "with the canonical file." % (heal_label, error),
                         repo_name,
                     )
                 )
@@ -304,7 +388,7 @@ def check(root, canonical, repo_name="", contract=None):
                 )
 
     if not has_workflow:
-        return canon_findings + [
+        return _sorted(canon_findings + [
             finding(
                 WORKFLOW,
                 1,
@@ -312,24 +396,23 @@ def check(root, canonical, repo_name="", contract=None):
                 "and commit it." % (", ".join(label_of(rel, "") for rel in templates), label_of(WORKFLOW, "")),
                 repo_name,
             )
-        ]
+        ])
     try:
-        with open(workflow_path, encoding="utf-8") as handle:
-            committed = handle.read()
-    except OSError as error:
-        return canon_findings + [
+        committed = _read_text(workflow_path, root)
+    except (FileNotFoundError, ValueError) as error:
+        return _sorted(canon_findings + [
             finding(
                 WORKFLOW,
                 1,
                 "%s cannot be read (%s). The template render cannot be checked."
-                % (label_of(WORKFLOW, ""), error.strerror or error),
+                % (label_of(WORKFLOW, ""), error),
                 repo_name,
             )
-        ]
+        ])
 
     crons = CRON.findall(committed)
     if len(crons) != 2:
-        return canon_findings + [
+        return _sorted(canon_findings + [
             finding(
                 WORKFLOW,
                 1,
@@ -337,43 +420,41 @@ def check(root, canonical, repo_name="", contract=None):
                 "and it holds %d. Render the workflow from the template." % (label_of(WORKFLOW, ""), len(crons)),
                 repo_name,
             )
-        ]
+        ])
 
     out = list(canon_findings)
     for rel in templates:
         template_label = label_of(rel, "")
-        if canon is not None:
-            try:
-                with open(os.path.join(root, rel), "rb") as handle:
-                    mine = handle.read()
-            except OSError as error:
-                out.append(
-                    finding(
-                        rel,
-                        1,
-                        "%s cannot be read (%s). The template copy cannot be compared with "
-                        "the canonical file." % (template_label, error.strerror or error),
-                        repo_name,
-                    )
+        try:
+            mine = _read_bytes(os.path.join(root, rel), root)
+        except (FileNotFoundError, ValueError) as error:
+            out.append(
+                finding(
+                    rel,
+                    1,
+                    "%s cannot be read (%s). The template copy cannot be compared with "
+                    "the canonical file." % (template_label, error),
+                    repo_name,
                 )
-            else:
-                if mine != canon:
-                    out.append(
-                        finding(
-                            rel,
-                            first_different_line(mine, canon),
-                            "%s differs from the canonical copy (%d bytes here, %d bytes there). "
-                            "Copy %s from %s over it."
-                            % (
-                                template_label,
-                                len(mine),
-                                len(canon),
-                                CANONICAL.replace(os.sep, "/"),
-                                SOURCE,
-                            ),
-                            repo_name,
-                        )
-                    )
+            )
+            continue
+        if canon is not None and mine != canon:
+            out.append(
+                finding(
+                    rel,
+                    first_different_line(mine, canon),
+                    "%s differs from the canonical copy (%d bytes here, %d bytes there). "
+                    "Copy %s from %s over it."
+                    % (
+                        template_label,
+                        len(mine),
+                        len(canon),
+                        CANONICAL.replace(os.sep, "/"),
+                        SOURCE,
+                    ),
+                    repo_name,
+                )
+            )
         try:
             module = load_template(root, rel)
             render = getattr(module, "workflow_text", None)
@@ -413,11 +494,11 @@ def check(root, canonical, repo_name="", contract=None):
                 repo_name,
             )
         )
-    return out
+    return _sorted(out)
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = PlainArgumentParser(
         description="Catch a self-check workflow that drifted from its template."
     )
     parser.add_argument("root", help="root of the repository to check")
@@ -430,8 +511,15 @@ def main(argv=None):
         default=None,
         help="path to the repo contract with the self-check need (default: beside the canonical script)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % short_text(error, 240), file=sys.stderr)
+        return 1
 
+    if not os.path.isdir(args.root):
+        print("Error: %s: is not a directory" % args.root, file=sys.stderr)
+        return 1
     try:
         findings = check(args.root, args.canonical, args.repo_name, args.contract)
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
