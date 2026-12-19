@@ -1,0 +1,18 @@
+# Purpose: Fixture for P55: each step runs a different script once.
+# State: live
+name: Fixture distinct checks
+on: [push, pull_request]
+permissions:
+  contents: read
+concurrency:
+  group: fixture-p55-good
+  cancel-in-progress: false
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Preview build
+        run: python3 scripts/build_preview.py
+      - name: Validate outputs
+        run: python3 scripts/validate_outputs.py

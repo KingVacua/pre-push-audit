@@ -92,6 +92,8 @@ RULE_SCRIPT_DEFAULTS = {
     51: "check_dependabot_manifest",
     52: "check_unittest_discover",
     53: "check_workflow_paths",
+    54: "check_workflow_shape",
+    55: "check_workflow_shape",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.

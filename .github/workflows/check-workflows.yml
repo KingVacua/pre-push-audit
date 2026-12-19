@@ -1,6 +1,6 @@
 # Purpose: Check every KingVacua repo's workflows nightly and list rule findings.
 # State: live
-# Tests the workflow files of every KingVacua repo against rules P1-P53, and
+# Tests the workflow files of every KingVacua repo against rules P1-P55, and
 # compares each repo's copy of the pre-push hook with the canonical copy (P10).
 # `scripts/check_all.py` runs P1-P9 from check_workflows.py, P11-P19 from
 # hardening_rules.py, P20 from collect_rules.py, P25 from
@@ -12,8 +12,8 @@
 # check_workflow_git.py, P46 from check_self_check_guard.py, P47 from
 # check_vacuainterval_registry.py, P48 from check_privileged_writers.py,
 # P49 from check_roles_bot.py, P50 from check_playwright_runner.py, P51
-# from check_dependabot_manifest.py, P52 from check_unittest_discover.py and P53
-# from check_workflow_paths.py on
+# from check_dependabot_manifest.py, P52 from check_unittest_discover.py, P53
+# from check_workflow_paths.py, and P54 and P55 from check_workflow_shape.py on
 # the nightly schedule. Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
@@ -108,6 +108,9 @@ jobs:
       - name: Check workflow script paths
         run: python3 scripts/check_workflow_paths.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check workflow shape
+        run: python3 scripts/check_workflow_shape.py . --repo-name KingVacua/pre-push-audit
+
       - name: Check the repo contract
         run: python3 scripts/contract.py check
 
@@ -157,7 +160,7 @@ jobs:
               echo "$repo" >> clone-errors.txt
               continue
             fi
-            # Rules P1 to P20, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47, P48, P49, P50, P51, P52 and P53 run in check_all.py. P25 runs in its
+            # Rules P1 to P20, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47, P48, P49, P50, P51, P52, P53, P54 and P55 run in check_all.py. P25 runs in its
             # own step below for pre-push-audit first, so this call skips it
             # to avoid checking it twice and to keep the nightly run green
             # while the other repos fix their open findings. P26

@@ -1,0 +1,25 @@
+# Purpose: Fixture for P54: a checker workflow runs only when workflow files change.
+# State: live
+name: Fixture workflow-only path filter
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+permissions:
+  contents: read
+concurrency:
+  group: fixture-p54
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run checker and tests
+        run: |
+          python3 scripts/check_all.py
+          python3 -m unittest discover -s tests
