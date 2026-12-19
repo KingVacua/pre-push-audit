@@ -124,6 +124,53 @@ class PromotedRuleGuardTest(unittest.TestCase):
         ):
             self.assertIn(name, tests)
 
+    def test_promoted_p22_self_check_rules_are_named_and_kept(self):
+        with open(os.path.join(ROOT, "scripts", "self_check.py"), encoding="utf-8") as handle:
+            self_check = handle.read()
+        with open(os.path.join(ROOT, "scripts", "heal_missed_schedules.py"), encoding="utf-8") as handle:
+            heal = handle.read()
+        for needle in (
+            "def _redact(",
+            "def acquire_state_lock(",
+            "def release_state_lock(",
+            "def local_day_range(",
+            "def schedule_problem(",
+            "def script_problem(",
+            "def cron_problem(",
+            "cannot be written",
+            "has an unknown field",
+        ):
+            self.assertIn(needle, self_check)
+        self.assertNotIn("one failed enable must not stop the rest", self_check)
+        self.assertNotIn("one failed rerun must not stop the rest", self_check)
+        self.assertNotIn("one failed dispatch must not stop the rest", self_check)
+        self.assertIn("Only a 404 is a skip. Other errors and a rate limit must stop the run.", self_check)
+        with open(os.path.join(ROOT, "tests", "test_self_check.py"), encoding="utf-8") as handle:
+            self_check_tests = handle.read()
+        self.assertIn("test_a_dispatch_500_is_not_recorded_as_skipped", self_check_tests)
+        for needle in (
+            "def _redact(",
+            "def acquire_state_lock(",
+            "def release_state_lock(",
+            "def schedule_problem(",
+            "def script_problem(",
+            "def cron_problem(",
+            "cannot be written",
+            "has an unknown field",
+        ):
+            self.assertIn(needle, heal)
+        with open(os.path.join(ROOT, "tests", "test_self_check_hardening.py"), encoding="utf-8") as handle:
+            tests = handle.read()
+        for name in (
+            "test_secret_redaction_and_safe_name_bounds",
+            "test_shared_state_lock_is_non_blocking_and_released",
+            "test_dst_repeated_and_missing_hours",
+            "test_bad_schedule_and_script_are_refused_plainly",
+            "test_strict_state_and_full_disk_write_are_plain",
+            "test_heal_failed_state_save_returns_one_and_keeps_old_state",
+        ):
+            self.assertIn(name, tests)
+
 
 class CopyDriftScheduleTest(unittest.TestCase):
     def setUp(self):

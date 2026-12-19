@@ -6,6 +6,13 @@ This page lists every known failure, what you see, what to check first, and what
 
 ## Fix it yourself in GitHub
 
+### K-11 - stale self-check template copies failed the canonical comparison
+- What you see: stale self-check template copies failed the canonical comparison.
+- Check first: 1) Open run 49691754159 (workflow `workflow checker`, step `Check every repository`). 2) Check `scripts/self_check.py`, `.github/self-check/self_check.py`.
+- Fix in GitHub web page: The P22 hardening promoted from automations adds secret redaction, the shared non-blocking state lock, DST-safe repeated and missing local hours, timezone/unknown schedule field and script/cron validation, strict state schema, full-disk write errors as `InputError`, short skip reasons and nonzero exits on state read/save failures; `tests/test_self_check_hardening.py` and `tests/test_copy_drift_schedule.py` name and guard them.
+- Fix in repo: `scripts/self_check.py`, `.github/self-check/self_check.py`, `.github/workflows/self-check.yml`, `.github/self-check/heal_missed_schedules.py` and 6 more in the entry
+- Can it wait: ask Buffy
+
 ### K-16 - a schedule stopped ticking with no error
 - What you see: a schedule stopped ticking with no error.
 - Check first: 1) Check the P26 report for a stale schedule. 2) Dispatch the workflow by hand first. 3) Look for the cause in its cron line or its permissions.
@@ -111,13 +118,6 @@ This page lists every known failure, what you see, what to check first, and what
 - Check first: 1) Open run 49439711679 (step `Commit refreshed snapshot`). 2) Check `.github/workflows/heartbeat.yml`, `.github/workflows/self-check.yml`.
 - Fix in GitHub web page: ask Buffy
 - Fix in repo: `.github/workflows/heartbeat.yml`, `.github/workflows/self-check.yml`, `tests/test_workflow_writers.py`
-- Can it wait: ask Buffy
-
-### K-11 - stale self-check template copies failed the canonical comparison
-- What you see: stale self-check template copies failed the canonical comparison.
-- Check first: 1) Open run 49691754159 (workflow `workflow checker`, step `Check every repository`). 2) Check `scripts/self_check.py`, `.github/self-check/self_check.py`.
-- Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/self_check.py`, `.github/self-check/self_check.py`, `.github/workflows/self-check.yml`, `.github/self-check/heal_missed_schedules.py` and 1 more in the entry
 - Can it wait: ask Buffy
 
 ### K-12 - action pins drifted between workflow files
@@ -453,7 +453,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: pre-push hook copies drifted from the canonical hook.
 - Check first: 1) Check `hooks/pre-push-audit.sh` at line 7. 2) Run `python3 scripts/check_hook_drift.py`. 3) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`, `hooks/pre-push-audit.sh`, `scripts/check_hook_drift.py` and 4 more in the entry
+- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`, `hooks/pre-push-audit.sh`, `scripts/check_hook_drift.py` and 7 more in the entry
 - Can it wait: ask Buffy
 
 ### K-67 - site payload fixture was stale after a public intake change
