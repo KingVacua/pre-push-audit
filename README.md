@@ -38,7 +38,10 @@ cd your-repo
 ```
 
 Any pre-existing `pre-push` hook is backed up, not overwritten
-(`install.sh uninstall` restores it).
+(`install.sh uninstall` restores it). The installer accepts one action per run:
+`install` (default), `audit`, `status` or `uninstall`. It refuses extra
+arguments, symlinked paths and non-regular files, and it replaces the hook
+through a temporary file.
 
 ## Manual audit (no push)
 
@@ -47,7 +50,9 @@ Any pre-existing `pre-push` hook is backed up, not overwritten
 ```
 
 Runs every gate against the current branch and its upstream. Useful in CI —
-see `ci-audit.yml` (copy to `.github/workflows/`).
+see `ci-audit.yml` (copy to `.github/workflows/`). `hooks/pre-push-audit.sh`
+accepts only `--check` (or `check`) in manual mode and no arguments in hook
+mode; any extra argument is refused with one usage error.
 
 ## Configure
 
