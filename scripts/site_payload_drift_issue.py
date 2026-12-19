@@ -38,8 +38,11 @@ import urllib.parse
 import urllib.request
 
 import check_site_payload
+import report_safety as safety
 
 API = "https://api.github.com"
+MAX_INPUT_BYTES = safety.MAX_INPUT_BYTES
+MAX_RESPONSE_BYTES = 4 * MAX_INPUT_BYTES
 DEFAULT_OWNER = "KingVacua"
 DEFAULT_REPO = "KingVacua/pre-push-audit"
 DEFAULT_MANIFEST_LABEL = "config/site_payload.json"
@@ -60,8 +63,7 @@ class ApiError(Exception):
 
 
 def _reason(error):
-    text = " ".join(str(error or "").split())
-    return text or type(error).__name__
+    return safety.reason_text(error, limit=300)
 
 
 def _one_line(value):
@@ -108,10 +110,9 @@ def body_has_marker(body, marker=MARKER):
 def read_output(path):
     """Return the non-empty plain lines from one check output file."""
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
-    except OSError as error:
-        raise ApiError("cannot read check output %s: %s" % (path, error)) from error
+        text = safety.read_text(path, label="check output %s" % path, allow_empty=False)
+    except ValueError as error:
+        raise ApiError(str(error)) from error
     return [line.rstrip() for line in text.splitlines() if line.strip()]
 
 
@@ -145,41 +146,47 @@ def fact_lines(contracts, output_lines, site_commit="", manifest_label=""):
         lines.append(
             "Changed key: none reported; see the check output lines below."
         )
-    site_commit = _one_line(site_commit) or "unknown"
+    site_commit = safety.safe_text(site_commit, 60) or "unknown"
     for contract in contracts:
         lines.append(
             "Site file: %s %s at %s."
-            % (contract["site_repo"], contract["site_path"], contract["site_ref"])
+            % (
+                safety.safe_text(contract["site_repo"], 140),
+                safety.safe_text(contract["site_path"], 200),
+                safety.safe_text(contract["site_ref"], 100),
+            )
         )
         lines.append("Site commit: %s." % site_commit)
         lines.append(
             "Fixture pin: %s at site commit %s blob %s."
             % (
-                contract["fixture"],
-                contract["site_commit"],
-                contract["site_blob_sha"],
+                safety.safe_text(contract["fixture"], 200),
+                safety.safe_text(contract["site_commit"], 60),
+                safety.safe_text(contract["site_blob_sha"], 60),
             )
         )
         lines.append(
-            "Fixture manifest: %s." % (manifest_label or DEFAULT_MANIFEST_LABEL)
+            "Fixture manifest: %s."
+            % safety.safe_text(manifest_label or DEFAULT_MANIFEST_LABEL, 200)
         )
     if output_lines:
         for line in output_lines:
-            lines.append("Check output: %s" % _one_line(line))
+            lines.append("Check output: %s" % safety.safe_text(line, 400))
     else:
         lines.append("Check output: empty.")
     lines.append(
         "Refresh fixture: follow %s." % RUNBOOK_LOCATION
     )
     for contract in contracts:
-        commit = contract["site_commit"]
+        commit = safety.safe_text(contract["site_commit"], 60)
+        site_path = safety.safe_text(contract["site_path"], 200)
         lines.append(
             "Runbook command: git show %s:%s"
-            % (commit, contract["site_path"])
+            % (commit, site_path)
         )
         lines.append(
             "Runbook command: git rev-parse %s:%s"
-            % (commit, contract["site_path"])
+            % (commit, site_path)
         )
     lines.append("Runbook command: python3 scripts/check_site_payload.py")
     lines.append(
@@ -209,7 +216,7 @@ def fixed_comment(date, site_commit=""):
         "Site payload drift is fixed on %s: live site payload matches the "
         "fixture and intake fields." % date
     )
-    commit = _one_line(site_commit)
+    commit = safety.safe_text(site_commit, 60)
     if commit and commit != "unknown":
         text += " Site commit: %s." % commit
     return text
@@ -249,7 +256,8 @@ def list_issues(client, repo):
 
 
 def find_open_issue(issues, marker=MARKER):
-    """Return the first open issue carrying the marker, or None."""
+    """Return the lowest-numbered open issue carrying the marker, or None."""
+    open_issues = []
     for issue in issues:
         if not isinstance(issue, dict):
             continue
@@ -257,8 +265,10 @@ def find_open_issue(issues, marker=MARKER):
         if state == "closed":
             continue
         if body_has_marker(issue.get("body"), marker):
-            return issue
-    return None
+            open_issues.append(issue)
+    if not open_issues:
+        return None
+    return min(open_issues, key=issue_number)
 
 
 def issue_number(issue):
@@ -268,7 +278,10 @@ def issue_number(issue):
     number = issue.get("number")
     if number is None or str(number).strip() == "":
         raise ApiError("the issue response has no number")
-    return number
+    try:
+        return safety.positive_id(number, "issue number")
+    except ValueError as error:
+        raise ApiError(str(error)) from error
 
 
 class Client:
@@ -295,11 +308,16 @@ class Client:
         )
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                body = response.read()
+                body = response.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as error:
             raise ApiError("HTTP %d on %s %s" % (error.code, method, path)) from error
         except Exception as error:  # noqa: BLE001 - one plain error line
-            raise ApiError("%s: %s" % (type(error).__name__, error)) from error
+            raise ApiError("%s: %s" % (type(error).__name__, reason_text(error))) from error
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise ApiError(
+                "the response on %s %s is larger than the %d-byte size limit"
+                % (method, path, MAX_RESPONSE_BYTES)
+            )
         try:
             return json.loads(body) if body else {}
         except ValueError as error:
@@ -338,6 +356,7 @@ def handle_failure(
     if open_issue is not None:
         number = issue_number(open_issue)
         existing_body = str(open_issue.get("body") or "")
+        existing_body = existing_body.replace("\r\n", "\n").replace("\r", "\n")
         if existing_body.strip() == body.strip():
             return {
                 "action": "none",
@@ -397,7 +416,7 @@ def handle_pass(client, repo, date, site_commit=""):
 
 
 def main(argv=None, client=None):
-    parser = argparse.ArgumentParser(
+    parser = safety.PlainArgumentParser(
         description="Open, update or close one GitHub issue for live site payload drift."
     )
     parser.add_argument(
@@ -431,44 +450,53 @@ def main(argv=None, client=None):
         default="",
         help="date as YYYY-MM-DD (default: current UTC date)",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % safety.one_line(error), file=sys.stderr)
+        return 1
 
     try:
         date = parse_date(args.date)
+        repo = safety.validate_repo_name(args.repo, "--repo")
+        owner = safety.validate_owner(args.owner, "--owner")
         try:
             exit_code = int(str(args.check_exit_code).strip())
         except ValueError as error:
             raise ValueError("--check-exit-code must be an integer") from error
-        if exit_code < 0:
-            raise ValueError("--check-exit-code must be zero or positive")
+        if exit_code < 0 or exit_code > 255:
+            raise ValueError("--check-exit-code must be from 0 to 255")
+        site_commit = safety.validate_sha(
+            args.site_commit, "--site-commit", allow_empty=True
+        )
         output_lines = read_output(args.output_file)
         manifest_path = args.manifest or check_site_payload.DEFAULT_MANIFEST
         manifest_label = args.manifest or DEFAULT_MANIFEST_LABEL
+        try:
+            safety.read_text(manifest_path, label=manifest_path, allow_empty=False)
+        except ValueError as error:
+            raise ValueError(str(error)) from error
         contracts = check_site_payload.load_manifest(manifest_path)
         if client is None:
             token = os.environ.get("GH_TOKEN", "").strip() or os.environ.get(
                 "GITHUB_TOKEN", ""
             ).strip()
             if not token:
-                print(
-                    "site payload drift issue: GH_TOKEN or GITHUB_TOKEN is not set.",
-                    file=sys.stderr,
-                )
-                return 1
+                raise ApiError("GH_TOKEN or GITHUB_TOKEN is not set")
             client = Client(token)
         if exit_code == 0:
             outcome = handle_pass(
-                client, args.repo, date, site_commit=args.site_commit
+                client, repo, date, site_commit=site_commit
             )
         else:
             outcome = handle_failure(
                 client,
-                args.repo,
-                args.owner,
+                repo,
+                owner,
                 date,
                 contracts,
                 output_lines,
-                site_commit=args.site_commit,
+                site_commit=site_commit,
                 manifest_label=manifest_label,
             )
             if not isinstance(outcome.get("issue"), dict) or issue_number(
@@ -476,8 +504,8 @@ def main(argv=None, client=None):
             ) in (None, ""):
                 raise ApiError("the failed check has no tracked issue")
     except Exception as error:  # noqa: BLE001 - one plain error line
-        print("site payload drift issue: %s" % _reason(error), file=sys.stderr)
-        return 2
+        print("Error: %s" % safety.one_line(error, 300), file=sys.stderr)
+        return 1
     print(outcome["line"])
     return 0
 

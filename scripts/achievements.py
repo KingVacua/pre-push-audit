@@ -41,6 +41,10 @@ SCHEMA = 1
 import check_all  # noqa: E402
 import collect_rules  # noqa: E402
 import contract  # noqa: E402
+import report_safety as safety  # noqa: E402
+
+MAX_INPUT_BYTES = safety.MAX_INPUT_BYTES
+REPO_PART = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 APPLIES = ("all", "active", "code", "workflows", "scheduled")
 CHECKS = ("readme", "contract", "clean-workflows", "hook", "tests", "docs", "self-heal", "all-green")
@@ -99,23 +103,39 @@ class AchievementError(RuntimeError):
 
 
 def read_text(path):
-    with open(path, encoding="utf-8") as handle:
-        return handle.read()
+    return safety.read_text(path, allow_empty=True)
 
 
 def load_catalog(path=None):
     """Read the catalog and validate it. Raise AchievementError when it is wrong."""
     path = path or DEFAULT_CATALOG
     try:
-        with open(path, encoding="utf-8") as handle:
-            data = json.load(handle)
-    except FileNotFoundError:
-        raise AchievementError("%s does not exist" % path)
+        data = safety.read_json(path)
     except ValueError as error:
-        raise AchievementError("%s is not JSON (%s)" % (path, error))
+        raise AchievementError(str(error)) from error
     problems = validate_catalog(data)
     if problems:
         raise AchievementError("%s: %s" % (path, "; ".join(problems)))
+    return data
+
+
+def load_contract(path=None):
+    """Read and validate the contract safely."""
+    path = path or DEFAULT_CONTRACT
+    try:
+        data = safety.read_json(path)
+    except ValueError as error:
+        raise AchievementError(str(error)) from error
+    if not isinstance(data, dict):
+        raise AchievementError("%s: the contract must be an object" % path)
+    problems = contract.validate(data, os.path.dirname(path))
+    if problems:
+        raise AchievementError("%s: %s" % (path, "; ".join(problems)))
+    for repo_name in sorted(data.get("repos") or {}):
+        try:
+            safety.validate_repo_name(repo_name)
+        except ValueError as error:
+            raise AchievementError("%s: %s" % (path, error)) from error
     return data
 
 
@@ -179,6 +199,8 @@ def validate_catalog(data):
             seen.add(key)
         if not isinstance(spec.get("name"), str) or not spec["name"].strip():
             problems.append("achievement %s: name is required" % (key or index))
+        if not isinstance(spec.get("description"), str) or not spec["description"].strip():
+            problems.append("achievement %s: description is required" % (key or index))
         xp = spec.get("xp")
         if not isinstance(xp, int) or isinstance(xp, bool) or xp <= 0:
             problems.append("achievement %s: xp must be a positive integer" % (key or index))
@@ -233,7 +255,7 @@ def count_tests(root):
     for rel in collect_rules.test_files(root):
         try:
             tree = ast.parse(read_text(os.path.join(root, *rel.split("/"))))
-        except (OSError, SyntaxError):
+        except (OSError, ValueError, SyntaxError):
             continue
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
@@ -247,7 +269,7 @@ def count_tests(root):
                 continue
             try:
                 breakdown["solidity"] += len(SOLIDITY_TEST.findall(read_text(path)))
-            except OSError:
+            except (OSError, ValueError):
                 continue
             continue
         is_js_test = (
@@ -259,7 +281,7 @@ def count_tests(root):
             continue
         try:
             breakdown["javascript"] += len(JS_TEST.findall(read_text(path)))
-        except OSError:
+        except (OSError, ValueError):
             continue
     return sum(breakdown.values()), breakdown
 
@@ -270,23 +292,40 @@ def read_health(root, repo_name):
     if not os.path.isfile(path):
         return {"present": False, "failed": [], "error": None}
     try:
-        data = json.loads(read_text(path))
-    except (OSError, ValueError):
-        return {"present": True, "failed": [], "error": "status/health.json is not valid JSON."}
+        data = safety.read_json(path)
+    except ValueError as error:
+        return {
+            "present": True,
+            "failed": [],
+            "error": "status/health.json cannot be used: %s" % safety.one_line(error),
+        }
     rows = data.get("repos") if isinstance(data, dict) else None
     if not isinstance(rows, list) or not rows:
         return {"present": True, "failed": [], "error": "status/health.json has no repos list."}
     own = next((row for row in rows if isinstance(row, dict) and row.get("repo") == repo_name), rows[0])
     if not isinstance(own, dict):
         return {"present": True, "failed": [], "error": "status/health.json has no repo object."}
-    failed = own.get("failed") or []
+    raw_failed = own.get("failed", [])
+    if raw_failed is None:
+        raw_failed = []
+    if not isinstance(raw_failed, list):
+        return {
+            "present": True,
+            "failed": [],
+            "error": "status/health.json failed must be a list.",
+        }
     names = []
-    if isinstance(failed, list):
-        for item in failed:
-            if isinstance(item, dict):
-                names.append(str(item.get("workflow") or item.get("file") or "workflow"))
-            else:
-                names.append(str(item))
+    for item in raw_failed:
+        if isinstance(item, dict):
+            names.append(safety.safe_text(item.get("workflow") or item.get("file") or "workflow"))
+        elif isinstance(item, str):
+            names.append(safety.safe_text(item))
+        else:
+            return {
+                "present": True,
+                "failed": [],
+                "error": "status/health.json failed entries must be objects or text.",
+            }
     return {"present": True, "failed": names, "error": None}
 
 
@@ -302,7 +341,7 @@ def collect_facts(root, repo_name, contract_data, folder):
     if readme_path:
         try:
             readme = bool(HEADING.search(read_text(os.path.join(root, readme_path))))
-        except OSError:
+        except (OSError, ValueError):
             readme = False
 
     workflows = [
@@ -315,7 +354,7 @@ def collect_facts(root, repo_name, contract_data, folder):
             if SCHEDULE.search(read_text(os.path.join(root, *rel.split("/")))):
                 scheduled = True
                 break
-        except OSError:
+        except (OSError, ValueError):
             continue
 
     tests, breakdown = count_tests(root)
@@ -474,8 +513,13 @@ def owner_actions(contract_data, repo_name):
     """Settings in the contract that only the repository owner can change."""
     spec = contract_data["repos"].get(repo_name) or {}
     out = []
-    for key in spec.get("needs") or []:
-        need = contract_data["needs"][key]
+    needs = spec.get("needs") or []
+    if not isinstance(needs, list):
+        raise AchievementError("contract `needs` for %s must be a list" % repo_name)
+    for key in needs:
+        need = (contract_data.get("needs") or {}).get(key)
+        if not isinstance(need, dict):
+            raise AchievementError("contract need %s for %s is not an object" % (key, repo_name))
         if need.get("kind") == "setting":
             out.append({"need": key, "action": need.get("why") or "Change this in the repository settings."})
     return out
@@ -585,7 +629,7 @@ def score_repo(root, repo_name, contract_data, folder, catalog):
 
 def find_clone(clones, repo_name):
     """Return (path, None) for one repo checkout, or (None, reason)."""
-    short = repo_name.split("/", 1)[1]
+    short = repo_name.split("/", 1)[-1]
     direct = os.path.join(clones, short)
     if os.path.isdir(os.path.join(direct, ".git")):
         return direct, None
@@ -599,12 +643,22 @@ def find_clone(clones, repo_name):
 
 def build_report(clones, contract_path=None, catalog_path=None, now=None):
     """Score every repo in the contract from a folder of checkouts."""
-    contract_data = contract.load(contract_path or DEFAULT_CONTRACT)
+    contract_data = load_contract(contract_path)
     folder = contract.templates_dir(contract_path or DEFAULT_CONTRACT)
     catalog = load_catalog(catalog_path)
     now = now or dt.datetime.now(dt.timezone.utc)
+    if not isinstance(now, dt.datetime):
+        raise AchievementError("now must be a datetime")
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
+    now = now.astimezone(dt.timezone.utc)
     if not os.path.isdir(clones):
         raise AchievementError("%s is not a directory of checkouts." % clones)
+    try:
+        if not os.listdir(clones):
+            raise AchievementError("%s has no checkout folders." % clones)
+    except OSError as error:
+        raise AchievementError("cannot read %s: %s" % (clones, error)) from error
 
     rows = []
     for repo_name in sorted(contract_data["repos"]):
@@ -757,20 +811,11 @@ def card_text(row):
 
 
 def write_json(path, payload):
-    folder = os.path.dirname(os.path.abspath(path))
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(payload, handle, indent=2)
-        handle.write("\n")
+    safety.write_text_atomic(path, json.dumps(payload, indent=2) + "\n")
 
 
 def write_text(path, text):
-    folder = os.path.dirname(os.path.abspath(path))
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    safety.write_text_atomic(path, text)
 
 
 # --- command line -----------------------------------------------------------
@@ -778,11 +823,22 @@ def write_text(path, text):
 
 def cmd_calc(args):
     catalog = load_catalog(args.catalog)
-    contract_data = contract.load(args.contract)
+    contract_data = load_contract(args.contract)
     folder = contract.templates_dir(args.contract)
     root = os.path.abspath(args.checkout)
     if not os.path.isdir(root):
         raise AchievementError("%s is not a directory." % args.checkout)
+    if args.repo_name:
+        name = str(args.repo_name).strip()
+        if "/" in name:
+            safety.validate_repo_name(name, "--repo-name")
+        elif (
+            not REPO_PART.fullmatch(name)
+            or ".." in name
+            or name in (".", "..")
+            or len(name) > 100
+        ):
+            raise AchievementError("--repo-name must be a safe repo name")
     found = contract.find_repo(contract_data, args.repo_name or os.path.basename(os.path.normpath(root)))
     repo_name = found or args.repo_name or os.path.basename(os.path.normpath(root))
     row = score_repo(root, repo_name, contract_data, folder, catalog)
@@ -794,6 +850,16 @@ def cmd_calc(args):
 
 
 def cmd_report(args):
+    safety.ensure_distinct(
+        [
+            ("contract", args.contract),
+            ("catalog", args.catalog),
+            ("out", args.out),
+            ("markdown", args.markdown),
+            ("summary", args.summary),
+        ],
+        label="output",
+    )
     catalog = load_catalog(args.catalog)
     report = build_report(args.clones, contract_path=args.contract, catalog_path=args.catalog)
     text = markdown_report(report, catalog)
@@ -802,8 +868,7 @@ def cmd_report(args):
     if args.markdown:
         write_text(args.markdown, text)
     if args.summary:
-        with open(args.summary, "a", encoding="utf-8") as handle:
-            handle.write(text)
+        safety.append_text_atomic(args.summary, text)
     if args.markdown or args.summary:
         summary = report["summary"]
         print(
@@ -822,18 +887,21 @@ def cmd_report(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Score every repository and name its next step.")
+    parser = safety.PlainArgumentParser(description="Score every repository and name its next step.")
     parser.add_argument("--catalog", default=DEFAULT_CATALOG, help="path to achievements/catalog.json")
     parser.add_argument("--contract", default=DEFAULT_CONTRACT, help="path to contract.json")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    calc = sub.add_parser("calc", help="score one checkout")
+    def add_sub(name, **kwargs):
+        return sub.add_parser(name, **kwargs)
+
+    calc = add_sub("calc", help="score one checkout")
     calc.add_argument("checkout")
     calc.add_argument("--repo-name", default="")
     calc.add_argument("--json", action="store_true")
     calc.set_defaults(func=cmd_calc)
 
-    report = sub.add_parser("report", help="score every repo in the contract")
+    report = add_sub("report", help="score every repo in the contract")
     report.add_argument("clones", help="folder of checkouts, one directory per repo")
     report.add_argument(
         "--contract",
@@ -845,11 +913,15 @@ def main(argv=None):
     report.add_argument("--summary", default="", help="append the scoreboard to this file")
     report.set_defaults(func=cmd_report)
 
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as error:
+        print("Error: %s" % safety.one_line(error), file=sys.stderr)
+        return 1
     try:
         return args.func(args)
-    except AchievementError as error:
-        print("achievements error: %s" % error, file=sys.stderr)
+    except (AchievementError, contract.ContractError, ValueError, OSError) as error:
+        print("Error: %s" % safety.one_line(error), file=sys.stderr)
         return 2
 
 

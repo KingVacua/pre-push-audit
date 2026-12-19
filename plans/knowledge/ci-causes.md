@@ -1340,3 +1340,23 @@ Did not work: tolerating corrupt state as empty could dispatch a healed workflow
 Guard: P46 and P22
 
 Prevention (K-68): keeper scripts read every input with a bounded, root-contained, UTF-8 safe reader and refuse or skip bad data with one plain line naming the file. They never write outside their checkout, never repeat a heal, never report green on empty or missing data, sort their findings, and keep fake-transport tests for bad flags and hostile inputs. Run `python3 -m unittest tests.test_keeper_hardening -v`, the full unittest suite, `check_all.py` and `check_doc_commands.py` after changing a keeper script, and sync canonical self-check copies to every self-check repository so P22 stays green.
+
+## 2026-12-19 - report and issue scripts trusted bad inputs and unsafe issue text (K-69) - pre-push-audit
+
+Seen: 2026-12-19
+
+Symptom: the report and issue scripts could print stock argparse usage, traceback on wrong-type or oversized inputs, write outside the requested path, reopen or duplicate an issue, or copy tokens, private paths and unsafe markdown into an issue body.
+
+Status: closed
+
+Cause (K-69): an adversarial review of `achievements.py`, `ecosystem_report.py`, `open_repeat_issues.py`, `site_payload_drift_issue.py` and `first_report.py` found unbounded and loosely typed input reads, stock argparse errors, unchecked dates and repository, run, job, issue and commit ids, arbitrary first open-issue selection, raw issue-body text and non-atomic or unguarded writes. Possible causes checked: (1) hostile or corrupt report inputs; (2) unsafe issue text and id path injection; (3) duplicate or premature issue reopening; (4) writes escaping the requested output path. Evidence picks all four: temporary fake-transport fixtures reproduced each shape without network access.
+
+Evidence: `tests/test_report_scripts_hardening.py` reproduces bad flags and missing values for all five scripts, missing/empty/corrupt/wrong-type/oversized catalog, contract, causes, health, check output, manifest and README files, bad dates and ids, hostile workflow names and logs with tokens, paths, emails, HTML, mentions and markdown links, duplicate open issues, CRLF body repeats, closed issues, output/input path collisions and output symlinks. The full unittest suite and `check_all.py` stay green.
+
+Fixed by: added shared `scripts/report_safety.py` with bounded strict UTF-8 reads, plain argument errors, id/date validation, safe text redaction, output collision checks and atomic writes; wired it into all five scripts and made small id/read fixes in `quota_failure.py`, `customer_status.py` and `add_customer_from_request.py`. Each script now gives one plain `Error:` line for bad data and exit 1 for bad flags; dates and ids are refused plainly; open issues are chosen deterministically and never duplicated; closed issues reopen only for a real new reason; issue bodies strip unsafe text and never leak tokens or private paths; outputs stay in their requested paths and inputs stay unchanged. Added the audit at `docs/audits/report-scripts-hardening.md` and `tests/test_report_scripts_hardening.py`. No check was weakened and no workflow was changed.
+
+Did not work: tolerating wrong-type or oversized input as empty could hide a break; trusting raw issue data as markdown leaked tokens and private paths; stock argparse printed a usage dump instead of one plain error.
+
+Guard: manual - report and issue scripts are covered by fake-transport hardening tests in `tests/test_report_scripts_hardening.py`; the owner must decide whether a dedicated P rule is needed.
+
+Prevention (K-69): report and issue scripts read every input with a bounded strict UTF-8 reader, validate dates and ids before building paths or URLs, select one deterministic issue and never duplicate or lightly reopen one, redact tokens, emails, mentions, private paths, HTML and markdown links from issue text, keep writes atomic inside the requested paths, and keep fake-transport tests for hostile inputs. Run `python3 -m unittest tests.test_report_scripts_hardening -v`, the full unittest suite, `check_all.py` and `check_doc_commands.py` after changing a report or issue script; never weaken these checks to hide a bad input or an unsafe issue body.

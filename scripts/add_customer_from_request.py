@@ -34,6 +34,7 @@ import sys
 import urllib.parse
 
 import customer_scan
+import report_safety as safety
 
 PRICE_LINE = "$19.77 per month"
 MAX_NAME_LENGTH = 200
@@ -323,10 +324,11 @@ def write_state(folder, state):
 def repository_from_readme(folder):
     """Read and clean the repository address from a customer README."""
     path = os.path.join(folder, "README.md")
+    if os.path.islink(path):
+        raise RequestError("Refused: %s is a symlink; refusing to read it." % path)
     try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-    except OSError as error:
+        text = safety.read_text(path, label=path, allow_empty=False)
+    except ValueError as error:
         raise RequestError("Refused: cannot read %s: %s" % (path, error)) from error
     match = REPOSITORY_LINE.search(text)
     if not match:

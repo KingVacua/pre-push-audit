@@ -23,6 +23,8 @@ import io
 import re
 import zipfile
 
+import report_safety as safety
+
 FAILED_CONCLUSIONS = {"failure", "timed_out", "startup_failure"}
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TIMESTAMP_PREFIX_RE = re.compile(
@@ -153,6 +155,11 @@ def classify_run(client, repo, run):
     run_id = run.get("id")
     if run_id is None:
         return False, ""
+    try:
+        run_id = safety.positive_id(run_id, "run id")
+        repo = safety.validate_repo_name(repo)
+    except ValueError:
+        return False, ""
     download = getattr(client, "download", None)
     if not callable(download):
         return False, ""
@@ -179,7 +186,11 @@ def classify_run(client, repo, run):
             or str(job_id).strip() == ""
         ):
             return False, ""
-        key = str(job_id).strip()
+        try:
+            job_id = safety.positive_id(job_id, "job id")
+        except ValueError:
+            return False, ""
+        key = str(job_id)
         if key in seen_jobs:
             continue
         seen_jobs.add(key)
