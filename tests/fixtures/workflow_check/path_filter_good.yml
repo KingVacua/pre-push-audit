@@ -1,0 +1,29 @@
+# Purpose: Fixture for P54: code and test paths trigger the checker workflow.
+# State: live
+name: Fixture code path filter
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/**'
+      - 'tests/**'
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/**'
+      - 'tests/**'
+permissions:
+  contents: read
+concurrency:
+  group: fixture-p54-good
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run checker and tests
+        run: |
+          python3 scripts/check_all.py
+          python3 -m unittest discover -s tests

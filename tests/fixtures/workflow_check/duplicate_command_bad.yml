@@ -1,0 +1,20 @@
+# Purpose: Fixture for P55: a checks job runs the same script twice.
+# State: live
+name: Fixture duplicate script
+on: [push, pull_request]
+permissions:
+  contents: read
+concurrency:
+  group: fixture-p55
+  cancel-in-progress: false
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Preview build
+        run: python3 scripts/build_preview.py
+      - name: Build preview for artifact
+        run: |
+          python3 scripts/build_preview.py
+          test -f build/index.html

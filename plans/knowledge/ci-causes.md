@@ -1380,3 +1380,23 @@ Did not work: relying on stock `argparse` exit codes, a host-clock fallback for 
 Guard: manual - the rehearsals and `cancel_customer` are covered by `tests/test_rehearsal_hardening.py` and the existing rehearsal tests; the owner must decide whether a dedicated P rule is needed.
 
 Prevention (K-70): lifecycle rehearsal scripts parse explicit dates and months only, validate every input path and temp target before creating or writing anything, run each child step with an explicit timeout, validate the customer store after each successful child step, clean the temp folder on pass and fail, keep all writes inside the temp folder, disable bytecode writes before sibling imports, and redact tokens and private paths from every error line. Run `python3 -m unittest tests.test_rehearsal_hardening -v`, the full unittest suite and `check_all.py` after changing a rehearsal script; never weaken these checks to hide a bad input, a silent store change or a host-clock dependency.
+
+## 2026-12-19 - workflow shape repeated three old failures: workflow-only path filters, duplicate job commands and broad write permissions (K-71) - pre-push-audit
+
+Seen: 2026-12-19
+
+Symptom: three CI breaks came from workflow shape, not code: StepOne ran its checker and tests only on `.github/workflows/**` paths while code lived outside `.github/`; the book checks job ran the same build or check command twice and hit its 10-minute limit; and the book's `canon-drift.yml` granted a write permission at workflow level that only one job needs, leaving this repo's `workflow checker` red.
+
+Status: closed.
+
+Cause (K-71): existing rules covered part of the shape but not all of it. P12 already required every job to have `timeout-minutes`, and P37 already rejected every workflow-level write scope, so a separate timeout or permission rule would duplicate them. No rule checked a checker or test workflow whose path filter covered only `.github/` paths, and no rule checked a job that repeated the same script or step command. Possible causes checked: (1) workflow-only path filters skipping code changes; (2) two steps running the same script or command in one job; (3) missing job timeout; (4) workflow-level write permissions. Evidence picks one and two as the new gaps, while three and four are already caught by P12 and P37.
+
+Evidence: `tests/test_workflow_shape.py` and `tests/fixtures/workflow_check/` cover bad and good workflows for P54 and P55. The new tests failed before the code change with `ModuleNotFoundError: No module named 'check_workflow_shape'`, then passed after the change. Fresh main clones of all 18 repos were checked; P54 and P55 reported 0 findings because StepOne and the book already fixed their main workflow files, and the existing P37 finding stayed `VacuaInterval-GraphicNovel/.github/workflows/canon-drift.yml:12`. Broader draft matches on clean repos were tightened: P54 now requires every positive path pattern to be under `.github/` and code outside `.github/`; P55 requires the same script with the same arguments, the same runner command, or the same full step command, and skips different arguments and mutually exclusive conditions.
+
+Fixed by: added `scripts/check_workflow_shape.py` for P54 and P55, wired it into `scripts/check_all.py` and the nightly `workflow checker`, added it to `scripts/knowledge_check.py`, README rule and file tables, `docs/OPERATIONS.md` and the guard-break report, and kept P12 and P37 unchanged. No other repository or workflow was changed, and no hook gate or threshold was changed. The book's canon-drift permission fix stays with the book chat.
+
+Did not work: duplicating P12 or P37 would create overlapping rules; flagging every workflow with a workflow-file path entry or every repeat of a script name flagged good blue-stage and multi-mode jobs; treating every broad path filter as a problem produced false findings on clean repos.
+
+Guard: P54, P55
+
+Prevention (K-71): checker and test workflows include the code paths they cover in every `push` and `pull_request` `paths:` filter, or remove the filter; one job runs each script, test command or step command once, and multi-mode calls pass different arguments or run in separate jobs. Keep each job's `timeout-minutes` (P12) and grant write scopes on the job that needs them, not at workflow level (P37). Run `python3 scripts/check_workflow_shape.py <repo-root> --repo-name KingVacua/<repo>` or `--clones clones` after changing workflow triggers or steps; P54 and P55 fail the shape with the file, line, job and K-71.
