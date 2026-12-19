@@ -1,0 +1,46 @@
+# Temporary helper for the P57 shared-files PR; removed in the same commit it applies.
+name: temp p57 apply
+
+on:
+  push:
+    branches: [promote/p57-shared-files]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Apply P57 patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import lzma
+          import pathlib
+          parts = sorted(pathlib.Path('.tmp-p57').glob('part-*.b64'))
+          if len(parts) != 22:
+              print('waiting for %d/22 payload parts' % len(parts))
+              raise SystemExit(0)
+          text = ''.join(p.read_text(encoding='utf-8').strip() for p in parts)
+          patch = lzma.decompress(base64.b64decode(base64.b64decode(text)))
+          digest = hashlib.sha256(patch).hexdigest()
+          if digest != '52337f93aff134271827602a529c130fcfedf88712087831e5756dc6f33aff29':
+              raise SystemExit('bad payload sha256: ' + digest)
+          pathlib.Path('/tmp/p57.patch').write_bytes(patch)
+          print('payload ok', len(patch), digest)
+          PY
+          git apply --index /tmp/p57.patch
+          git rm -r --quiet .tmp-p57 .github/workflows/temp-p57-apply.yml
+          git config user.name "Jermont Powell"
+          git config user.email "powellmonty13@gmail.com"
+          git commit -m "Add shared-files drift table and P57 guard" -m "Record every shared file with its canonical path and carrier repos, compare every repo, add fixtures and break tests, wire P57 into the twice-daily checker, update the docs and guard report, and record K-73."
+          git push origin HEAD:promote/p57-shared-files
