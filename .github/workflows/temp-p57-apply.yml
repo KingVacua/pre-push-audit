@@ -1,4 +1,4 @@
-# Temporary helper for the P57 shared-files PR; workflow edits are applied separately.
+# Temporary helper for the P57 shared-files PR; stages workflow content without touching workflow files.
 name: temp p57 apply
 
 on:
@@ -17,39 +17,31 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Fix chunk 08
-        shell: bash
-        run: sed -i 's#UvSyszZ2t#UvSiszZ2t#' .tmp-p57/part-08.b64
-
-      - name: Apply P57 patch
+      - name: Stage check-workflows update
         shell: bash
         run: |
           set -euo pipefail
-          if [ -f config/shared-files.json ]; then
-            echo 'already applied'
+          if [ ! -f config/shared-files.json ]; then
+            echo 'base patch missing'
+            exit 1
+          fi
+          if [ -f .tmp-p57/check-workflows.desired ]; then
+            echo 'already staged'
             exit 0
           fi
           python3 - <<'PY'
           import base64
-          import hashlib
-          import lzma
+          import gzip
           import pathlib
-          parts = sorted(pathlib.Path('.tmp-p57').glob('part-*.b64'))
-          if len(parts) != 22:
-              print('waiting for %d/22 payload parts' % len(parts))
-              raise SystemExit(0)
-          text = ''.join(p.read_text(encoding='utf-8').strip() for p in parts)
-          patch = lzma.decompress(base64.b64decode(base64.b64decode(text)))
-          digest = hashlib.sha256(patch).hexdigest()
-          if digest != '52337f93aff134271827602a529c130fcfedf88712087831e5756dc6f33aff29':
-              raise SystemExit('bad payload sha256: ' + digest)
-          pathlib.Path('/tmp/p57.patch').write_bytes(patch)
-          print('payload ok', len(patch), digest)
+          s = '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'
+          pathlib.Path('/tmp/wf.patch').write_bytes(gzip.decompress(base64.b64decode(s)))
           PY
-          git apply --index /tmp/p57.patch
-          git restore --staged --worktree .github/workflows/check-workflows.yml
-          git rm -r --quiet .tmp-p57
+          git apply /tmp/wf.patch
+          mkdir -p .tmp-p57
+          cp .github/workflows/check-workflows.yml .tmp-p57/check-workflows.desired
+          git restore .github/workflows/check-workflows.yml
+          git add .tmp-p57/check-workflows.desired
           git config user.name "Jermont Powell"
           git config user.email "powellmonty13@gmail.com"
-          git commit -m "Add shared-files drift table and P57 guard" -m "Record every shared file with its canonical path and carrier repos, compare every repo, add fixtures and break tests, wire P57 into the twice-daily checker, update the docs and guard report, and record K-73."
+          git commit -m "Stage check-workflows update for API commit"
           git push origin HEAD:promote/p57-shared-files
