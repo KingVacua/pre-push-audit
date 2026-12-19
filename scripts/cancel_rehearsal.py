@@ -16,6 +16,9 @@ import datetime as dt
 import io
 import json
 import os
+import sys
+
+sys.dont_write_bytecode = True
 
 import cancel_customer
 import check_money_cycle
@@ -25,6 +28,7 @@ import money_summary
 import owner_dues
 import payment_ledger
 import record_payment
+import rehearsal_safety
 
 REPO = "KingVacua/pre-push-audit"
 OWNER = "KingVacua"
@@ -90,8 +94,18 @@ class FakeScanClient:
 def _call_main(function, args, **kwargs):
     out = io.StringIO()
     err = io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = function(list(args), **kwargs)
+    label = "%s.%s" % (
+        getattr(function, "__module__", "step"),
+        getattr(function, "__name__", "main"),
+    )
+
+    def run():
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            return function(list(args), **kwargs)
+
+    code = rehearsal_safety.call_with_timeout(
+        run, rehearsal_safety.current_step_timeout(), label
+    )
     return code, out.getvalue().strip(), err.getvalue().strip()
 
 

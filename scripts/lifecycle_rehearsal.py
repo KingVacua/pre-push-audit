@@ -34,6 +34,8 @@ import shutil
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True
+
 import add_customer_from_request
 import cancel_customer
 import check_money_cycle
@@ -49,6 +51,7 @@ import new_customer_issue
 import owner_dues
 import payment_ledger
 import record_payment
+import rehearsal_safety
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_SITE_FILE = os.path.join(
@@ -78,20 +81,32 @@ def _one_line(value):
 
 
 def _reason(error):
-    return _one_line(error) or type(error).__name__
+    return rehearsal_safety.error_text(error)
 
 
 def _call_main(function, args, **kwargs):
-    """Run one real script entry point and capture its normal output."""
+    """Run one real script entry point with a timeout and capture output."""
     out = io.StringIO()
     err = io.StringIO()
     saved_output = os.environ.pop("GITHUB_OUTPUT", None)
-    try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = function(list(args), **kwargs)
-    finally:
-        if saved_output is not None:
-            os.environ["GITHUB_OUTPUT"] = saved_output
+    label = "%s.%s" % (
+        getattr(function, "__module__", "step"),
+        getattr(function, "__name__", "main"),
+    )
+
+    def run():
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return function(list(args), **kwargs)
+        finally:
+            if saved_output is not None:
+                os.environ["GITHUB_OUTPUT"] = saved_output
+
+    code = rehearsal_safety.call_with_timeout(
+        run, rehearsal_safety.current_step_timeout(), label
+    )
+    if code == 0:
+        rehearsal_safety.validate_current_store()
     return code, out.getvalue().strip(), err.getvalue().strip()
 
 
@@ -146,16 +161,7 @@ def _snapshot_tree(root):
 
 
 def _current_month(now=None):
-    if now is None:
-        moment = dt.datetime.now(dt.timezone.utc)
-    elif isinstance(now, dt.date) and not isinstance(now, dt.datetime):
-        return now.strftime("%Y-%m")
-    else:
-        moment = now
-        if moment.tzinfo is None:
-            moment = moment.replace(tzinfo=dt.timezone.utc)
-        moment = moment.astimezone(dt.timezone.utc)
-    return moment.strftime("%Y-%m")
+    return rehearsal_safety.month_from_moment(now)
 
 
 def next_month(month):
@@ -268,7 +274,14 @@ def _fake_repo_client():
     )
 
 
-def rehearse(month=None, keep=False, site_file=None, now=None):
+def rehearse(
+    month=None,
+    keep=False,
+    site_file=None,
+    now=None,
+    temp_dir=None,
+    step_timeout=rehearsal_safety.DEFAULT_STEP_TIMEOUT,
+):
     """Run the lifecycle rehearsal and return its outcome."""
     chosen = (
         default_month(now)
@@ -282,9 +295,16 @@ def rehearse(month=None, keep=False, site_file=None, now=None):
     cancelled_date = cancelled_month + "-01"
     payment_date = chosen + "-05"
     cancel_date = cancelled_month + "-05"
-    site_file = site_file or DEFAULT_SITE_FILE
+    site_file = rehearsal_safety.validate_input_file(
+        site_file or DEFAULT_SITE_FILE, "site source"
+    )
+    rehearsal_safety.validate_step_timeout(step_timeout)
 
-    temp_dir = tempfile.mkdtemp(prefix=TEMP_PREFIX)
+    temp_dir = rehearsal_safety.make_temp_dir(TEMP_PREFIX, ROOT, temp_dir)
+    timeout_token = rehearsal_safety.push_step_timeout(step_timeout)
+    store_token = rehearsal_safety.push_store_dir(
+        os.path.join(temp_dir, "customers")
+    )
     lines = []
     issue_client = customer_rehearsal.FakeIssueClient()
     repo_client = _fake_repo_client()
@@ -1352,8 +1372,10 @@ def rehearse(month=None, keep=False, site_file=None, now=None):
         failed_step = "rehearsal"
         message = "lifecycle rehearsal failed at step rehearsal: %s" % reason
     finally:
+        rehearsal_safety.reset_store_dir(store_token)
+        rehearsal_safety.reset_step_timeout(timeout_token)
         if not keep:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            rehearsal_safety.cleanup_temp_dir(temp_dir, ROOT)
     return {
         "month": chosen,
         "following_month": following,
@@ -1369,13 +1391,13 @@ def rehearse(month=None, keep=False, site_file=None, now=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = rehearsal_safety.report_safety.PlainArgumentParser(
         description="Walk one fake customer through the whole self-run money lifecycle in a temp folder."
     )
     parser.add_argument(
         "--month",
-        default=None,
-        help="first month as YYYY-MM (default: next calendar month in UTC)",
+        required=True,
+        help="first month as YYYY-MM (required; never read from the host clock)",
     )
     parser.add_argument(
         "--site-file",
@@ -1387,26 +1409,36 @@ def main(argv=None):
         action="store_true",
         help="keep the temporary folder for inspection and print its path",
     )
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--temp-dir",
+        default=None,
+        help="use this empty temp folder target instead of a new random one",
+    )
+    parser.add_argument(
+        "--step-timeout",
+        type=float,
+        default=rehearsal_safety.DEFAULT_STEP_TIMEOUT,
+        help="seconds allowed for each child step",
+    )
     try:
-        chosen = (
-            check_money_cycle.parse_month(args.month)
-            if args.month is not None
-            else default_month()
+        args = parser.parse_args(argv)
+        chosen = check_money_cycle.parse_month(args.month)
+        outcome = rehearse(
+            month=chosen,
+            keep=args.keep,
+            site_file=args.site_file,
+            temp_dir=args.temp_dir,
+            step_timeout=args.step_timeout,
         )
     except ValueError as error:
-        print("lifecycle rehearsal: %s" % error, file=sys.stderr)
-        return 2
-    outcome = rehearse(
-        month=chosen, keep=args.keep, site_file=args.site_file
-    )
+        return rehearsal_safety.refuse(error)
     for line in outcome["lines"]:
         print(line)
     if outcome["kept"]:
         print("rehearsal folder: %s" % outcome["temp_dir"])
     print(outcome["message"])
     if not outcome["passed"]:
-        print(outcome["message"], file=sys.stderr)
+        print("Error: %s" % outcome["message"], file=sys.stderr)
     return 0 if outcome["passed"] else 1
 
 

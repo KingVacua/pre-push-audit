@@ -3,15 +3,15 @@
 
 Usage:
     python3 scripts/month_rehearsal.py --month 2026-12
-    python3 scripts/month_rehearsal.py
     python3 scripts/month_rehearsal.py --month 2026-12 --keep
+    python3 scripts/month_rehearsal.py --month 2026-12 --temp-dir /tmp/my-rehearsal
 
 The script runs the real day-1 functions in order for the chosen month and
 then for the next calendar month. It uses a temporary customer folder and a
 fake GitHub client only. It never touches the real customers folder, real
 issues, real mail or real money.
 
-The chosen month defaults to the next calendar month in UTC. Each month runs:
+The month is required and is never read from the host clock. Each month runs:
 customers_watch, owner_dues, check_money_cycle, and money_summary. After both
 months it checks that month markers, issues and titles stay distinct, including
 when an older summary or gap issue mentions the other month in its body.
@@ -33,6 +33,9 @@ import re
 import shutil
 import sys
 import tempfile
+
+sys.dont_write_bytecode = True
+
 import urllib.parse
 
 import add_customer_from_request
@@ -43,8 +46,10 @@ import money_summary
 import owner_dues
 import payment_ledger
 import record_payment
+import rehearsal_safety
 
 REPO = "KingVacua/pre-push-audit"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OWNER = "KingVacua"
 TEMP_PREFIX = "month-rehearsal-"
 FAKE_CUSTOMERS = (
@@ -168,21 +173,12 @@ def _one_line(value):
 
 
 def _reason(error):
-    return _one_line(error) or type(error).__name__
+    return rehearsal_safety.error_text(error)
 
 
 def current_month(now=None):
-    """Return the current UTC month as YYYY-MM."""
-    if now is None:
-        moment = dt.datetime.now(dt.timezone.utc)
-    elif isinstance(now, dt.date) and not isinstance(now, dt.datetime):
-        return now.strftime("%Y-%m")
-    else:
-        moment = now
-        if moment.tzinfo is None:
-            moment = moment.replace(tzinfo=dt.timezone.utc)
-        moment = moment.astimezone(dt.timezone.utc)
-    return moment.strftime("%Y-%m")
+    """Return YYYY-MM from one explicit date or datetime; never read a clock."""
+    return rehearsal_safety.month_from_moment(now)
 
 
 def next_month(month):
@@ -206,21 +202,38 @@ def previous_month(month):
 
 
 def default_month(now=None):
-    """Return the next calendar month in UTC, used when --month is absent."""
+    """Return the next calendar month for an explicit date or datetime."""
     return next_month(current_month(now))
 
 
-def _make_temp_dir():
-    """Create the rehearsal temp folder."""
-    return tempfile.mkdtemp(prefix=TEMP_PREFIX)
+def _make_temp_dir(temp_dir=None):
+    """Create or validate the rehearsal temp folder."""
+    return rehearsal_safety.make_temp_dir(TEMP_PREFIX, REPO_ROOT, temp_dir)
 
 
 def _call_main(function, args, **kwargs):
-    """Run one script entry point and capture its normal output."""
+    """Run one script entry point with a timeout and capture its output."""
     out = io.StringIO()
     err = io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = function(list(args), **kwargs)
+    saved_output = os.environ.pop("GITHUB_OUTPUT", None)
+    label = "%s.%s" % (
+        getattr(function, "__module__", "step"),
+        getattr(function, "__name__", "main"),
+    )
+
+    def run():
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return function(list(args), **kwargs)
+        finally:
+            if saved_output is not None:
+                os.environ["GITHUB_OUTPUT"] = saved_output
+
+    code = rehearsal_safety.call_with_timeout(
+        run, rehearsal_safety.current_step_timeout(), label
+    )
+    if code == 0:
+        rehearsal_safety.validate_current_store()
     return code, out.getvalue().strip(), err.getvalue().strip()
 
 
@@ -979,12 +992,23 @@ def _check_markers(first, second, client):
                     )
 
 
-def rehearse(month=None, keep=False, now=None):
+def rehearse(
+    month=None,
+    keep=False,
+    now=None,
+    temp_dir=None,
+    step_timeout=rehearsal_safety.DEFAULT_STEP_TIMEOUT,
+):
     """Run the two-month rehearsal and return its outcome."""
     chosen = default_month(now) if month is None else check_money_cycle.parse_month(month)
     following = next_month(chosen)
-    temp_dir = _make_temp_dir()
+    rehearsal_safety.validate_step_timeout(step_timeout)
+    temp_dir = _make_temp_dir(temp_dir)
     os.makedirs(temp_dir, exist_ok=True)
+    timeout_token = rehearsal_safety.push_step_timeout(step_timeout)
+    store_token = rehearsal_safety.push_store_dir(
+        os.path.join(temp_dir, "customers")
+    )
     lines = []
     client = FakeIssueClient()
     scan_client = FakeScanClient()
@@ -1036,8 +1060,10 @@ def rehearse(month=None, keep=False, now=None):
         failed_step = "rehearsal"
         message = "rehearsal failed at step rehearsal: %s" % _reason(error)
     finally:
+        rehearsal_safety.reset_store_dir(store_token)
+        rehearsal_safety.reset_step_timeout(timeout_token)
         if not keep:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            rehearsal_safety.cleanup_temp_dir(temp_dir, REPO_ROOT)
     return {
         "month": chosen,
         "next_month": following,
@@ -1052,38 +1078,48 @@ def rehearse(month=None, keep=False, now=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = rehearsal_safety.report_safety.PlainArgumentParser(
         description="Dry-run rehearse the monthly money cycle in a temp folder."
     )
     parser.add_argument(
         "--month",
-        default=None,
-        help="month as YYYY-MM (default: next calendar month in UTC)",
+        required=True,
+        help="month as YYYY-MM (required; never read from the host clock)",
     )
     parser.add_argument(
         "--keep",
         action="store_true",
         help="keep the temporary folder for inspection and print its path",
     )
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--temp-dir",
+        default=None,
+        help="use this empty temp folder target instead of a new random one",
+    )
+    parser.add_argument(
+        "--step-timeout",
+        type=float,
+        default=rehearsal_safety.DEFAULT_STEP_TIMEOUT,
+        help="seconds allowed for each child step",
+    )
     try:
-        chosen = (
-            check_money_cycle.parse_month(args.month)
-            if args.month is not None
-            else default_month()
+        args = parser.parse_args(argv)
+        chosen = check_money_cycle.parse_month(args.month)
+        outcome = rehearse(
+            chosen,
+            keep=args.keep,
+            temp_dir=args.temp_dir,
+            step_timeout=args.step_timeout,
         )
     except ValueError as error:
-        print("month rehearsal: %s" % error, file=sys.stderr)
-        return 2
-
-    outcome = rehearse(chosen, keep=args.keep)
+        return rehearsal_safety.refuse(error)
     for line in outcome["lines"]:
         print(line)
     if outcome["kept"]:
         print("rehearsal folder: %s" % outcome["temp_dir"])
     print(outcome["message"])
     if not outcome["passed"]:
-        print(outcome["message"], file=sys.stderr)
+        print("Error: %s" % outcome["message"], file=sys.stderr)
     return 0 if outcome["passed"] else 1
 
 

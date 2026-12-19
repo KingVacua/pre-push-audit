@@ -133,9 +133,10 @@ class CustomerRehearsalTest(unittest.TestCase):
         self.assertEqual(customer_rehearsal.next_month("2027-12"), "2028-01")
         self.assertEqual(customer_rehearsal.next_month("2026-01"), "2026-02")
         code, out, err = self.run_main(["--month", "2026-1"])
-        self.assertEqual(code, 2)
+        self.assertEqual(code, 1)
         self.assertEqual(out, "")
         self.assertIn("YYYY-MM", err)
+        self.assertTrue(err.startswith("Error:"), err)
 
     def test_bad_request_is_refused_and_creates_nothing(self):
         request = self.write_request("bad.json", "https://gitlab.com/acme/widgets")

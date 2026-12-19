@@ -226,9 +226,10 @@ class LifecycleRehearsalTest(unittest.TestCase):
 
     def test_bad_month_is_refused_with_plain_line(self):
         code, out, err = self.run_main(["--month", "2026-1"])
-        self.assertEqual(code, 2)
+        self.assertEqual(code, 1)
         self.assertEqual(out, "")
         self.assertIn("YYYY-MM", err)
+        self.assertTrue(err.startswith("Error:"), err)
 
     def test_break_intake_payload_key_fails_lifecycle(self):
         root = self.copy_repo()

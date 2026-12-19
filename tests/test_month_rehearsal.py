@@ -104,9 +104,10 @@ class MonthRehearsalTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     month_rehearsal.next_month(bad)
         code, out, err = self.run_main(["--month", "2026-1"])
-        self.assertEqual(code, 2)
+        self.assertEqual(code, 1)
         self.assertEqual(out, "")
         self.assertIn("YYYY-MM", err)
+        self.assertTrue(err.startswith("Error:"), err)
 
     def test_empty_mail_body_fails_with_customers_watch_step(self):
         with mock.patch.object(
