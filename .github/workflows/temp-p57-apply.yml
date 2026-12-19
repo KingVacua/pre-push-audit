@@ -17,6 +17,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Fix chunk 08
+        shell: bash
+        run: sed -i 's#UvSyszZ2t#UvSiszZ2t#' .tmp-p57/part-08.b64
+
       - name: Apply P57 patch
         shell: bash
         run: |
