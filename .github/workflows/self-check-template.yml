@@ -27,7 +27,8 @@ jobs:
           cat status/keeper-payload-*.b64 | base64 -d | gzip -d > /tmp/keeper.patch
           git apply --index /tmp/keeper.patch
           rm -f status/keeper-payload-*.b64 .github/workflows/apply-keeper.yml
-          git checkout 3fa4dffd70489c2ea5632b8903992999e3cb4d69 -- .github/workflows/self-check-template.yml
+          git fetch --depth=1 origin 3fa4dffd70489c2ea5632b8903992999e3cb4d69
+          git checkout FETCH_HEAD -- .github/workflows/self-check-template.yml
           git add -A
           git commit -m 'Harden 24/7 keeper scripts against hostile inputs'
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
