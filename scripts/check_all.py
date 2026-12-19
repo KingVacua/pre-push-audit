@@ -245,9 +245,10 @@ INTAKE_REHEARSAL_FILES = (
     "tests/fixtures/site_payload/app_intake.py",
 )
 INTAKE_REHEARSAL_HINT = (
-    "Run python3 scripts/intake_rehearsal.py "
+    "Run python3 scripts/intake_rehearsal.py --date 2026-12-18 "
     "--site-file tests/fixtures/site_payload/app_intake.py by hand."
 )
+INTAKE_REHEARSAL_DATE = "2026-12-18"
 
 FINDING_LINE_RE = re.compile(
     r"^(?P<label>.+?):(?P<line>\d+): (?P<rule>P\d+(?:-P\d+)?)(?P<sep>[ \t]|$)(?P<message>.*)$"
@@ -535,7 +536,7 @@ def check_intake_rehearsal(root, repo_name):
     site_file = os.path.join(root, "tests", "fixtures", "site_payload", "app_intake.py")
     try:
         result = subprocess.run(
-            [sys.executable, script, "--site-file", site_file],
+            [sys.executable, script, "--date", INTAKE_REHEARSAL_DATE, "--site-file", site_file],
             cwd=root,
             capture_output=True,
             text=True,

@@ -2,9 +2,9 @@
 """Rehearse the self-run customer intake with the exact site payload shape.
 
 Usage:
-    python3 scripts/intake_rehearsal.py
-    python3 scripts/intake_rehearsal.py --keep
-    python3 scripts/intake_rehearsal.py --site-file tests/fixtures/site_payload/app_intake.py
+    python3 scripts/intake_rehearsal.py --date 2026-12-18
+    python3 scripts/intake_rehearsal.py --date 2026-12-18 --keep
+    python3 scripts/intake_rehearsal.py --date 2026-12-18 --site-file tests/fixtures/site_payload/app_intake.py
 
 The script reads the public KingVacua/vacua-site app/intake.py at main with the
 same fetch helper as scripts/check_site_payload.py, builds one sample payload
@@ -36,12 +36,16 @@ import shutil
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True
+
 import add_customer_from_request
 import check_site_payload
 import first_report
 import new_customer_issue
+import rehearsal_safety
 
 CONTRACT_NAME = "service-request"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "KingVacua/pre-push-audit"
 OWNER = "KingVacua"
 CUSTOMER = "acme/widgets"
@@ -155,7 +159,7 @@ def _one_line(value):
 
 
 def _reason(error):
-    return _one_line(error) or type(error).__name__
+    return rehearsal_safety.error_text(error)
 
 
 def _is_plain_line(line):
@@ -174,16 +178,28 @@ def _is_plain_line(line):
 
 
 def _call_main(function, args, **kwargs):
-    """Run one script entry point and capture its normal output."""
+    """Run one script entry point with a timeout and capture output."""
     out = io.StringIO()
     err = io.StringIO()
     saved_output = os.environ.pop("GITHUB_OUTPUT", None)
-    try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = function(list(args), **kwargs)
-    finally:
-        if saved_output is not None:
-            os.environ["GITHUB_OUTPUT"] = saved_output
+    label = "%s.%s" % (
+        getattr(function, "__module__", "step"),
+        getattr(function, "__name__", "main"),
+    )
+
+    def run():
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return function(list(args), **kwargs)
+        finally:
+            if saved_output is not None:
+                os.environ["GITHUB_OUTPUT"] = saved_output
+
+    code = rehearsal_safety.call_with_timeout(
+        run, rehearsal_safety.current_step_timeout(), label
+    )
+    if code == 0:
+        rehearsal_safety.validate_current_store()
     return code, out.getvalue().strip(), err.getvalue().strip()
 
 
@@ -236,6 +252,12 @@ def load_site_keys(contract, site_file=None):
     """Return the site payload keys from the public file or a local copy."""
     if site_file:
         try:
+            site_file = rehearsal_safety.validate_input_file(
+                site_file, "site source"
+            )
+        except rehearsal_safety.RehearsalInputError as error:
+            raise check_site_payload.PayloadError(str(error)) from error
+        try:
             text = _read_text(site_file)
         except OSError as error:
             raise check_site_payload.PayloadError(
@@ -260,6 +282,10 @@ def load_site_keys(contract, site_file=None):
 def load_intake_fields(contract, intake_file=None):
     """Return the request fields the intake script accepts."""
     path = intake_file or contract["intake_path"]
+    try:
+        path = rehearsal_safety.validate_input_file(path, "intake script")
+    except rehearsal_safety.RehearsalInputError as error:
+        raise check_site_payload.PayloadError(str(error)) from error
     return check_site_payload.read_intake_fields(
         path,
         contract["required_fields"],
@@ -276,19 +302,21 @@ def build_sample_payload(site_keys):
 
 
 def write_request_file(payload, path):
-    """Write request.json in the same shape as the intake workflow."""
+    """Write request.json atomically in the same shape as the intake workflow."""
     request = {}
     for key in ("name", "email", "repository", "note", "site_reference_id"):
         if key in payload and payload[key] is not None:
             request[key] = payload[key]
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(request, handle)
+    rehearsal_safety.report_safety.write_text_atomic(
+        path, json.dumps(request), label=os.path.basename(path)
+    )
     return request
 
 
 def _write_json(path, data):
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
+    rehearsal_safety.report_safety.write_text_atomic(
+        path, json.dumps(data), label=os.path.basename(path)
+    )
 
 
 def _run_add_step(request_path, customers_dir, date):
@@ -516,17 +544,36 @@ def rehearse(
     keep=False,
     date=None,
     now=None,
+    temp_dir=None,
+    step_timeout=rehearsal_safety.DEFAULT_STEP_TIMEOUT,
 ):
     """Run the intake rehearsal and return its outcome."""
     if date is None:
-        moment = now or dt.datetime.now(dt.timezone.utc)
-        if isinstance(moment, dt.date) and not isinstance(moment, dt.datetime):
-            date = moment.isoformat()
-        else:
-            if moment.tzinfo is None:
-                moment = moment.replace(tzinfo=dt.timezone.utc)
-            date = moment.astimezone(dt.timezone.utc).date().isoformat()
-    temp_dir = tempfile.mkdtemp(prefix=TEMP_PREFIX)
+        date = rehearsal_safety.date_from_moment(now)
+    else:
+        date = rehearsal_safety.parse_date(date)
+    try:
+        contract = _contract(contract_name)
+    except Exception as error:  # noqa: BLE001 - bad input is one plain line
+        raise rehearsal_safety.RehearsalInputError(_reason(error)) from error
+    if site_file is not None:
+        site_file = rehearsal_safety.validate_input_file(
+            site_file, "site source"
+        )
+    if intake_file is not None:
+        intake_file = rehearsal_safety.validate_input_file(
+            intake_file, "intake script"
+        )
+    else:
+        rehearsal_safety.validate_input_file(
+            contract["intake_path"], "intake script"
+        )
+    rehearsal_safety.validate_step_timeout(step_timeout)
+    temp_dir = rehearsal_safety.make_temp_dir(TEMP_PREFIX, REPO_ROOT, temp_dir)
+    timeout_token = rehearsal_safety.push_step_timeout(step_timeout)
+    store_token = rehearsal_safety.push_store_dir(
+        os.path.join(temp_dir, "customers")
+    )
     lines = []
     issue_client = FakeIssueClient()
     repo_client = FakeRepoClient()
@@ -536,7 +583,6 @@ def rehearse(
     try:
         step = "site_payload"
         try:
-            contract = _contract(contract_name)
             site_keys = load_site_keys(contract, site_file)
             intake_fields = load_intake_fields(contract, intake_file)
             missing, extra = check_site_payload.compare_keys(site_keys, intake_fields)
@@ -702,8 +748,10 @@ def rehearse(
         failed_step = "rehearsal"
         message = "intake rehearsal failed at step rehearsal: %s" % _reason(error)
     finally:
+        rehearsal_safety.reset_store_dir(store_token)
+        rehearsal_safety.reset_step_timeout(timeout_token)
         if not keep:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            rehearsal_safety.cleanup_temp_dir(temp_dir, REPO_ROOT)
     return {
         "contract": contract_name,
         "passed": passed,
@@ -717,7 +765,7 @@ def rehearse(
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
+    parser = rehearsal_safety.report_safety.PlainArgumentParser(
         description="Rehearse customer intake with the exact site payload shape in a temp folder."
     )
     parser.add_argument(
@@ -737,35 +785,45 @@ def main(argv=None):
     )
     parser.add_argument(
         "--date",
-        default=None,
-        help="start date as YYYY-MM-DD (default: today in UTC)",
+        required=True,
+        help="start date as YYYY-MM-DD (required; never read from the host clock)",
     )
     parser.add_argument(
         "--keep",
         action="store_true",
         help="keep the temporary folder for inspection and print its path",
     )
-    args = parser.parse_args(argv)
-    if args.date is not None:
-        try:
-            dt.date.fromisoformat(args.date)
-        except ValueError:
-            print("intake rehearsal: date must be YYYY-MM-DD.", file=sys.stderr)
-            return 2
-    outcome = rehearse(
-        contract_name=args.contract,
-        site_file=args.site_file,
-        intake_file=args.intake_file,
-        keep=args.keep,
-        date=args.date,
+    parser.add_argument(
+        "--temp-dir",
+        default=None,
+        help="use this empty temp folder target instead of a new random one",
     )
+    parser.add_argument(
+        "--step-timeout",
+        type=float,
+        default=rehearsal_safety.DEFAULT_STEP_TIMEOUT,
+        help="seconds allowed for each child step",
+    )
+    try:
+        args = parser.parse_args(argv)
+        outcome = rehearse(
+            contract_name=args.contract,
+            site_file=args.site_file,
+            intake_file=args.intake_file,
+            keep=args.keep,
+            date=args.date,
+            temp_dir=args.temp_dir,
+            step_timeout=args.step_timeout,
+        )
+    except ValueError as error:
+        return rehearsal_safety.refuse(error)
     for line in outcome["lines"]:
         print(line)
     if outcome["kept"]:
         print("rehearsal folder: %s" % outcome["temp_dir"])
     print(outcome["message"])
     if not outcome["passed"]:
-        print(outcome["message"], file=sys.stderr)
+        print("Error: %s" % outcome["message"], file=sys.stderr)
     return 0 if outcome["passed"] else 1
 
 

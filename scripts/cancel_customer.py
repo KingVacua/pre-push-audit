@@ -27,17 +27,19 @@ import json
 import os
 import sys
 
+sys.dont_write_bytecode = True
+
 import customer_cancel
 import customer_status
 import owner_dues
+import rehearsal_safety
 
 DEFAULT_CUSTOMERS_DIR = "customers"
-USAGE_ERROR = 2
+USAGE_ERROR = 1
 
 
 def _refuse(message):
-    print("Error: %s" % customer_cancel._short(message), file=sys.stderr)
-    return USAGE_ERROR
+    return rehearsal_safety.refuse(message)
 
 
 def _missing(field):
@@ -232,12 +234,9 @@ def main(argv=None):
     except ValueError as error:
         return _refuse(str(error))
     except OSError as error:
-        print(
-            "Error: cannot change cancellation: %s"
-            % customer_cancel._reason(error),
-            file=sys.stderr,
+        return rehearsal_safety.refuse(
+            "cannot change cancellation: %s" % customer_cancel._reason(error)
         )
-        return 1
     print(line)
     return 0
 

@@ -1360,3 +1360,23 @@ Did not work: tolerating wrong-type or oversized input as empty could hide a bre
 Guard: manual - report and issue scripts are covered by fake-transport hardening tests in `tests/test_report_scripts_hardening.py`; the owner must decide whether a dedicated P rule is needed.
 
 Prevention (K-69): report and issue scripts read every input with a bounded strict UTF-8 reader, validate dates and ids before building paths or URLs, select one deterministic issue and never duplicate or lightly reopen one, redact tokens, emails, mentions, private paths, HTML and markdown links from issue text, keep writes atomic inside the requested paths, and keep fake-transport tests for hostile inputs. Run `python3 -m unittest tests.test_report_scripts_hardening -v`, the full unittest suite, `check_all.py` and `check_doc_commands.py` after changing a report or issue script; never weaken these checks to hide a bad input or an unsafe issue body.
+
+## 2026-12-19 - rehearsal scripts trusted bad inputs and could pass with a changed store or host clock (K-70) - pre-push-audit
+
+Seen: 2026-12-19
+
+Symptom: the customer lifecycle rehearsals used stock `argparse` usage dumps and exit 2, read the host clock when a date or month was missing, created a temp folder before checking input paths, had no step timeout or store validation, and could print tokens or private paths in error text.
+
+Status: closed.
+
+Cause (K-70): an adversarial review of `customer_rehearsal.py`, `lifecycle_rehearsal.py`, `month_rehearsal.py`, `intake_rehearsal.py`, `cancel_rehearsal.py` and `cancel_customer.py` found weak argument and path validation, missing store integrity checks after child steps, a host-clock dependency, unredacted error text and bytecode writes into the repository. Possible causes checked: (1) bad flags or input paths creating or using unsafe temp targets; (2) partial child failure, corrupt or read-only store files, missing output or a timed-out child passing or leaving debris; (3) real-clock date defaults changing results on month ends or leap days; (4) writes outside the temp folder and secret or private-path leaks. Evidence picks all four with fake clients and copied checkouts.
+
+Evidence: `tests/test_rehearsal_hardening.py` reproduces bad flags, missing and empty values, bad input paths and symlinks, repo or non-empty temp targets, corrupt, missing, read-only and changed store files, child steps with non-zero exit and no output, child timeouts, host-clock reads, fixed dates across month end and leap day, repo and temp snapshots, redaction of tokens and home paths, and byte-identical output across `PYTHONHASHSEED` values and temp roots. The full unittest suite and `check_all.py` stay green.
+
+Fixed by: added shared `scripts/rehearsal_safety.py` for plain argument errors, explicit date and month parsing, input file validation before temp creation, safe temp target validation and cleanup, explicit step timeout, customer store validation and redacted error text; wired it into all rehearsal scripts and `cancel_customer.py`, made `cancel_customer` usage errors exit 1, disabled bytecode writes before sibling imports, made rehearsal helper writes atomic, required `--month` or `--date`, added `--temp-dir` validation, updated `check_all.py` to pass a fixed offline date, and updated `docs/SERVICE-RUNBOOK.md`. Added `tests/test_rehearsal_hardening.py` and `docs/audits/rehearsal-hardening.md`. No money rule, price, customer wording or workflow was changed and no check was weakened.
+
+Did not work: relying on stock `argparse` exit codes, a host-clock fallback for missing dates, or validating only after a step had already run allowed bad input or a silent partial change to look like a pass; printing raw exception text leaked tokens and private paths.
+
+Guard: manual - the rehearsals and `cancel_customer` are covered by `tests/test_rehearsal_hardening.py` and the existing rehearsal tests; the owner must decide whether a dedicated P rule is needed.
+
+Prevention (K-70): lifecycle rehearsal scripts parse explicit dates and months only, validate every input path and temp target before creating or writing anything, run each child step with an explicit timeout, validate the customer store after each successful child step, clean the temp folder on pass and fail, keep all writes inside the temp folder, disable bytecode writes before sibling imports, and redact tokens and private paths from every error line. Run `python3 -m unittest tests.test_rehearsal_hardening -v`, the full unittest suite and `check_all.py` after changing a rehearsal script; never weaken these checks to hide a bad input, a silent store change or a host-clock dependency.
