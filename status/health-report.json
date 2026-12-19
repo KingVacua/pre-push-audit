@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-19T15:36:49Z",
+  "changed_at": "2026-12-19T17:21:21Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -19,13 +19,13 @@
     {
       "repo": "KingVacua/Orca",
       "state": "ok",
-      "checked_at": "2026-12-19T11:55:03Z",
+      "checked_at": "2026-12-19T16:57:12Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "18285a7",
+        "sha": "f89a21c",
         "conclusion": "in_progress",
-        "started_at": "2026-12-19T11:54:55Z"
+        "started_at": "2026-12-19T16:57:03Z"
       },
       "failed": [],
       "late": [],
@@ -148,15 +148,21 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-19T12:42:26Z",
+      "checked_at": "2026-12-19T17:21:07Z",
       "maintenance": false,
       "newest": {
         "workflow": "live breaks",
-        "sha": "7541a8e",
+        "sha": "0099b36",
         "conclusion": "queued",
-        "started_at": "2026-12-19T12:42:24Z"
+        "started_at": "2026-12-19T17:21:04Z"
       },
-      "failed": [],
+      "failed": [
+        {
+          "workflow": "workflow checker",
+          "run_id": 50515938531,
+          "conclusion": "failure"
+        }
+      ],
       "late": [
         {
           "workflow": "customer-trial",
@@ -175,9 +181,57 @@
           "file": "ecosystem-report.yml",
           "last": null,
           "reason": "no run on main"
+        },
+        {
+          "workflow": "learn-causes",
+          "file": "learn-causes.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "money summary",
+          "file": "money-summary.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "money watchdog",
+          "file": "money-watchdog.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "owner dues",
+          "file": "owner-dues.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "red runs audit",
+          "file": "red-runs.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "schedule-reliability",
+          "file": "schedule-reliability.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "weekly-audit",
+          "file": "weekly-audit.yml",
+          "last": null,
+          "reason": "no run on main"
         }
       ],
-      "healed": [],
+      "healed": [
+        {
+          "workflow": "workflow checker",
+          "action": "rerun",
+          "run_id": 50515938531
+        }
+      ],
       "skipped": []
     },
     {
