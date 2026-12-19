@@ -3,6 +3,7 @@
 # Bring back: none; this temporary helper is deleted after applying the patch.
 name: temp-shape-apply
 on:
+  push:
   workflow_dispatch:
 permissions: {}
 jobs:
