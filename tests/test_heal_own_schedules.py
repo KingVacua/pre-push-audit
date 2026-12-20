@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for scripts/heal_own_schedules.py and its P62 guard."""
+"""Tests for the shared own-repo healer, rule P62 and rule P63."""
 
 import contextlib
 import datetime as dt
@@ -11,14 +11,16 @@ import sys
 import tempfile
 import unittest
 import urllib.parse
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
-import heal_own_schedules as heal  # noqa: E402
+import check_heal_workflow as p63  # noqa: E402
+import heal_missed_schedules as heal  # noqa: E402
 
-REPO = "KingVacua/pre-push-audit"
+REPO = "KingVacua/Orca"
 NOW = dt.datetime(2026, 12, 20, 17, 0, tzinfo=dt.timezone.utc)
 CRON = "9,24,39,54 * * * *"
 
@@ -97,9 +99,7 @@ class HealOwnSchedulesTest(unittest.TestCase):
         self.state = os.path.join(self.root, "status", "heal.json")
         self.write_workflow("heartbeat.yml", "Apollyon heartbeat", CRON)
 
-    def write_workflow(
-        self, filename, name, cron, dispatch=True
-    ):
+    def write_workflow(self, filename, name, cron, dispatch=True):
         folder = os.path.join(self.root, ".github", "workflows")
         os.makedirs(folder, exist_ok=True)
         lines = [
@@ -128,7 +128,11 @@ class HealOwnSchedulesTest(unittest.TestCase):
             "root": self.root,
             "state": self.state,
             "dry_run": False,
+            "own_repo": True,
             "cooldown_minutes": 60,
+            "self_workflow": ".github/workflows/heal-schedules.yml",
+            "self_name": "heal missed schedules",
+            "event": "workflow_dispatch",
         }
         values.update(overrides)
         return heal.argparse.Namespace(**values)
@@ -136,14 +140,13 @@ class HealOwnSchedulesTest(unittest.TestCase):
     def run_heal(self, client, now=NOW, **overrides):
         out = io.StringIO()
         err = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = heal.run(self.args(**overrides), now=now, client=client)
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}, clear=False):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = heal.run(self.args(**overrides), now=now, client=client)
         return code, out.getvalue(), err.getvalue()
 
     def test_heals_one_missed_job(self):
-        client = FakeClient(
-            {"heartbeat.yml": completed_run(minutes_ago=40)}
-        )
+        client = FakeClient({"heartbeat.yml": completed_run(minutes_ago=40)})
         code, out, err = self.run_heal(client)
         self.assertEqual(code, 0, err)
         self.assertEqual(err, "")
@@ -156,6 +159,7 @@ class HealOwnSchedulesTest(unittest.TestCase):
         self.assertEqual(data, {"ref": "main"})
         self.assertIn("dispatched heartbeat.yml", out)
         self.assertIn("Apollyon heartbeat", out)
+        self.assertIn("checked 1 workflow(s); dispatched 1; skipped 0", out)
         with open(self.state, encoding="utf-8") as handle:
             state = json.load(handle)
         self.assertIn(
@@ -168,23 +172,21 @@ class HealOwnSchedulesTest(unittest.TestCase):
         self.assertEqual(title, "Missed schedule healing")
         self.assertIn("<!-- schedule-heal-summary -->", body)
         self.assertIn("heartbeat.yml", body)
+        self.assertIn("Checked 1 workflow(s); dispatched 1; skipped 0.", body)
         self.assertEqual(client.issue_posts[0][1]["assignees"], ["KingVacua"])
 
     def test_skips_job_inside_gap(self):
-        client = FakeClient(
-            {"heartbeat.yml": completed_run(minutes_ago=10)}
-        )
+        client = FakeClient({"heartbeat.yml": completed_run(minutes_ago=10)})
         code, out, err = self.run_heal(client)
         self.assertEqual(code, 0, err)
         self.assertEqual(client.dispatches, [])
         self.assertEqual(client.issue_posts, [])
         self.assertIn("inside expected gap", out)
+        self.assertIn("checked 1 workflow(s); dispatched 0; skipped 1", out)
         self.assertFalse(os.path.exists(self.state))
 
     def test_refuses_second_dispatch_inside_hour(self):
-        client = FakeClient(
-            {"heartbeat.yml": completed_run(minutes_ago=40)}
-        )
+        client = FakeClient({"heartbeat.yml": completed_run(minutes_ago=40)})
         code, out, err = self.run_heal(client)
         self.assertEqual(code, 0, err)
         self.assertEqual(len(client.dispatches), 1)
@@ -199,12 +201,8 @@ class HealOwnSchedulesTest(unittest.TestCase):
         self.assertIn("heartbeat.yml", out)
 
     def test_refuses_repo_it_does_not_own(self):
-        client = FakeClient(
-            {"heartbeat.yml": completed_run(minutes_ago=40)}
-        )
-        code, out, err = self.run_heal(
-            client, repo="KingVacua/Stocks-Financial"
-        )
+        client = FakeClient({"heartbeat.yml": completed_run(minutes_ago=40)})
+        code, out, err = self.run_heal(client, repo="KingVacua/Stocks-Financial")
         self.assertEqual(code, 1)
         self.assertEqual(client.calls, [])
         self.assertEqual(client.dispatches, [])
@@ -213,15 +211,14 @@ class HealOwnSchedulesTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.state))
 
     def test_dry_run_writes_nothing_and_prints_would_dispatch(self):
-        client = FakeClient(
-            {"heartbeat.yml": completed_run(minutes_ago=40)}
-        )
+        client = FakeClient({"heartbeat.yml": completed_run(minutes_ago=40)})
         code, out, err = self.run_heal(client, dry_run=True)
         self.assertEqual(code, 0, err)
         self.assertEqual(client.dispatches, [])
         self.assertEqual(client.issue_posts, [])
         self.assertEqual(client.patches, [])
         self.assertIn("dry-run: would dispatch heartbeat.yml", out)
+        self.assertIn("dispatched 0; skipped 0; dry_run=true", out)
         self.assertFalse(os.path.exists(self.state))
 
     def test_summary_issue_is_updated_in_place(self):
@@ -252,9 +249,7 @@ class HealOwnSchedulesTest(unittest.TestCase):
         self.assertIn("no completed run on main yet", out)
 
     def test_workflow_without_dispatch_trigger_is_skipped(self):
-        self.write_workflow(
-            "plain.yml", "Plain job", CRON, dispatch=False
-        )
+        self.write_workflow("plain.yml", "Plain job", CRON, dispatch=False)
         client = FakeClient(
             {
                 "heartbeat.yml": completed_run(minutes_ago=10),
@@ -271,7 +266,7 @@ class HealOwnSchedulesTest(unittest.TestCase):
 
     def test_healer_never_dispatches_itself(self):
         self.write_workflow(
-            "heal-schedules.yml", "heal missed schedules", "12,42 * * * *"
+            "heal-schedules.yml", "heal missed schedules", "1,31 * * * *"
         )
         client = FakeClient(
             {
@@ -286,7 +281,7 @@ class HealOwnSchedulesTest(unittest.TestCase):
 
 
 class HealOwnSchedulesCheckTest(unittest.TestCase):
-    """P62 break tests: weaken the healer or its workflow and P62 fails."""
+    """P62 break tests: weaken the shared own-repo healer or workflow and P62 fails."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -296,13 +291,11 @@ class HealOwnSchedulesCheckTest(unittest.TestCase):
 
     def copy_repo(self):
         os.makedirs(os.path.join(self.root, "scripts"), exist_ok=True)
-        os.makedirs(
-            os.path.join(self.root, ".github", "workflows"), exist_ok=True
-        )
+        os.makedirs(os.path.join(self.root, ".github", "workflows"), exist_ok=True)
         os.makedirs(os.path.join(self.root, "tests"), exist_ok=True)
         shutil.copy(
-            os.path.join(ROOT, "scripts", "heal_own_schedules.py"),
-            os.path.join(self.root, "scripts", "heal_own_schedules.py"),
+            os.path.join(ROOT, "scripts", "heal_missed_schedules.py"),
+            os.path.join(self.root, "scripts", "heal_missed_schedules.py"),
         )
         shutil.copy(
             os.path.join(ROOT, ".github", "workflows", "heal-schedules.yml"),
@@ -334,13 +327,13 @@ class HealOwnSchedulesCheckTest(unittest.TestCase):
         return heal.check_findings(self.root, REPO)
 
     def test_canonical_healer_passes_p62(self):
-        self.assertEqual(heal.check_findings(ROOT, REPO), [])
+        self.assertEqual(heal.check_findings(ROOT, "KingVacua/pre-push-audit"), [])
 
     def test_hourly_cron_fails_p62(self):
         self.replace(
             ".github/workflows/heal-schedules.yml",
-            "cron: '12,42 * * * *'",
-            "cron: '12 * * * *'",
+            "cron: '1,31 * * * *'",
+            "cron: '1 * * * *'",
         )
         findings = self.findings()
         self.assertTrue(any(item[2] == "P62" for item in findings))
@@ -349,37 +342,23 @@ class HealOwnSchedulesCheckTest(unittest.TestCase):
         )
 
     def test_missing_dry_run_fails_p62(self):
-        self.replace(
-            "scripts/heal_own_schedules.py",
-            "--dry-run",
-            "--not-dry",
-        )
+        self.replace("scripts/heal_missed_schedules.py", "--dry-run", "--not-dry")
         findings = self.findings()
-        self.assertTrue(
-            any("--dry-run" in item[3] for item in findings), findings
-        )
+        self.assertTrue(any("--dry-run" in item[3] for item in findings), findings)
 
-    def test_owned_repo_change_fails_p62(self):
-        self.replace(
-            "scripts/heal_own_schedules.py",
-            'OWNED_REPO = "KingVacua/pre-push-audit"',
-            'OWNED_REPO = "KingVacua/other-repo"',
-        )
+    def test_missing_own_repo_mode_fails_p62(self):
+        self.replace("scripts/heal_missed_schedules.py", "--own-repo", "--not-own")
         findings = self.findings()
-        self.assertTrue(
-            any("OWNED_REPO" in item[3] for item in findings), findings
-        )
+        self.assertTrue(any("--own-repo" in item[3] for item in findings), findings)
 
     def test_cooldown_change_fails_p62(self):
         self.replace(
-            "scripts/heal_own_schedules.py",
+            "scripts/heal_missed_schedules.py",
             "DEFAULT_COOLDOWN_MINUTES = 60",
             "DEFAULT_COOLDOWN_MINUTES = 30",
         )
         findings = self.findings()
-        self.assertTrue(
-            any("one hour" in item[3] for item in findings), findings
-        )
+        self.assertTrue(any("one hour" in item[3] for item in findings), findings)
 
     def test_missing_safety_test_fails_p62(self):
         self.replace(
@@ -391,6 +370,61 @@ class HealOwnSchedulesCheckTest(unittest.TestCase):
         self.assertTrue(
             any("test_skips_job_inside_gap" in item[3] for item in findings),
             findings,
+        )
+
+
+class HealWorkflowCheckTest(unittest.TestCase):
+    """P63 tests: missing healer, cron clash and clean repo."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+        os.makedirs(os.path.join(self.root, ".github", "workflows"), exist_ok=True)
+
+    def write_workflow(self, filename, name, cron):
+        path = os.path.join(self.root, ".github", "workflows", filename)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(
+                "name: %s\n"
+                "on:\n"
+                "  schedule:\n"
+                "    - cron: '%s'\n"
+                "  workflow_dispatch:\n"
+                "jobs:\n"
+                "  a:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n"
+                "      - run: echo ok\n" % (name, cron)
+            )
+
+    def test_missing_healer_fails_p63(self):
+        self.write_workflow("self-check.yml", "self-check", CRON)
+        findings = p63.check_findings(self.root, REPO)
+        self.assertTrue(any(item[2] == "P63" for item in findings))
+        self.assertTrue(
+            any("no .github/workflows/heal-schedules.yml" in item[3] for item in findings),
+            findings,
+        )
+
+    def test_clashing_healer_cron_fails_p63(self):
+        self.write_workflow("self-check.yml", "self-check", "1,31 * * * *")
+        self.write_workflow("heal-schedules.yml", "heal missed schedules", "1,31 * * * *")
+        findings = p63.check_findings(self.root, REPO)
+        self.assertTrue(any(item[2] == "P63" for item in findings))
+        self.assertTrue(
+            any("both fire at minute :01 UTC" in item[3] for item in findings), findings
+        )
+
+    def test_clean_repo_passes_p63(self):
+        self.write_workflow("self-check.yml", "self-check", CRON)
+        self.write_workflow("heartbeat.yml", "heartbeat", "12,42 * * * *")
+        self.write_workflow("heal-schedules.yml", "heal missed schedules", "1,31 * * * *")
+        self.assertEqual(p63.check_findings(self.root, REPO), [])
+
+    def test_canonical_repo_passes_p63(self):
+        self.assertEqual(
+            p63.check_findings(ROOT, "KingVacua/pre-push-audit"), []
         )
 
 

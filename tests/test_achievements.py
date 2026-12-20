@@ -212,6 +212,7 @@ class ScoreTest(AchievementCase):
         row = self.score(self.one)
         self.assertEqual(row["next"]["id"], "self-heal")
         self.write(os.path.join(self.one, ".github", "workflows", "self-check.yml"), CLEAN)
+        self.write(os.path.join(self.one, ".github", "workflows", "heal-schedules.yml"), CLEAN)
         self.write(
             os.path.join(self.one, "status", "health.json"),
             json.dumps({"repos": [{"repo": "o/one", "failed": [{"workflow": "ci"}]}]}),

@@ -15,8 +15,8 @@ P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_playwright_runner.py`, P51 in `check_dependabot_manifest.py`, P52 in
 `check_unittest_discover.py`, P53 in `check_workflow_paths.py`, P54 and
 P55 in `check_workflow_shape.py`, P56 in `check_workflow_names.py`, P60 in
-`schedule_map.py`, P61 in `schedule_health.py`, and P62 in `heal_own_schedules.py`. It
-also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
+`schedule_map.py`, P61 in `schedule_health.py`, P62 in `heal_missed_schedules.py`, and P63 in
+`check_heal_workflow.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
 a checkout that carries the intake files, so a broken payload key fails the
 run. This file runs all of them and prints one
 list.
@@ -90,7 +90,8 @@ RULE_SCRIPTS = (
     ("P27", "knowledge_check.py"),
     ("P60", "schedule_map.py"),
     ("P61", "schedule_health.py"),
-    ("P62", "heal_own_schedules.py"),
+    ("P62", "heal_missed_schedules.py"),
+    ("P63", "check_heal_workflow.py"),
 )
 
 _IMPORT_ERRORS = {}
@@ -268,10 +269,16 @@ except (Exception, SystemExit) as error:
         "schedule_health", "P61", "schedule_health.py", error
     )
 try:
-    import heal_own_schedules
+    import heal_missed_schedules
 except (Exception, SystemExit) as error:
-    heal_own_schedules = _import_failed(
-        "heal_own_schedules", "P62", "heal_own_schedules.py", error
+    heal_missed_schedules = _import_failed(
+        "heal_missed_schedules", "P62", "heal_missed_schedules.py", error
+    )
+try:
+    import check_heal_workflow
+except (Exception, SystemExit) as error:
+    check_heal_workflow = _import_failed(
+        "check_heal_workflow", "P63", "check_heal_workflow.py", error
     )
 
 INTAKE_REHEARSAL_FILES = (
@@ -994,11 +1001,20 @@ def check_repo(
             timeout=timeout,
         )
     findings += _call_checker(
-        "heal_own_schedules",
-        heal_own_schedules,
+        "heal_missed_schedules",
+        heal_missed_schedules,
         "check_findings",
         "P62",
-        "heal_own_schedules.py",
+        "heal_missed_schedules.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_heal_workflow",
+        check_heal_workflow,
+        "check_findings",
+        "P63",
+        "check_heal_workflow.py",
         (root, repo_name),
         timeout=timeout,
     )

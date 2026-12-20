@@ -67,7 +67,7 @@ and why it stays.
 | `ecosystem-report.yml` | Tuesday weekly report of newest main runs, failed runs, P24/P25 findings, Dependabot PRs and late schedules; opens issues for repeat failures. | 2026-12-19 01:24 | `docs/OPERATIONS.md`, `status/ecosystem-report.json`, `status/health-report.json`, `status/health.json` | Live weekly cross-repo report and issue job. |
 | `flake-ledger.yml` | Tuesday weekly flake ledger: records same-commit red-then-green runs in `plans/knowledge/flakes.json` and keeps one flake issue when a test flakes twice or more in 30 days. | never (new) | `README.md`, `docs/OPERATIONS.md`, `plans/knowledge/ci-causes.md`, `scripts/flake_ledger.py`, `tests/test_flake_ledger.py` | Live weekly flake ledger and issue job. |
 | `heartbeat.yml` | Every 15 minutes reads each repo status file and commits one combined uptime report. | 2026-12-19 15:36 | `README.md`, `docs/OPERATIONS.md`, `docs/RUNBOOK.md`, `plans/knowledge/ci-causes.md`, historical `reports/*`, `status/ecosystem-report.json`, `status/heal.json`, `tests/test_heal_missed_schedules.py`, `tests/test_keeper_hardening.py`, `tests/test_schedule_freshness.py`, `tests/test_self_check.py`, `tests/test_uptime.py`, `tests/test_workflow_git.py`, `uptime/health-table.json` | Live uptime heartbeat. |
-| `heal-schedules.yml` | Every 30 minutes at :12 and :42 UTC and by hand with `dry_run`: reads the local schedule map, dispatches this repo's workflows older than their expected gap, guards ownership and a 60-minute cooldown, and updates one summary issue in place. | never (new) | `README.md`, `docs/OPERATIONS.md`, `plans/knowledge/ci-causes.md`, `scripts/heal_own_schedules.py`, `tests/test_heal_own_schedules.py` | Live own-repo schedule healer. |
+| `heal-schedules.yml` | Shared every-30-minute healer at :01 and :31 UTC and by hand with `dry_run`: runs `.github/self-check/heal_missed_schedules.py --own-repo`, reads the local schedule map, dispatches this repo's workflows older than their expected gap, refuses any other repository, keeps a 60-minute cooldown, and updates one summary issue in place. | never (new) | `README.md`, `docs/OPERATIONS.md`, `plans/knowledge/ci-causes.md`, `scripts/heal_missed_schedules.py`, `scripts/check_heal_workflow.py`, `tests/test_heal_own_schedules.py`, shared-files table `heal-workflow` | Live shared own-repo schedule healer; P63 requires it beside `self-check.yml` and checks its cron minutes. |
 | `learn-causes.yml` | Day-2 monthly repeated-cause learning report. | 2026-12-19 01:24 | `docs/OPERATIONS.md`, `status/ecosystem-report.json` | Live monthly learning report. |
 | `live-breaks.yml` | Every 30 minutes sweeps live breaks and updates one issue. | 2026-12-19 12:42 | `README.md`, `docs/OPERATIONS.md`, `docs/RUNBOOK.md`, `docs/SERVICE-RUNBOOK.md`, `plans/knowledge/ci-causes.md`, `scripts/operations_check.py`, `status/ecosystem-report.json`, `status/heal.json`, `tests/test_live_breaks.py`, `tests/test_operations.py` | Live live-break sweep. |
 | `money-summary.yml` | Day-1 monthly money summary issue with paid/unpaid totals and arrears. | 2026-12-19 01:24 | `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `scripts/operations_check.py`, `status/ecosystem-report.json`, `tests/test_money_summary.py`, `tests/test_operations.py` | Live monthly money summary. |
@@ -126,3 +126,19 @@ files. Do not re-add any of them.
 | File | Reason |
 | --- | --- |
 | _none_ | Every current file has a clear purpose comment, a live trigger or documented manual purpose, and a recent run or documented service entry point. |
+
+
+## Shared schedule healer
+
+Every self-check repository carries the same `.github/workflows/heal-schedules.yml`
+and `.github/self-check/heal_missed_schedules.py` copy from
+`config/shared-files.json`. The workflow runs at :01 and :31 UTC, minutes that no
+other scheduled workflow uses in the seven self-check repositories, and calls
+`heal_missed_schedules.py --own-repo`. It heals only its own repository, never
+dispatches itself, skips jobs inside their expected gap, keeps the 60-minute
+cooldown in `status/heal.json`, supports `workflow_dispatch` with `dry_run`, and
+updates one `Missed schedule healing` issue in place. Rule P63 fails a repository
+that carries `self-check.yml` without `heal-schedules.yml`, or whose healer cron
+shares a UTC minute with any other workflow in that repository. The old
+cross-repo self-check mode of `heal_missed_schedules.py` stays in place for the
+step inside `self-check.yml`.

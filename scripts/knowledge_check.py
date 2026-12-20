@@ -100,7 +100,8 @@ RULE_SCRIPT_DEFAULTS = {
     59: "check_time_fragility",
     60: "schedule_map",
     61: "schedule_health",
-    62: "heal_own_schedules",
+    62: "heal_missed_schedules",
+    63: "check_heal_workflow",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.

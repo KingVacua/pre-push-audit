@@ -169,6 +169,22 @@
         "KingVacua/automations",
         "KingVacua/pre-push-audit"
       ]
+    },
+    {
+      "name": "heal-workflow",
+      "rule": "P63",
+      "canonical": ".github/workflows/heal-schedules.yml",
+      "copy": ".github/workflows/heal-schedules.yml",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Orca",
+        "KingVacua/Stocks-Financial",
+        "KingVacua/VacuaInterval",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/automations",
+        "KingVacua/pre-push-audit",
+        "KingVacua/vacua-bridge"
+      ]
     }
   ]
 }

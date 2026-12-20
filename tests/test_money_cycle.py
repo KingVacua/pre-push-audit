@@ -712,7 +712,7 @@ class MoneyCycleTest(unittest.TestCase):
         ) as handle:
             operations = handle.read()
         self.assertIn(
-            "45 scheduled triggers across 36 scheduled workflow files", operations
+            "51 scheduled triggers across 42 scheduled workflow files", operations
         )
         self.assertIn("day 1 at 06:15 and 12:15", operations)
         self.assertIn("report JSON", operations)
