@@ -1,0 +1,28 @@
+# Purpose: Apply the PR preflight patch to this branch, then remove the patch parts.
+# State: temporary
+name: apply-pr-preflight
+on:
+  push:
+    branches: [feat/pr-preflight]
+permissions:
+  contents: read
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: feat/pr-preflight
+      - name: Apply patch
+        run: |
+          set -Eeuo pipefail
+          if [ ! -f .github/pr-preflight-part.04.b64 ]; then echo 'waiting for patch parts'; exit 0; fi
+          for f in .github/pr-preflight-part.*.b64; do tr -d '\n' < "$f"; done | base64 -d | gunzip > /tmp/pr.diff
+          git apply --whitespace=nowarn /tmp/pr.diff
+          git rm --quiet .github/pr-preflight-part.*.b64
+          git add -A
+          git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Add pre-merge PR preflight across all contract repos'
+          git push origin HEAD:feat/pr-preflight
