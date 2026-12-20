@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-20T17:30:43Z",
+  "changed_at": "2026-12-20T20:38:57Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -19,13 +19,13 @@
     {
       "repo": "KingVacua/Orca",
       "state": "ok",
-      "checked_at": "2026-12-20T14:27:33Z",
+      "checked_at": "2026-12-20T18:48:55Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "fc204d5",
+        "sha": "fe1a83a",
         "conclusion": "in_progress",
-        "started_at": "2026-12-20T14:27:23Z"
+        "started_at": "2026-12-20T18:48:44Z"
       },
       "failed": [],
       "late": [],
@@ -40,37 +40,49 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2026-12-20T17:15:35Z",
+      "checked_at": "2026-12-20T20:37:34Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "b435f26",
+        "sha": "7a30255",
         "conclusion": "in_progress",
-        "started_at": "2026-12-20T17:15:25Z"
+        "started_at": "2026-12-20T20:37:25Z"
       },
       "failed": [],
-      "late": [],
-      "healed": [],
+      "late": [
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": null,
+          "reason": "no run on main"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "heal missed schedules",
+          "action": "dispatch"
+        }
+      ],
       "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval",
       "state": "ok",
-      "checked_at": "2026-12-20T14:48:12Z",
+      "checked_at": "2026-12-20T18:56:22Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "044c6ba",
+        "sha": "cfe8c15",
         "conclusion": "in_progress",
-        "started_at": "2026-12-20T14:48:00Z"
+        "started_at": "2026-12-20T18:56:14Z"
       },
       "failed": [],
       "late": [
         {
-          "workflow": "Read-Write Governance Observer",
-          "file": "read-write-governance-observer.yml",
-          "last": "2026-12-20T10:44:44Z",
-          "reason": "quiet for 243 minutes"
+          "workflow": "Database hygiene audit",
+          "file": "database-hygiene-audit.yml",
+          "last": null,
+          "reason": "no run on main"
         }
       ],
       "healed": [],
@@ -79,13 +91,13 @@
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-20T14:20:53Z",
+      "checked_at": "2026-12-20T18:36:16Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "00cecd9",
+        "sha": "ade941f",
         "conclusion": "in_progress",
-        "started_at": "2026-12-20T14:20:43Z"
+        "started_at": "2026-12-20T18:36:07Z"
       },
       "failed": [],
       "late": [],
@@ -110,13 +122,13 @@
     {
       "repo": "KingVacua/automations",
       "state": "ok",
-      "checked_at": "2026-12-20T14:48:26Z",
+      "checked_at": "2026-12-20T18:56:28Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "6a7461c",
+        "sha": "3012224",
         "conclusion": "in_progress",
-        "started_at": "2026-12-20T14:48:16Z"
+        "started_at": "2026-12-20T18:56:07Z"
       },
       "failed": [],
       "late": [],
@@ -136,15 +148,20 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-20T17:11:35Z",
+      "checked_at": "2026-12-20T17:58:13Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "4e9d5a6",
+        "sha": "1a7ade1",
         "conclusion": "in_progress",
-        "started_at": "2026-12-20T17:11:19Z"
+        "started_at": "2026-12-20T17:58:00Z"
       },
       "failed": [
+        {
+          "workflow": "workflow checker",
+          "run_id": 50659210127,
+          "conclusion": "failure"
+        },
         {
           "workflow": "schedule health",
           "run_id": 50654934551,
@@ -167,12 +184,6 @@
         {
           "workflow": "ecosystem report",
           "file": "ecosystem-report.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "flake ledger",
-          "file": "flake-ledger.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -201,6 +212,12 @@
           "reason": "no run on main"
         },
         {
+          "workflow": "pr preflight",
+          "file": "pr-preflight.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
           "workflow": "red runs audit",
           "file": "red-runs.yml",
           "last": null,
@@ -221,12 +238,12 @@
       ],
       "healed": [
         {
-          "workflow": "schedule health",
+          "workflow": "workflow checker",
           "action": "rerun",
-          "run_id": 50654934551
+          "run_id": 50659210127
         },
         {
-          "workflow": "flake ledger",
+          "workflow": "pr preflight",
           "action": "dispatch"
         }
       ],
@@ -235,17 +252,29 @@
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-20T16:05:05Z",
+      "checked_at": "2026-12-20T19:58:26Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "2f0fb2c",
+        "sha": "441e5ba",
         "conclusion": "in_progress",
-        "started_at": "2026-12-20T16:04:47Z"
+        "started_at": "2026-12-20T19:58:16Z"
       },
       "failed": [],
-      "late": [],
-      "healed": [],
+      "late": [
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": null,
+          "reason": "no run on main"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "heal missed schedules",
+          "action": "dispatch"
+        }
+      ],
       "skipped": []
     },
     {
