@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-20T07:54:46Z",
+  "changed_at": "2026-12-20T12:44:21Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -19,13 +19,13 @@
     {
       "repo": "KingVacua/Orca",
       "state": "ok",
-      "checked_at": "2026-12-20T02:01:45Z",
+      "checked_at": "2026-12-20T07:58:38Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "80339ad",
+        "sha": "020a152",
         "conclusion": "in_progress",
-        "started_at": "2026-12-20T02:01:37Z"
+        "started_at": "2026-12-20T07:58:29Z"
       },
       "failed": [],
       "late": [],
@@ -40,74 +40,34 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2026-12-20T05:57:05Z",
+      "checked_at": "2026-12-20T12:02:00Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "cfa36ce",
-        "conclusion": "success",
-        "started_at": "2026-12-20T00:53:36Z"
+        "sha": "5aa60dd",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-20T12:01:52Z"
       },
       "failed": [],
-      "late": [
-        {
-          "workflow": "self-check",
-          "file": "self-check.yml",
-          "last": "2026-12-20T00:53:36Z",
-          "reason": "quiet for 303 minutes"
-        }
-      ],
-      "healed": [
-        {
-          "workflow": "self-check",
-          "action": "dispatch"
-        }
-      ],
+      "late": [],
+      "healed": [],
       "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval",
       "state": "ok",
-      "checked_at": "2026-12-20T02:20:26Z",
-      "maintenance": false,
-      "newest": {
-        "workflow": "self-check",
-        "sha": "85cdb1d",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-20T02:19:56Z"
-      },
+      "checked_at": "2026-12-20T08:28:13Z",
+      "maintenance": true,
+      "newest": null,
       "failed": [],
-      "late": [
+      "late": [],
+      "healed": [],
+      "skipped": [
         {
-          "workflow": "Apollyon OPEN world writing batch",
-          "file": "apollyon-world-work.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "Database hygiene audit",
-          "file": "database-hygiene-audit.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "Read-Write Governance Observer",
-          "file": "read-write-governance-observer.yml",
-          "last": "2026-12-19T23:59:43Z",
-          "reason": "quiet for 140 minutes"
+          "workflow": "-",
+          "reason": "maintenance window: status only"
         }
-      ],
-      "healed": [
-        {
-          "workflow": "Apollyon OPEN world writing batch",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "Database hygiene audit",
-          "action": "dispatch"
-        }
-      ],
-      "skipped": []
+      ]
     },
     {
       "repo": "KingVacua/VacuaInterval-Canon",
@@ -143,18 +103,18 @@
     {
       "repo": "KingVacua/automations",
       "state": "ok",
-      "checked_at": "2026-12-20T02:21:02Z",
-      "maintenance": false,
-      "newest": {
-        "workflow": "self-check",
-        "sha": "50ae34f",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-20T02:20:39Z"
-      },
+      "checked_at": "2026-12-20T08:30:28Z",
+      "maintenance": true,
+      "newest": null,
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": []
+      "skipped": [
+        {
+          "workflow": "-",
+          "reason": "maintenance window: status only"
+        }
+      ]
     },
     {
       "repo": "KingVacua/db-hygiene-audit",
@@ -239,13 +199,13 @@
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-20T05:22:01Z",
+      "checked_at": "2026-12-20T10:58:33Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "9324f20",
+        "sha": "d6f1536",
         "conclusion": "in_progress",
-        "started_at": "2026-12-20T05:21:39Z"
+        "started_at": "2026-12-20T10:58:22Z"
       },
       "failed": [],
       "late": [],
