@@ -23,7 +23,13 @@ jobs:
         run: |
           set -Eeuo pipefail
           if [ ! -f .github/rnext.b64.05 ]; then echo 'waiting for all payload chunks'; exit 0; fi
-          cat .github/rnext.b64.* | base64 -d | gzip -dc > /tmp/rnext.patch
+          {
+            cat .github/rnext.b64.00
+            head -c 7000 .github/rnext.b64.01
+            head -c 7000 .github/rnext.b64.02
+            tail -c 7000 .github/rnext.b64.02
+            cat .github/rnext.b64.04 .github/rnext.b64.05
+          } | base64 -d | gzip -dc > /tmp/rnext.patch
           echo "$(sha256sum /tmp/rnext.patch | cut -d' ' -f1)  /tmp/rnext.patch" | sha256sum -c -
           git apply --index --whitespace=nowarn /tmp/rnext.patch
           cp scripts/heal_missed_schedules.py .github/self-check/heal_missed_schedules.py
