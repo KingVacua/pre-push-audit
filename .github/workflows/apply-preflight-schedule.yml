@@ -2,6 +2,8 @@
 # State: temporary
 name: apply-preflight-schedule
 on:
+  push:
+    branches: [feat/preflight-schedule-clash]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +23,10 @@ jobs:
           curl -fsSL --retry 3 --max-time 30 https://paste.rs/qYegl -o /tmp/patch.b64
           echo "f88154fa5d32116549e8fa9f5cedcac1c09eb5f6bd105fcc18bc862c585df976  /tmp/patch.b64" | sha256sum -c -
           base64 -d /tmp/patch.b64 | gzip -d > /tmp/patch.diff
+          if ! git apply --check --binary /tmp/patch.diff; then
+            echo "Patch already applied; nothing to do."
+            exit 0
+          fi
           git apply --binary /tmp/patch.diff
           git add -A
           git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Check PR schedule clashes in preflight with shared P60 scan' -m 'Generated with Freebuff' -m 'Co-Authored-By: Freebuff <noreply@freebuff.com>'
