@@ -160,9 +160,9 @@ class HookAdversarialTest(unittest.TestCase):
             'sys.exit(1)\n'
             'PY',
         )
-        start = time.monotonic()
+        start = time.monotonic()  # P58 allowed: generous liveness bound; run_hook has timeout=20
         proc = self.run_hook(repo, "--check", timeout=20)
-        elapsed = time.monotonic() - start
+        elapsed = time.monotonic() - start  # P58 allowed: generous liveness bound; run_hook has timeout=20
         out = self.assert_blocked(proc)
         self.assertLess(len(proc.stdout), 64 * 1024, f"hook printed {len(proc.stdout)} bytes")
         self.assertIn("FAILED tests/test_", out)

@@ -632,7 +632,7 @@ class RedRunsHarness(unittest.TestCase):
             with open(js, "rb") as handle:
                 js_bytes = handle.read()
             outputs.append((md_bytes, js_bytes, result.stdout))
-            time.sleep(1.1)
+            time.sleep(1.1)  # P58 allowed: put the two CLI runs in different wall-clock seconds
         self.assertEqual(outputs[0][0], outputs[1][0])
         self.assertEqual(outputs[0][1], outputs[1][1])
         self.assertEqual(outputs[0][2], outputs[1][2])
