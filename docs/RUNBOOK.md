@@ -530,7 +530,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: test waited on real time inside a tight or shared step timeout.
 - Check first: 1) Run `python3 scripts/check_time_fragility.py --all-repos --contract contract/contract.json --json`. 2) Check `tests/test_check_time_fragility.py`, `tests/test_red_runs_hardening.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/check_time_fragility.py`, `contract/contract.json`, `tests/test_check_time_fragility.py`, `tests/test_red_runs_hardening.py` and 8 more in the entry
+- Fix in repo: `scripts/check_time_fragility.py`, `contract/contract.json`, `tests/test_check_time_fragility.py`, `tests/test_red_runs_hardening.py` and 7 more in the entry
 - Can it wait: ask Buffy
 
 ## Secrets or settings only you can create
