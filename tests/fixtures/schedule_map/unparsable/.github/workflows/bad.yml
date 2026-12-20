@@ -1,0 +1,4 @@
+# Purpose: Fixture workflow that cannot be parsed.
+on:
+  schedule:
+    - cron: "5 4 * * *

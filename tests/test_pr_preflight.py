@@ -163,8 +163,12 @@ class PrPreflightTest(unittest.TestCase):
         )
         self.assertEqual(code, 1, out + err)
         lines = [line for line in out.splitlines() if line.strip()]
-        self.assertEqual(len(lines), 1, out)
-        line = lines[0]
+        p17 = [line for line in lines if ": P17 " in line]
+        p60 = [line for line in lines if ": P60 " in line]
+        self.assertEqual(len(p17), 1, out)
+        self.assertEqual(len(p60), 96, out)
+        self.assertEqual(len(lines), 97, out)
+        line = p17[0]
         self.assertIn(
             "KingVacua/Fixture/.github/workflows/live-watch.yml:7: P17 ",
             line,
@@ -172,6 +176,16 @@ class PrPreflightTest(unittest.TestCase):
         self.assertIn("audit-poll.yml", line)
         self.assertIn("*/15 * * * *", line)
         self.assertIn("starts at the same minute", line)
+        self.assertTrue(
+            any(
+                "KingVacua/Fixture/.github/workflows/live-watch.yml:7: P60 " in line
+                and "audit-poll.yml" in line
+                and "07:30 UTC" in line
+                and "shared cron: */15 * * * *" in line
+                for line in p60
+            ),
+            out,
+        )
 
     def test_clean_pr_exits_zero_and_reports_no_finding(self):
         clone_root = self.make_clone_root("clean_pr")

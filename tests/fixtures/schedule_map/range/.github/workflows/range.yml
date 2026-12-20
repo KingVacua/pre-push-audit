@@ -1,0 +1,13 @@
+# Purpose: Fixture workflow with a minute range.
+# State: live
+on:
+  schedule:
+    - cron: '10-12 4 * * *'
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo range

@@ -14,7 +14,8 @@ P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_privileged_writers.py`, P49 in `check_roles_bot.py`, P50 in
 `check_playwright_runner.py`, P51 in `check_dependabot_manifest.py`, P52 in
 `check_unittest_discover.py`, P53 in `check_workflow_paths.py`, P54 and
-P55 in `check_workflow_shape.py`, and P56 in `check_workflow_names.py`. It
+P55 in `check_workflow_shape.py`, P56 in `check_workflow_names.py`, and P60 in
+`schedule_map.py`. It
 also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
 a checkout that carries the intake files, so a broken payload key fails the
 run. This file runs all of them and prints one
@@ -87,6 +88,7 @@ RULE_SCRIPTS = (
     ("P25", "check_workflow_state.py"),
     ("P26", "check_schedule_freshness.py"),
     ("P27", "knowledge_check.py"),
+    ("P60", "schedule_map.py"),
 )
 
 _IMPORT_ERRORS = {}
@@ -250,6 +252,12 @@ try:
 except (Exception, SystemExit) as error:
     knowledge_check = _import_failed(
         "knowledge_check", "P27", "knowledge_check.py", error
+    )
+try:
+    import schedule_map
+except (Exception, SystemExit) as error:
+    schedule_map = _import_failed(
+        "schedule_map", "P60", "schedule_map.py", error
     )
 
 INTAKE_REHEARSAL_FILES = (
@@ -935,6 +943,15 @@ def check_repo(
         "check_findings",
         "P56",
         "check_workflow_names.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "schedule_map",
+        schedule_map,
+        "check_repo",
+        "P60",
+        "schedule_map.py",
         (root, repo_name),
         timeout=timeout,
     )

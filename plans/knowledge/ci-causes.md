@@ -1540,3 +1540,23 @@ Did not work: relying on a post-merge scan of main catches the clash only after 
 Guard: manual - `scripts/pr_preflight.py` and `.github/workflows/pr-preflight.yml` run the canonical checker on every open PR in all 18 repositories before merge and keep one owner issue; no numbered P rule was added.
 
 Prevention (K-78): before merge, run `python3 scripts/pr_preflight.py <owner>/<repo> <pr-number>` or let `.github/workflows/pr-preflight.yml` run every 6 hours and by hand across all open PRs in `contract/contract.json`. Read the one issue titled `Open pull request preflight findings` for each PR link, finding and last-seen day; a merged or closed PR drops out on the next run. Fix the PR before merge when it adds a canonical finding such as P17, P51, P57 or P23. Never push, comment on another repository or merge from the preflight workflow, and never mark a repository clean after an API failure or patch conflict.
+
+## 2026-12-20 - ecosystem schedule minute map missing before a pull request (K-79) - pre-push-audit, all 18 repos
+
+Seen: 2026-12-20, after the pre-merge preflight landed on `main` at `39d7808`.
+
+Status: closed.
+
+Symptom: no script mapped every scheduled workflow's UTC `(hour, minute)` firing pairs across the 18 contract repositories, so a crowded minute or a clash could sit on `main` until the twice-daily workflow checker cloned the repositories. The first live `scripts/schedule_map.py` run found 1 clash across the 18 repositories: in this repository, `.github/workflows/heartbeat.yml` (`2,17,32,47 * * * *`) and `.github/workflows/schedule-reliability.yml` (`17 6 1 * *`) share 06:17 UTC. P17 did not catch that pair because its fixed eight-day window did not include day 1, and P17 needs a checkout, so it cannot show the ecosystem map before a PR exists. `KingVacua/vacua-site` showed no clash on the first run after its `audit-poll.yml` moved off the shared `*/15` minute.
+
+Cause (K-79): schedule collision checking was per checkout and per day window, with no read-only API map of every contract repository's expanded cron `(hour, minute)` set and no per-repository busiest-minute table. A crowded minute or a pair on different day fields stayed invisible until a workflow checker run cloned the repositories.
+
+Evidence: `python3 scripts/schedule_map.py` on 2026-12-20 made one tarball API call per repository with a 30 second timeout and 32 MiB cap and reported 1 clash, 0 parse errors and 0 API errors across 18 repositories. Fixtures in `tests/fixtures/schedule_map/` cover a clash, a clean repository, a step value, a range, an unparsable file and an API failure; `tests/test_schedule_map.py` covers them, one API call per repository, `--repo`, `--json` and the canonical checker wiring. `docs/SCHEDULE-MAP.md` documents rule P60 and its output.
+
+Fixed by: added `scripts/schedule_map.py` for P60, wired `schedule_map.check_repo` into `scripts/check_all.py` so the workflow checker runs P60 on every checkout, added P60 to `scripts/knowledge_check.py`, README, `docs/SCHEDULE-MAP.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md` and the guard-break report, and moved this repository's `schedule-reliability.yml` from `17 6 1 * *` to `18 6 1 * *` with its operations local time updated to 00:18. P17 was not changed. No other repository's workflows were edited and no check was weakened.
+
+Did not work: relying only on P17 per checkout leaves a minute collision invisible until a clone runs and can miss pairs that share hour and minute on different day fields; editing other repositories' workflows to clear the map would hide the finding instead of reporting it; treating an unparsable file or a failed API call as clean would make the map lie.
+
+Guard: P60
+
+Prevention (K-79): before adding or changing a workflow schedule, run `python3 scripts/schedule_map.py` across the 18 contract repositories and `python3 scripts/schedule_map.py --repo KingVacua/<repo>` for one repository; use `--json` for the ledger. Pick a minute absent from the busiest-minute table, not only one absent from the same day. A workflow with a different day field still shares an `(hour, minute)` pair, so move it off every `:17`-style heartbeat minute too. Fix clashes in this repository and report clashes in other repositories; never edit another repository's workflows to make the map pass and never edit `KingVacua/vacua-site`. Always print and fail on an unparsable file or API failure, and never treat an error as clean. P60 runs locally in `scripts/check_all.py` for every checkout in the workflow checker, while P17 stays in place.

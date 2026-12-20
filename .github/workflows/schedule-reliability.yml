@@ -9,9 +9,10 @@ name: schedule-reliability
 
 on:
   schedule:
-    # Monthly on day 1 at 06:17 UTC (00:17 America/Chicago), off the busy :00
-    # minute and away from the other scheduled workflows in this repo.
-    - cron: '17 6 1 * *'
+    # Monthly on day 1 at 06:18 UTC (00:18 America/Chicago), off the busy :00
+    # minute and away from every minute used by the other scheduled workflows
+    # in this repo, including heartbeat at :02, :17, :32 and :47.
+    - cron: '18 6 1 * *'
   workflow_dispatch:
 
 permissions: {}
