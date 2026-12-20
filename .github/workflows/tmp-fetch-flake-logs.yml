@@ -2,6 +2,8 @@
 # State: live
 name: tmp fetch flake logs
 on:
+  push:
+    branches: [feat/flake-ledger]
   workflow_dispatch:
 permissions: {}
 concurrency:
@@ -31,7 +33,7 @@ jobs:
           set -Eeuo pipefail
           mkdir -p tmp
           python3 - <<'PY'
-          import io, json, os, urllib.request, zipfile
+          import io, os, urllib.request, zipfile
           token = os.environ['GH_TOKEN']
           jobs = [155896601197, 156173289239]
           lines = []
