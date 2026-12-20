@@ -20,8 +20,10 @@ jobs:
         run: |
           set -Eeuo pipefail
           cat .github/p58.part*.txt | base64 -d | xz -d > /tmp/p58.patch
-          git apply --whitespace=nowarn /tmp/p58.patch
-          git rm --quiet .github/workflows/apply-p58.yml .github/p58.part*.txt
-          git add .github/workflows/check-workflows.yml README.md docs/OPERATIONS.md docs/RUNBOOK.md docs/SERVICE-RUNBOOK.md plans/knowledge/ci-causes.md reports/guard-breaks-2026-12-17.md scripts/knowledge_check.py scripts/check_test_timing.py scripts/repeat_tests.py tests/test_hook_input_output.py tests/test_red_runs_hardening.py tests/test_rehearsal_hardening.py tests/test_test_timing.py
+          git apply --whitespace=nowarn --exclude=.github/workflows/check-workflows.yml /tmp/p58.patch
+          cat .github/p58doc.part*.txt | base64 -d | gzip -d > /tmp/p58doc.patch
+          git apply --whitespace=nowarn /tmp/p58doc.patch
+          git rm --quiet .github/p58.part*.txt .github/p58doc.part*.txt
+          git add README.md docs/OPERATIONS.md docs/RUNBOOK.md docs/SERVICE-RUNBOOK.md plans/knowledge/ci-causes.md reports/guard-breaks-2026-12-17.md scripts/knowledge_check.py scripts/check_test_timing.py scripts/repeat_tests.py tests/test_hook_input_output.py tests/test_red_runs_hardening.py tests/test_rehearsal_hardening.py tests/test_test_timing.py
           git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Make rehearsal timeout test deterministic and add P58 timing guard'
           git push origin HEAD:fix/p58-timing-flake
