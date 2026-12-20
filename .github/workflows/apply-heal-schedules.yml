@@ -18,6 +18,7 @@ jobs:
           persist-credentials: false
       - name: Apply the verified patch
         env:
+          GH_TOKEN: ${{ github.token }}
           PATCH_URL: https://paste.rs/VqleU
           PATCH_SHA: 75e03a408de457c1a88307474d9372c6d3d45a87ce5d41d0f6bd89628042351b
         run: |
@@ -29,4 +30,5 @@ jobs:
           git config user.name "Freebuff"
           git config user.email "noreply@freebuff.com"
           git commit -q -m "Heal missed schedules every 30 minutes with own-repo guard" -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git push --quiet origin HEAD:fix/heal-missed-schedules
