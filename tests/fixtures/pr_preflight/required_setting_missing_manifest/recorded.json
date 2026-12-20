@@ -1,0 +1,24 @@
+{
+  "pr": {
+    "number": 19,
+    "state": "open",
+    "title": "Add weekly Dependabot updates for GitHub Actions",
+    "html_url": "https://github.com/KingVacua/Fixture/pull/19",
+    "base": {
+      "ref": "main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "head": {
+      "ref": "feature",
+      "sha": "2222222222222222222222222222222222222222"
+    }
+  },
+  "files": [
+    {
+      "filename": ".github/dependabot.yml",
+      "status": "added",
+      "changes": 6,
+      "patch": "@@ -0,0 +1,6 @@\n+version: 2\n+updates:\n+  - package-ecosystem: github-actions\n+    directory: /\n+    schedule:\n+      interval: weekly"
+    }
+  ]
+}

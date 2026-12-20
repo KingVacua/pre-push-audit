@@ -1,0 +1,24 @@
+{
+  "pr": {
+    "number": 21,
+    "state": "open",
+    "title": "Ignore workflow logs",
+    "html_url": "https://github.com/KingVacua/Fixture/pull/21",
+    "base": {
+      "ref": "main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "head": {
+      "ref": "feature",
+      "sha": "2222222222222222222222222222222222222222"
+    }
+  },
+  "files": [
+    {
+      "filename": ".gitignore",
+      "status": "modified",
+      "changes": 2,
+      "patch": "@@ -1,2 +1,3 @@\n *.pyc\n __pycache__/\n+workflow.log"
+    }
+  ]
+}

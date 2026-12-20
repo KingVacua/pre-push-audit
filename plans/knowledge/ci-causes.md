@@ -1520,3 +1520,23 @@ Did not work: relying only on P58 catches raw sleeps in this repository but not 
 Guard: P59
 
 Prevention (K-77): never wait on real time inside a test whose step timeout is under 1 second or share one tight step timeout across steps while a step sleeps. Use a fake or injected clock, an injected timeout, or a signal that the test delivers itself, and give a sleeping step its own timeout. Run `python3 scripts/check_time_fragility.py . --repo-name KingVacua/pre-push-audit` after changing a test timeout, wait or subprocess call, and run `python3 scripts/check_time_fragility.py --all-repos --contract contract/contract.json` for a read-only cross-repo scan. P59 fails the shape with the file, line, sleep or subprocess, timeout and K-77.
+
+## 2026-12-20 - cross-repo schedule clash found only after both merges turned main red (K-78) - pre-push-audit, vacua-site
+
+Seen: 2026-12-20, after `KingVacua/vacua-site` PR #88 merged at `4b269db` and `KingVacua/pre-push-audit` PR #192 merged at `cef117f`.
+
+Status: closed.
+
+Symptom: the workflow checker on `main` at `cef117f` failed in step `Check every repository` with `KingVacua/vacua-site/.github/workflows/live-watch.yml:7: P17 ... starts at the same minute as .github/workflows/audit-poll.yml (`*/15 * * * *`)`. The pre-push-audit PR checks were green, and the vacua-site PR did not run the canonical cross-repo checker before merge.
+
+Cause (K-78): the canonical checker ran only on main clones after merge, so a schedule minute clash inside a repository was found only after both changes were on main. An open pull request had no pre-merge canonical run against its changed workflow and config files, so main could turn red after two separate merges even when each repository's own check looked green.
+
+Evidence: `.github/workflows/check-workflows.yml` run `50629485390` on `main` head `cef117f` failed at `Check every repository` after vacua-site PR #88 added `.github/workflows/audit-poll.yml` with cron `*/15 * * * *` beside `live-watch.yml` with the same cron. The recorded fixtures `tests/fixtures/pr_preflight/clashing_schedule` (adds audit-poll to a repo with live-watch), `clean_pr`, `required_setting_missing_manifest` (Dependabot GitHub Actions setting with no workflow manifest), `moved_schedule`, `no_workflow_change`, `ledger_drop_out` and `api_failure` cover P17, P51, a main schedule moved after the PR, a no-workflow-change PR, a closed PR dropping out of the issue and a plain API failure; `tests/test_pr_preflight.py` has 8 passing tests, including the single-issue update and retained rows when a repository cannot be read.
+
+Fixed by: added `scripts/pr_preflight.py` to fetch each open PR's changed files with the GitHub API, apply the workflow and config patches to a scratch copy of fresh main, run the canonical checker the same way the workflow checker does, compare against fresh main and print only new findings with file and line (exit 1 on findings); added recorded fixtures and `tests/test_pr_preflight.py`; added `.github/workflows/pr-preflight.yml` on schedule `56 */6 * * *` and `workflow_dispatch` to scan every open PR in all 18 contract repos and keep one owner issue titled `Open pull request preflight findings` updated in place, with PR link, finding and last-seen UTC day; updated `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `docs/WORKFLOW-INVENTORY.md` and the operations test counts; regenerated `docs/RUNBOOK.md` and `reports/no-automated-guard.md`. No other repository was edited and no check was weakened.
+
+Did not work: relying on a post-merge scan of main catches the clash only after the second merge and makes main red; running a repository's own checks misses the canonical rules from this repository; treating an API failure or a conflict as clean would hide open PRs that cannot be checked; opening a new issue per run would scatter the ledger.
+
+Guard: manual - `scripts/pr_preflight.py` and `.github/workflows/pr-preflight.yml` run the canonical checker on every open PR in all 18 repositories before merge and keep one owner issue; no numbered P rule was added.
+
+Prevention (K-78): before merge, run `python3 scripts/pr_preflight.py <owner>/<repo> <pr-number>` or let `.github/workflows/pr-preflight.yml` run every 6 hours and by hand across all open PRs in `contract/contract.json`. Read the one issue titled `Open pull request preflight findings` for each PR link, finding and last-seen day; a merged or closed PR drops out on the next run. Fix the PR before merge when it adds a canonical finding such as P17, P51, P57 or P23. Never push, comment on another repository or merge from the preflight workflow, and never mark a repository clean after an API failure or patch conflict.

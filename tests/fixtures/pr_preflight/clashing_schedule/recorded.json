@@ -1,0 +1,24 @@
+{
+  "pr": {
+    "number": 17,
+    "state": "open",
+    "title": "Add audit poll workflow",
+    "html_url": "https://github.com/KingVacua/Fixture/pull/17",
+    "base": {
+      "ref": "main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "head": {
+      "ref": "feature",
+      "sha": "2222222222222222222222222222222222222222"
+    }
+  },
+  "files": [
+    {
+      "filename": ".github/workflows/audit-poll.yml",
+      "status": "added",
+      "changes": 41,
+      "patch": "@@ -0,0 +1,41 @@\n+# Purpose: Poll audit status and send ready report and failure mail once.\n+# State: live\n+name: audit poll\n+\n+on:\n+  schedule:\n+    - cron: \"*/15 * * * *\"\n+  workflow_dispatch:\n+\n+permissions:\n+  contents: read\n+\n+concurrency:\n+  group: audit-poll\n+  cancel-in-progress: false\n+\n+jobs:\n+  poll:\n+    runs-on: ubuntu-24.04\n+    timeout-minutes: 10\n+    permissions:\n+      contents: read\n+    steps:\n+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1\n+        with:\n+          persist-credentials: false\n+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b  # v5.3.0\n+        with:\n+          python-version: \"3.12\"\n+      - name: Install Python dependencies\n+        run: pip install -r requirements.txt\n+      - name: Poll audit status\n+        env:\n+          DATABASE_URL: ${{ secrets.DATABASE_URL }}\n+          VACUA_EMAIL_SENDER: ${{ secrets.VACUA_EMAIL_SENDER }}\n+          VACUA_EMAIL_PROVIDER: resend\n+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}\n+          VACUA_REQUEST_EMAIL: ${{ secrets.VACUA_REQUEST_EMAIL }}\n+          VACUA_INTAKE_URL: ${{ secrets.VACUA_INTAKE_URL }}\n+          VACUA_INTAKE_TOKEN: ${{ secrets.VACUA_INTAKE_TOKEN }}\n+        run: python scripts/audit_poll.py"
+    }
+  ]
+}

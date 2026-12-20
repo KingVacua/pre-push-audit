@@ -1,0 +1,24 @@
+{
+  "pr": {
+    "number": 20,
+    "state": "open",
+    "title": "Increase audit poll timeout",
+    "html_url": "https://github.com/KingVacua/Fixture/pull/20",
+    "base": {
+      "ref": "main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "head": {
+      "ref": "feature",
+      "sha": "2222222222222222222222222222222222222222"
+    }
+  },
+  "files": [
+    {
+      "filename": ".github/workflows/audit-poll.yml",
+      "status": "modified",
+      "changes": 2,
+      "patch": "@@ -17,7 +17,7 @@\n jobs:\n   poll:\n     runs-on: ubuntu-24.04\n-    timeout-minutes: 10\n+    timeout-minutes: 12\n     permissions:\n       contents: read\n     steps:"
+    }
+  ]
+}

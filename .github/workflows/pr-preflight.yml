@@ -1,0 +1,59 @@
+# Purpose: Check every open pull request in every contract repo before merge and track findings in one issue.
+# State: live
+# Runs every 6 hours at 00:56, 06:56, 12:56 and 18:56 UTC, and by hand.
+# For each open pull request in the 18 repositories in contract/contract.json,
+# it applies the changed workflow and config files to a scratch copy of fresh
+# main and runs the canonical checker the same way the workflow checker does.
+# It keeps one issue in this repository, titled "Open pull request preflight
+# findings", updated in place with each finding, the PR link and the day it was
+# last seen. A merged or closed PR drops out on the next run. It never pushes,
+# never comments on another repository, never merges and never edits another
+# repository. The job has issues: write for its own ledger issue only and reads
+# the other repositories as a public caller (GH_TOKEN is optional and only for
+# API quota); it uses this repository's own GITHUB_TOKEN for the issue update.
+name: pr preflight
+
+on:
+  schedule:
+    # Every 6 hours at minute 56. Minute 56 is free in every other scheduled
+    # workflow in this repository, so P17 sees no clash.
+    - cron: '56 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pr-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Check open PRs and update one owner issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read      # checkout this repository's checker
+      pull-requests: read # read this repository's open PRs when checked
+      issues: write       # create or update only the one ledger issue here
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check every open pull request in every contract repo
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          ISSUE_TOKEN: ${{ github.token }}
+        run: |-
+          set +e
+          python3 scripts/pr_preflight.py \
+            --all-repos \
+            --contract contract/contract.json \
+            --issue-repo KingVacua/pre-push-audit
+          code=$?
+          set -e
+          if [ "$code" -eq 1 ]; then
+            echo "PR preflight found open pull request findings and recorded them in the owner issue."
+            exit 0
+          fi
+          exit "$code"
