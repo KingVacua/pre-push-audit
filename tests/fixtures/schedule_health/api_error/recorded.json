@@ -1,0 +1,8 @@
+{
+  "repo": "KingVacua/Fixture",
+  "now": "2026-12-20T12:00:00Z",
+  "runs": {},
+  "errors": {
+    ".github/workflows/api-fail.yml": "HTTP 500 on GET /repos/KingVacua/Fixture/actions/workflows/api-fail.yml/runs"
+  }
+}

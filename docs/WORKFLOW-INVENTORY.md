@@ -1,29 +1,29 @@
 # Workflow inventory
 
-Checked on 2026-12-20 against `main` (`cef117f1cb7d6aeccf7fa74a146f35a7a7b02474`) with the new `pr-preflight.yml` added.
+Checked on 2026-12-20 against `main` (`cef117f1cb7d6aeccf7fa74a146f35a7a7b02474`) with the new `pr-preflight.yml` and `schedule-health.yml` added.
 This file lists every file in `.github/workflows/`. It does not delete anything.
 
 ## Summary
 
 | Group | Count | Meaning |
 | --- | ---: | --- |
-| (a) Live jobs that must stay | 23 | Current default-branch workflow files with a live job, a live manual/service purpose, or both. |
+| (a) Live jobs that must stay | 24 | Current default-branch workflow files with a live job, a live manual/service purpose, or both. |
 | (b) Helpers still used | 0 | No current workflow is a reusable or helper-only workflow called by another workflow. |
 | (c) Spent one-off apply/import workflows with no reference and no run in 14 days | 0 | No file on `main` is a spent apply/import workflow. |
 | (d) Uncertain | 0 | No current file has an unclear owner or trigger. |
-| **Total files in `.github/workflows/`** | **23** | `git ls-tree -r --name-only HEAD .github/workflows` returns 23 files. |
+| **Total files in `.github/workflows/`** | **24** | `git ls-tree -r --name-only HEAD .github/workflows` returns 24 files. |
 
 ### Safe to delete today
 
 **Exact list: empty.** No file in `.github/workflows/` on `main` is safe to
-delete: all 23 files are live, 21 of 23 were run on 2026-12-16 or 2026-12-19,
+delete: all 24 files are live, 22 of 24 were run on 2026-12-16 or 2026-12-19,
 and the new `pr-preflight.yml` has its first scheduled or manual run pending
 (the two customer manual jobs have never run and are still the live service
 buttons documented in the runbook).
 
 Evidence:
 
-- `git ls-tree -r --name-only HEAD .github/workflows`   lists the same 23 files
+- `git ls-tree -r --name-only HEAD .github/workflows`   lists the same 24 files
   as the tables below; none starts with `apply-`, `__apply-`, `import-` or
   `__red_runs_import`.
 - Every current file is named by at least one doc, script, test, status file or
@@ -74,6 +74,7 @@ and why it stays.
 | `pr-preflight.yml` | Every 6 hours and by hand checks every open PR in all 18 contract repos before merge, updates one owner issue, and never pushes or comments on another repo. | never (new) | `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `plans/knowledge/ci-causes.md`, `scripts/pr_preflight.py`, `tests/test_pr_preflight.py` | Live scheduled pre-merge check and issue ledger. |
 | `pre-push-audit.yml` | Runs the pre-push audit gate on push and pull request. | 2026-12-19 15:38 | `README.md`, `docs/RUNBOOK.md`, `plans/knowledge/ci-causes.md`, `reports/samples/*`, red-run fixtures, `tests/test_check_action_pin_agreement.py`, `tests/test_check_ci_audit_drift.py` | Live push/PR gate. |
 | `red-runs.yml` | Weekly Sunday red-runs audit; comments on tracked causes and opens one audit issue for new groups. | 2026-12-19 06:32 | `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `status/ecosystem-report.json`, `tests/test_red_runs.py` | Live weekly red-run audit. |
+| `schedule-health.yml` | Daily at 13:41 UTC and by hand checks run health of every scheduled workflow in the 18 contract repos and exits nonzero on STALE, FAILING, NEVER RAN, UNKNOWN or errors. | never (new) | `README.md`, `docs/OPERATIONS.md`, `docs/SCHEDULE-HEALTH.md`, `plans/knowledge/ci-causes.md`, `scripts/schedule_health.py`, `tests/test_schedule_health.py` | Live daily schedule health scan with the built-in token. |
 | `schedule-reliability.yml` | Day-1 scheduler reliability table and issue. | 2026-12-19 06:32 | `docs/OPERATIONS.md`, `status/ecosystem-report.json` | Live schedule reliability report. |
 | `self-check-template.yml` | On push/PR (and manual) renders the self-check template from the committed cron lines and fails if `self-check.yml` differs. | 2026-12-19 15:38 | `tests/fixtures/red_runs/causes_closeout/runs/KingVacua__example-repo.json`, historical `reports/red-runs-*.md`; the workflow header names the template files | Live template drift check on every push/PR. |
 | `self-check.yml` | Every 15 minutes heals this repo's scheduled workflows; monthly keepalive line prevents GitHub disabling schedules. | 2026-12-19 12:42 | `.github/self-check/check_template.py`, `.github/self-check/self_check.py`, `README.md`, `achievements/catalog.json`, `docs/OPERATIONS.md`, `docs/RUNBOOK.md`, `docs/SERVICE-RUNBOOK.md`, `docs/audits/keeper-scripts-hardening.md`, `plans/knowledge/ci-causes.md`, historical `reports/*`, `scripts/achievements.py`, `scripts/check_self_check_drift.py`, `scripts/check_self_check_guard.py`, `scripts/check_workflow_git.py`, `scripts/self_check.py`, `scripts/uptime.py`, `status/ecosystem-report.json`, many `tests/test_*.py`, `uptime/health-table.json` | Live self-heal and keepalive. |
