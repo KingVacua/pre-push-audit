@@ -2,6 +2,7 @@
 
 import contextlib
 import datetime as dt
+import hashlib
 import io
 import json
 import os
@@ -308,6 +309,27 @@ class PrPreflightTest(unittest.TestCase):
         self.assertIn("Scan errors", issue["body"])
         self.assertIn("2026-12-20", issue["body"])
         self.assertEqual([call[0] for call in client.issue_calls], ["POST", "PATCH"])
+
+    def test_added_file_already_identical_on_main_is_skipped(self):
+        content = b"version: 2\nupdates: []\n"
+        sha = hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+        with tempfile.TemporaryDirectory() as scratch:
+            target = os.path.join(scratch, ".github", "dependabot.yml")
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as handle:
+                handle.write(content)
+            item = {
+                "filename": ".github/dependabot.yml",
+                "status": "added",
+                "sha": sha,
+                "patch": "@@ -0,0 +1,2 @@\n+version: 2\n+updates: []",
+            }
+            applied = pr_preflight.apply_pr_changes(
+                scratch, [item], repo="KingVacua/apollyon-core", number=1
+            )
+            self.assertEqual(applied, [])
+            with open(target, "rb") as handle:
+                self.assertEqual(handle.read(), content)
 
 
 if __name__ == "__main__":

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -346,12 +347,27 @@ def build_patch(item):
     return "\n".join(lines), filename, "patch"
 
 
+def file_blob_sha(path):
+    """Return the git blob SHA of a file on disk."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
 def apply_pr_changes(scratch, files, repo="", number=0):
     """Apply changed files to scratch. Return the applied paths."""
     applied = []
     for item in files:
         filename = normalize_rel(item.get("filename"))
         if not should_apply_path(filename):
+            continue
+        target = os.path.join(scratch, *filename.split("/"))
+        status = str(item.get("status") or "modified")
+        head_sha = str(item.get("sha") or "").strip().lower()
+        if status in ("added", "modified") and head_sha and os.path.isfile(target):
+            if file_blob_sha(target) == head_sha:
+                continue
+        if status == "removed" and not os.path.exists(target):
             continue
         patch_text, filename, mode = build_patch(item)
         if mode == "empty":
