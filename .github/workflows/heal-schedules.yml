@@ -1,20 +1,20 @@
 # Purpose: Every 30 minutes heal this repository's own missed scheduled workflows with its own token.
 # State: live
-# Runs every 30 minutes at :12 and :42 UTC, on minutes no other scheduled
-# workflow in this repo uses, and by hand with dry_run. Reads the local
-# schedule map, checks each scheduled workflow's newest completed main run,
-# dispatches a workflow only when it is older than its expected cron gap,
-# never dispatches this workflow or another repository, and keeps one summary
-# issue updated in place. Uses only this repository's own GITHUB_TOKEN; no new
-# secret is needed. The shared heal_missed_schedules.py stays untouched in its
-# seven repositories; this repo-local healer has the stricter guards.
+# Runs every 30 minutes at :01 and :31 UTC, on minutes no other scheduled
+# workflow in the self-check repositories uses, and by hand with dry_run. Reads
+# the local schedule map, checks each scheduled workflow's newest completed
+# main run, dispatches a workflow only when it is older than its expected cron
+# gap, never dispatches this workflow or another repository, and keeps one
+# summary issue updated in place. Uses only this repository's own built-in
+# GITHUB_TOKEN; no new secret is needed. The shared canonical workflow lives at
+# .github/workflows/heal-schedules.yml in KingVacua/pre-push-audit.
 name: heal missed schedules
 
 on:
   schedule:
-    # Every 30 minutes at :12 and :42 UTC, on minutes no other scheduled
-    # workflow in this repo uses.
-    - cron: '12,42 * * * *'
+    # Every 30 minutes at :01 and :31 UTC, on minutes no other scheduled
+    # workflow in the self-check repositories uses.
+    - cron: '1,31 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -62,10 +62,13 @@ jobs:
             echo "::error title=GITHUB_TOKEN not set::GITHUB_TOKEN is not set. The heal workflow needs this repository's own token."
             exit 1
           fi
-          python3 scripts/heal_own_schedules.py \
+          python3 .github/self-check/heal_missed_schedules.py \
+            --own-repo \
             --repo "$GITHUB_REPOSITORY" \
             --root . \
             --state "$HEAL_STATE" \
+            --self-workflow "$GITHUB_WORKFLOW_REF" \
+            --self-name "$GITHUB_WORKFLOW" \
             --dry-run
 
       - name: Heal missed schedules
@@ -78,10 +81,13 @@ jobs:
             echo "::error title=GITHUB_TOKEN not set::GITHUB_TOKEN is not set. The heal workflow needs this repository's own token."
             exit 1
           fi
-          python3 scripts/heal_own_schedules.py \
+          python3 .github/self-check/heal_missed_schedules.py \
+            --own-repo \
             --repo "$GITHUB_REPOSITORY" \
             --root . \
-            --state "$HEAL_STATE"
+            --state "$HEAL_STATE" \
+            --self-workflow "$GITHUB_WORKFLOW_REF" \
+            --self-name "$GITHUB_WORKFLOW"
 
       - name: Commit the cooldown state when it changed
         env:
