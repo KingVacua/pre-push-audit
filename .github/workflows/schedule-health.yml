@@ -1,0 +1,48 @@
+# Purpose: Check every scheduled workflow in every contract repo for STALE, FAILING or NEVER RAN runs with the built-in token.
+# State: live
+# Runs every day at 13:41 UTC (07:41 America/Chicago), and by hand.
+# Reads every workflow with an on: schedule: cron in the 18 repositories in
+# contract/contract.json through the GitHub API, read-only. It reuses
+# schedule_map's cron expansion to work out each workflow's expected gap,
+# makes one bounded list-runs call per workflow on main with per_page 5, a
+# short timeout and a short retry, and prints one plain line per scheduled
+# workflow with repo, workflow, cron, expected gap, last run time, last
+# success time and state (OK, STALE, FAILING, NEVER RAN or UNKNOWN). It exits
+# nonzero on STALE, FAILING, NEVER RAN, UNKNOWN, parse errors or API errors.
+# It never pushes, comments on another repository, edits another repository
+# or merges. The job uses this repository's built-in GITHUB_TOKEN for API
+# quota; no new secret is needed.
+name: schedule health
+
+on:
+  schedule:
+    # Daily at minute 41, hour 13. This minute is free in every other
+    # scheduled workflow in this repository, so P17 and P60 see no clash.
+    - cron: '41 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: schedule-health
+  cancel-in-progress: false
+
+jobs:
+  health:
+    name: Check scheduled workflow health in every contract repo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check every scheduled workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/schedule_health.py --contract contract/contract.json
