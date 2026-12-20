@@ -15,7 +15,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: feat/schedule-map
-          persist-credentials: false
       - name: Apply patch
         id: apply
         continue-on-error: true
@@ -33,9 +32,7 @@ jobs:
           git rm -q .github/workflows/apply-schedule-map.yml
           git add -A
           git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Add schedule map and P60 rule' -m 'Generated with Freebuff' -m 'Co-Authored-By: Freebuff <noreply@freebuff.com>'
-          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git push origin HEAD:feat/schedule-map
-          git config --local --unset http.https://github.com/.extraheader
       - name: Save failure log
         if: steps.apply.outcome == 'failure'
         env:
@@ -45,6 +42,4 @@ jobs:
           cp /tmp/apply.log .github/helper-debug.txt || echo 'no apply log' > .github/helper-debug.txt
           git add .github/helper-debug.txt
           git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Save helper failure log'
-          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git push origin HEAD:feat/schedule-map
-          git config --local --unset http.https://github.com/.extraheader
