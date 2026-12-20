@@ -28,8 +28,16 @@ re-add a temporary apply or import workflow: P56
 whose name starts with `apply-`, `__apply-`, `import-` or `__red_runs_import`
 unless `.github/workflow-name-allowlist.txt` lists it with a one-line reason.
 Keep spent files out of that allowlist. `docs/WORKFLOW-INVENTORY.md` lists all
-22 current workflow files and the retired apply/import names from Actions
+23 current workflow files and the retired apply/import names from Actions
 history; never re-add a spent file from the inventory.
+
+## PR preflight ledger
+
+- Workflow: `.github/workflows/pr-preflight.yml` runs every 6 hours at 00:56, 06:56, 12:56 and 18:56 UTC (America/Chicago 18:56, 00:56, 06:56, 12:56) and by hand.
+- Issue: one owner issue titled `Open pull request preflight findings`, updated in place. Each row has the repository, PR link, last-seen UTC day and finding. A merged or closed PR drops out on the next run; an API failure keeps prior rows and says so plainly.
+- Run one PR: `python3 scripts/pr_preflight.py KingVacua/<repo> <pr-number>`.
+- Run all open PRs: `python3 scripts/pr_preflight.py --all-repos --contract contract/contract.json --issue-repo KingVacua/pre-push-audit`.
+- Scope: read-only on other repositories, no push, no comment on another repository, no merge, and write only to the ledger issue in this repository. K-78 is the cross-repo clash this run prevents before merge.
 
 ## Drifted copies
 
@@ -84,6 +92,7 @@ Promoted rules and rejected loose rules are named here:
 
 - Test timing guard: after changing timeout, signal, sleep or ordering tests, run `python3 scripts/check_test_timing.py . --repo-name KingVacua/pre-push-audit` and `python3 scripts/repeat_tests.py` (default 20 full-suite runs) on Python 3.12 and 3.11. P58 fails raw sleeps and wall-clock measurements in tests unless the line carries `# P58 allowed: <reason>`; findings name the file, line and K-75. A green run after a red run in the same commit is not proof of a pass.
 - Time fragility guard: after changing test step timeouts, waits or subprocess calls, run `python3 scripts/check_time_fragility.py . --repo-name KingVacua/pre-push-audit`; P59 runs in the pre-push audit and the nightly workflow checker, and `--all-repos --contract contract/contract.json` scans all contract repos read-only. P59 fails a real sleep or unbounded subprocess inside a test whose step timeout is under the named threshold (default 1 second), and one timeout for all steps while a step sleeps; findings name the file, line, sleep or subprocess, timeout and K-77, and exit 1. Use a fake or injected clock or a signal the test delivers itself, and give a sleeping step its own timeout. The 2026-12-20 scan of all 18 repos found 0 P59 findings in 257 test files; details are in `plans/knowledge/time-fragility-scan.md`.
+- PR preflight: before merge, run `python3 scripts/pr_preflight.py KingVacua/<repo> <pr-number>` or let `.github/workflows/pr-preflight.yml` scan every open PR in the 18 contract repos every 6 hours at minute 56 UTC and by hand. Read the one issue titled `Open pull request preflight findings`; each row gives the PR link, the finding with file and line, and the UTC day it was last seen. Fix the PR before merge when it would add a finding such as P17 (schedule clash), P51 (Dependabot manifest), P57 (shared drift) or P23. A merged or closed PR drops out on the next run. An API failure or patch conflict is printed plainly, keeps prior rows, and is never shown as clean. The workflow never pushes, comments on another repository or merges, and its `issues: write` scope is for this repository's own ledger issue only.
 
 ## Site payload fixture and contract list
 

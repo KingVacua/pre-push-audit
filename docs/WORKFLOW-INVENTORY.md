@@ -1,28 +1,29 @@
 # Workflow inventory
 
-Checked on 2026-12-19 against `main` (`a3eff7ad4db32fa4976258f68c1b66e072c94a63`).
+Checked on 2026-12-20 against `main` (`cef117f1cb7d6aeccf7fa74a146f35a7a7b02474`) with the new `pr-preflight.yml` added.
 This file lists every file in `.github/workflows/`. It does not delete anything.
 
 ## Summary
 
 | Group | Count | Meaning |
 | --- | ---: | --- |
-| (a) Live jobs that must stay | 22 | Current default-branch workflow files with a live job, a live manual/service purpose, or both. |
+| (a) Live jobs that must stay | 23 | Current default-branch workflow files with a live job, a live manual/service purpose, or both. |
 | (b) Helpers still used | 0 | No current workflow is a reusable or helper-only workflow called by another workflow. |
 | (c) Spent one-off apply/import workflows with no reference and no run in 14 days | 0 | No file on `main` is a spent apply/import workflow. |
 | (d) Uncertain | 0 | No current file has an unclear owner or trigger. |
-| **Total files in `.github/workflows/`** | **22** | `git ls-tree -r --name-only HEAD .github/workflows` returns 22 files. |
+| **Total files in `.github/workflows/`** | **23** | `git ls-tree -r --name-only HEAD .github/workflows` returns 23 files. |
 
 ### Safe to delete today
 
 **Exact list: empty.** No file in `.github/workflows/` on `main` is safe to
-delete: all 22 files are live, and 21 of 22 were run on 2026-12-16 or
-2026-12-19 (the two customer manual jobs have never run and are still the live
-service buttons documented in the runbook).
+delete: all 23 files are live, 21 of 23 were run on 2026-12-16 or 2026-12-19,
+and the new `pr-preflight.yml` has its first scheduled or manual run pending
+(the two customer manual jobs have never run and are still the live service
+buttons documented in the runbook).
 
 Evidence:
 
-- `git ls-tree -r --name-only HEAD .github/workflows`   lists the same 22 files
+- `git ls-tree -r --name-only HEAD .github/workflows`   lists the same 23 files
   as the tables below; none starts with `apply-`, `__apply-`, `import-` or
   `__red_runs_import`.
 - Every current file is named by at least one doc, script, test, status file or
@@ -30,7 +31,7 @@ Evidence:
   `push`/`pull_request` trigger and was last run on 2026-12-19; its purpose
   comment names the template files it checks, and historical red-run reports
   and fixtures name it.
-- GitHub Actions API reports **83** workflow entries: 22 current files, one
+- GitHub Actions API reports **84** workflow entries: 23 current files, one
   Dependabot dynamic workflow (`dynamic/dependabot/dependabot-updates`), and
   60 retired workflow registrations that are absent from `main`. `git log --all`
   finds 47 of those retired names in this clone's history; the others are old
@@ -70,6 +71,7 @@ and why it stays.
 | `money-summary.yml` | Day-1 monthly money summary issue with paid/unpaid totals and arrears. | 2026-12-19 01:24 | `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `scripts/operations_check.py`, `status/ecosystem-report.json`, `tests/test_money_summary.py`, `tests/test_operations.py` | Live monthly money summary. |
 | `money-watchdog.yml` | Day-1 twice-monthly money cycle watchdog for missing reports, mail bodies, dues and ledger findings. | 2026-12-19 01:24 | `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `scripts/operations_check.py`, `status/ecosystem-report.json`, `tests/test_money_cycle.py`, `tests/test_operations.py` | Live money watchdog. |
 | `owner-dues.yml` | Day-1 owner dues issue. | 2026-12-19 06:32 | `README.md`, `docs/OPERATIONS.md`, `docs/RUNBOOK.md`, `docs/SERVICE-RUNBOOK.md`, `plans/knowledge/ci-causes.md`, `status/ecosystem-report.json`, `tests/test_owner_dues.py` | Live monthly dues issue. |
+| `pr-preflight.yml` | Every 6 hours and by hand checks every open PR in all 18 contract repos before merge, updates one owner issue, and never pushes or comments on another repo. | never (new) | `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `plans/knowledge/ci-causes.md`, `scripts/pr_preflight.py`, `tests/test_pr_preflight.py` | Live scheduled pre-merge check and issue ledger. |
 | `pre-push-audit.yml` | Runs the pre-push audit gate on push and pull request. | 2026-12-19 15:38 | `README.md`, `docs/RUNBOOK.md`, `plans/knowledge/ci-causes.md`, `reports/samples/*`, red-run fixtures, `tests/test_check_action_pin_agreement.py`, `tests/test_check_ci_audit_drift.py` | Live push/PR gate. |
 | `red-runs.yml` | Weekly Sunday red-runs audit; comments on tracked causes and opens one audit issue for new groups. | 2026-12-19 06:32 | `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `status/ecosystem-report.json`, `tests/test_red_runs.py` | Live weekly red-run audit. |
 | `schedule-reliability.yml` | Day-1 scheduler reliability table and issue. | 2026-12-19 06:32 | `docs/OPERATIONS.md`, `status/ecosystem-report.json` | Live schedule reliability report. |

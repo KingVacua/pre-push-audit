@@ -1,0 +1,41 @@
+# Purpose: Poll audit status and send ready report and failure mail once.
+# State: live
+name: audit poll
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-poll
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b  # v5.3.0
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Poll audit status
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          VACUA_EMAIL_SENDER: ${{ secrets.VACUA_EMAIL_SENDER }}
+          VACUA_EMAIL_PROVIDER: resend
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          VACUA_REQUEST_EMAIL: ${{ secrets.VACUA_REQUEST_EMAIL }}
+          VACUA_INTAKE_URL: ${{ secrets.VACUA_INTAKE_URL }}
+          VACUA_INTAKE_TOKEN: ${{ secrets.VACUA_INTAKE_TOKEN }}
+        run: python scripts/audit_poll.py
