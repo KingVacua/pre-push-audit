@@ -1440,3 +1440,23 @@ Did not work: relying on a separate file-specific drift rule per shared file lef
 Guard: P57
 
 Prevention (K-73): every shared file is one entry in `config/shared-files.json` with its canonical path, copy path, exact or render comparison and the repositories that must carry it. A new shared file or a repository that starts or stops carrying one updates the table in the same change. Run `python3 scripts/check_shared_drift.py <repo-root> --repo-name KingVacua/<repo> --table config/shared-files.json --canonical-dir . --contract contract/contract.json`, or use `--clones clones`; the twice-daily workflow checker runs P57 on every checkout and prints one plain line per difference. Promote stricter local hardening into the canonical copy before syncing and never delete a shared file to silence the rule.
+
+## 2026-12-20 - canonical pre-push hook gained the Godot gate while 17 copies stayed old (K-74) - pre-push-audit
+
+Seen: 2026-12-20, after the shared-files table merged on `main` at `e95059cac5dbe98089f6d6953b61e2ab379636da`.
+
+Status: closed.
+
+Symptom: the canonical `hooks/pre-push-audit.sh` was 32,722 bytes with Gate 6 Godot headless checks while 17 repositories still carried the 29,519-byte copy. The native workflow checker failed P10 on 16 repositories for the old hook, and P57 reported the same hook drift on every carrier repository.
+
+Cause (K-74): the stricter Godot hook landed in `KingVacua/pre-push-audit` without a synchronized copy in every carrier repository. The drift checks run in the canonical workflow checker only after a merge, so the copies stayed old until that run failed.
+
+Evidence: the canonical hook was 32,722 bytes while the 17 carrier copies were 29,519 bytes before the sync. P10 reported the hook drift on 16 repositories and P57 reported it on all 17 non-canonical carriers. Each carrier got one small sync PR; P57 reads `config/shared-files.json` and checks the hook with `hooks/pre-push-audit.sh` as an exact comparison across all 18 repositories.
+
+Fixed by: `KingVacua/pre-push-audit` PR #185 (merge `e95059cac5dbe98089f6d6953b61e2ab379636da`) added the shared-files table and P57; the hook was then synced to all 17 carrier repositories in one PR each, with every PR merged only after its checks passed. No gate was weakened and no shared file was deleted.
+
+Did not work: updating a canonical shared file without syncing its carrier repositories, and relying on P10 only in the canonical workflow checker after merge instead of checking the change before merge.
+
+Guard: P57
+
+Prevention (K-74): when a canonical shared file changes, sync every carrier repository in the same change or update `config/shared-files.json` in the same change, run P57 on fresh clones before merge, and confirm the workflow checker is green on `main` after the merge.
