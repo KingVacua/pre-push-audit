@@ -1,0 +1,24 @@
+{
+  "pr": {
+    "number": 23,
+    "state": "open",
+    "title": "Move poll report off the shared minute",
+    "html_url": "https://github.com/KingVacua/Fixture/pull/23",
+    "base": {
+      "ref": "main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "head": {
+      "ref": "feature",
+      "sha": "2222222222222222222222222222222222222222"
+    }
+  },
+  "files": [
+    {
+      "filename": ".github/workflows/poll-report.yml",
+      "status": "modified",
+      "changes": 2,
+      "patch": "@@ -4,7 +4,7 @@\n \n on:\n   schedule:\n-    - cron: \"5 4 * * *\"\n+    - cron: \"7 4 * * *\"\n   workflow_dispatch:\n \n permissions:"
+    }
+  ]
+}

@@ -17,6 +17,7 @@ FIXTURES = os.path.join(HERE, "fixtures", "schedule_map")
 sys.path.insert(0, SCRIPTS)
 
 import check_all  # noqa: E402
+import pr_preflight  # noqa: E402
 import schedule_map  # noqa: E402
 
 
@@ -256,6 +257,11 @@ class ScheduleMapTest(unittest.TestCase):
         self.assertEqual(payload["summary"]["clashes"], 0)
         self.assertEqual(payload["repos"][0]["repo"], "KingVacua/Clean")
         self.assertEqual(payload["repos"][0]["busiest"]["minute"], "03:07")
+
+    def test_preflight_uses_shared_schedule_scan_function(self):
+        self.assertIs(pr_preflight.schedule_map, schedule_map)
+        self.assertIn("scan_local_repo", pr_preflight.__doc__ or "")
+        self.assertIn("scan_local_repo", schedule_map.scan_repo.__doc__ or "")
 
     def test_check_all_wires_p60(self):
         self.assertIn(("P60", "schedule_map.py"), check_all.RULE_SCRIPTS)

@@ -1,0 +1,24 @@
+{
+  "pr": {
+    "number": 26,
+    "state": "open",
+    "title": "Break the live watch cron",
+    "html_url": "https://github.com/KingVacua/Fixture/pull/26",
+    "base": {
+      "ref": "main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "head": {
+      "ref": "feature",
+      "sha": "2222222222222222222222222222222222222222"
+    }
+  },
+  "files": [
+    {
+      "filename": ".github/workflows/live-watch.yml",
+      "status": "modified",
+      "changes": 2,
+      "patch": "@@ -4,7 +4,7 @@\n \n on:\n   schedule:\n-    - cron: \"*/15 * * * *\"\n+    - cron: \"*/0 * * * *\"\n   workflow_dispatch:\n \n permissions:"
+    }
+  ]
+}
