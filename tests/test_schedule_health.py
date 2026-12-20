@@ -1,0 +1,318 @@
+"""Tests for rule P61: scheduled workflow run health across repositories."""
+
+import contextlib
+import datetime as dt
+import io
+import json
+import os
+import sys
+import tarfile
+import unittest
+import urllib.error
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, "scripts")
+FIXTURES = os.path.join(HERE, "fixtures", "schedule_health")
+sys.path.insert(0, SCRIPTS)
+
+import check_all  # noqa: E402
+import schedule_health  # noqa: E402
+import schedule_map  # noqa: E402
+
+
+def fixture_dir(case):
+    return os.path.join(FIXTURES, case)
+
+
+def fixture_tarball(case):
+    """Pack one fixture checkout into a GitHub-style gzip tarball."""
+    root = os.path.join(fixture_dir(case), "repo")
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames.sort()
+            for filename in sorted(filenames):
+                path = os.path.join(dirpath, filename)
+                rel = os.path.relpath(path, root).replace(os.sep, "/")
+                archive.add(path, arcname="KingVacua-Fixture-abc123/" + rel)
+    return buffer.getvalue()
+
+
+class FixtureClient:
+    """Return recorded tarballs and run lists for one fixture."""
+
+    def __init__(self, case):
+        self.case = case
+        with open(
+            os.path.join(fixture_dir(case), "recorded.json"), encoding="utf-8"
+        ) as handle:
+            self.recorded = json.load(handle)
+        self.repo = self.recorded["repo"]
+        self.now = schedule_health.parse_time(self.recorded["now"])
+        self.runs = self.recorded.get("runs", {})
+        self.errors = self.recorded.get("errors", {})
+        self.calls = []
+
+    def get_tarball(self, repo):
+        self.calls.append(("tarball", repo))
+        if repo != self.repo:
+            raise schedule_health.ApiError("HTTP 404 on GET /repos/%s/tarball" % repo)
+        return fixture_tarball(self.case)
+
+    def list_runs(self, repo, workflow_file):
+        self.calls.append(("runs", repo, workflow_file))
+        if workflow_file in self.errors:
+            raise schedule_health.ApiError(self.errors[workflow_file])
+        payload = self.runs.get(workflow_file, {"workflow_runs": []})
+        return payload["workflow_runs"]
+
+
+class Response:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def read(self):
+        return json.dumps(self.payload).encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+class ScheduleHealthTest(unittest.TestCase):
+    def run_main(self, case, args=None, json_output=False):
+        client = FixtureClient(case)
+        argv = list(args or ["--repo", client.repo])
+        if json_output and "--json" not in argv:
+            argv.append("--json")
+        out = io.StringIO()
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = schedule_health.main(argv, client=client, now=client.now)
+        return code, out.getvalue(), err.getvalue(), client
+
+    def test_ok_fixture_reports_all_fields_and_passes(self):
+        code, out, err, client = self.run_main("ok")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("KingVacua/Fixture .github/workflows/nightly.yml", out)
+        self.assertIn("cron='0 11 * * *'", out)
+        self.assertIn("expected_gap=1d", out)
+        self.assertIn("last_run=2026-12-20T11:00:00Z", out)
+        self.assertIn("last_success=2026-12-20T11:00:00Z", out)
+        self.assertIn("state=OK", out)
+        self.assertIn(
+            "1 scheduled workflows across 1 repositories: 1 OK, 0 STALE, "
+            "0 FAILING, 0 NEVER RAN, 0 UNKNOWN, 0 parse errors, 0 API errors.",
+            out,
+        )
+        self.assertEqual(
+            client.calls,
+            [("tarball", "KingVacua/Fixture"), ("runs", "KingVacua/Fixture", ".github/workflows/nightly.yml")],
+        )
+        code, out, err, client = self.run_main("ok", json_output=True)
+        self.assertEqual(code, 0, out + err)
+        payload = json.loads(out)
+        self.assertEqual(payload["rule"], "P61")
+        self.assertEqual(payload["cause"], "K-80")
+        self.assertEqual(payload["summary"]["scheduled_workflows"], 1)
+        self.assertEqual(payload["summary"]["OK"], 1)
+        self.assertEqual(payload["repos"][0]["workflows"][0]["expected_gap"], "1d")
+
+    def test_stale_by_time_fails(self):
+        code, out, err, _client = self.run_main("stale")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("state=STALE", out)
+        self.assertIn("last_run=2026-12-17T11:00:00Z", out)
+        self.assertIn("last_success=2026-12-17T11:00:00Z", out)
+        self.assertIn("older than 2 expected gaps", out)
+        self.assertIn("1 STALE", out)
+        code, out, err, _client = self.run_main("stale", json_output=True)
+        self.assertEqual(code, 1, out + err)
+        payload = json.loads(out)
+        record = payload["repos"][0]["workflows"][0]
+        self.assertEqual(record["state"], "STALE")
+        self.assertEqual(record["last_run"], "2026-12-17T11:00:00Z")
+
+    def test_three_failures_in_a_row_fail(self):
+        code, out, err, _client = self.run_main("failing")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("state=FAILING", out)
+        self.assertIn("last 3 runs all failed", out)
+        self.assertIn("last_success=2026-12-20T11:05:00Z", out)
+        self.assertIn("1 FAILING", out)
+        payload = self.runs_json("failing")
+        self.assertEqual(payload["repos"][0]["workflows"][0]["state"], "FAILING")
+
+    def runs_json(self, case):
+        code, out, err, _client = self.run_main(case, json_output=True)
+        self.assertEqual(code, 1, out + err)
+        return json.loads(out)
+
+    def test_never_ran_fails(self):
+        code, out, err, _client = self.run_main("never_ran")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("state=NEVER RAN", out)
+        self.assertIn("last_run=-", out)
+        self.assertIn("last_success=-", out)
+        self.assertIn("1 NEVER RAN", out)
+        self.assertEqual(self.runs_json("never_ran")["repos"][0]["workflows"][0]["state"], "NEVER RAN")
+
+    def test_api_error_prints_plain_unknown_line_and_fails(self):
+        code, out, err, _client = self.run_main("api_error")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("state=UNKNOWN", out)
+        self.assertIn("HTTP 500", out)
+        self.assertIn("1 scheduled workflows across 1 repositories", out)
+        self.assertIn("1 UNKNOWN", out)
+        self.assertNotIn("Traceback", out + err)
+        payload = self.runs_json("api_error")
+        self.assertEqual(payload["summary"]["UNKNOWN"], 1)
+        self.assertEqual(payload["summary"]["api_errors"], 1)
+        self.assertNotIn("Traceback", json.dumps(payload))
+
+    def test_manual_only_workflow_is_excluded(self):
+        code, out, err, client = self.run_main("manual_only")
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("manual.yml", out)
+        self.assertIn("0 scheduled workflows across 1 repositories", out)
+        self.assertEqual(client.calls, [("tarball", "KingVacua/Fixture")])
+        code, out, err, _client = self.run_main("manual_only", json_output=True)
+        self.assertEqual(code, 0, out + err)
+        payload = json.loads(out)
+        self.assertEqual(payload["summary"]["scheduled_workflows"], 0)
+        self.assertEqual(payload["repos"][0]["parse_errors"], [])
+
+    def test_unparsable_cron_is_a_plain_line_without_crash(self):
+        code, out, err, client = self.run_main("unparsable_cron")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn(
+            "KingVacua/Fixture: P61 .github/workflows/bad.yml cannot parse workflow schedule:",
+            out,
+        )
+        self.assertIn("bad step '0' in minute field", out)
+        self.assertIn("state=OK", out)
+        self.assertIn("1 scheduled workflows across 1 repositories: 1 OK", out)
+        self.assertIn("1 parse errors", out)
+        self.assertNotIn("Traceback", out + err)
+        self.assertNotIn(("runs", "KingVacua/Fixture", ".github/workflows/bad.yml"), client.calls)
+        payload = self.runs_json("unparsable_cron")
+        self.assertEqual(payload["summary"]["parse_errors"], 1)
+
+    def test_expected_gap_reuses_schedule_map_expansion(self):
+        self.assertIs(schedule_health.schedule_map, schedule_map)
+        now = dt.datetime(2026, 12, 20, 12, 0, tzinfo=dt.timezone.utc)
+        with mock.patch.object(
+            schedule_map, "parse_cron", wraps=schedule_map.parse_cron
+        ) as parse_cron, mock.patch.object(
+            schedule_map, "expand_field", wraps=schedule_map.expand_field
+        ) as expand_field:
+            self.assertEqual(schedule_health.expected_gap_minutes("9,24,39,54 * * * *", now), 15)
+            self.assertEqual(schedule_health.expected_gap_minutes("57 */6 * * *", now), 360)
+            self.assertEqual(schedule_health.expected_gap_minutes("57 3 * * *", now), 1440)
+            self.assertEqual(schedule_health.expected_gap_minutes("40 6 * * 1", now), 10080)
+            self.assertIn(
+                schedule_health.expected_gap_minutes("7 4 1 * *", now),
+                (43200, 44640),
+            )
+            self.assertEqual(schedule_health.expected_gap_minutes("0 0 1 1 *", now), 525600)
+            self.assertTrue(parse_cron.called)
+            self.assertTrue(expand_field.called)
+        with self.assertRaises(schedule_map.CronError):
+            schedule_health.expected_gap_minutes("*/0 * * * *", now)
+
+    def test_check_all_wires_p61(self):
+        self.assertIn(("P61", "schedule_health.py"), check_all.RULE_SCRIPTS)
+        fake = FixtureClient("stale")
+        findings = check_all.check_repo(
+            os.path.join(fixture_dir("stale"), "repo"),
+            "KingVacua/Fixture",
+            include_state=False,
+            include_freshness=False,
+            token="test-token",
+            client=fake,
+            now=fake.now,
+        )
+        p61 = [item for item in findings if item[2] == "P61"]
+        self.assertTrue(p61, findings)
+        self.assertIn("STALE", p61[0][3])
+        self.assertIn(".github/workflows/quiet.yml", p61[0][0])
+
+
+class ClientRequestTest(unittest.TestCase):
+    def test_one_bounded_call_per_workflow_with_small_timeout_and_token_header(self):
+        captured = []
+        seen = {}
+
+        def opener(request, timeout=10):
+            captured.append((request, timeout))
+            return Response(
+                {
+                    "workflow_runs": [
+                        {
+                            "id": 1,
+                            "status": "completed",
+                            "conclusion": "success",
+                            "created_at": "2026-12-20T11:00:00Z",
+                        }
+                    ]
+                }
+            )
+
+        client = schedule_health.Client("test-token", opener=opener)
+        runs = client.list_runs("KingVacua/Orca", ".github/workflows/heartbeat.yml")
+        self.assertEqual(client.calls, 1)
+        self.assertEqual(len(captured), 1)
+        request, timeout = captured[0]
+        self.assertEqual(timeout, schedule_health.REQUEST_TIMEOUT)
+        self.assertLessEqual(timeout, 10)
+        url = request.full_url
+        self.assertIn(
+            "/repos/KingVacua/Orca/actions/workflows/.github%2Fworkflows%2Fheartbeat.yml/runs?",
+            url,
+        )
+        self.assertIn("branch=main", url)
+        self.assertIn("per_page=5", url)
+        self.assertNotIn("page=2", url)
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
+        self.assertNotIn("test-token", url)
+        self.assertIsInstance(runs, list)
+
+    def test_short_retry_succeeds_and_final_failure_is_plain(self):
+        attempts = []
+
+        def opener(request, timeout=10):
+            attempts.append(timeout)
+            if len(attempts) == 1:
+                raise urllib.error.HTTPError(
+                    request.full_url, 500, "Server Error", {}, io.BytesIO(b"")
+                )
+            return Response({"workflow_runs": []})
+
+        client = schedule_health.Client(
+            "t", opener=opener, retry_attempts=2, retry_delay=0
+        )
+        self.assertEqual(client.list_runs("KingVacua/Orca", "heartbeat.yml"), [])
+        self.assertEqual(client.calls, 2)
+        self.assertEqual(attempts, [schedule_health.REQUEST_TIMEOUT, schedule_health.REQUEST_TIMEOUT])
+
+        class Failing:
+            def __call__(self, request, timeout=10):
+                raise urllib.error.HTTPError(
+                    request.full_url, 500, "Server Error", {}, io.BytesIO(b"")
+                )
+
+        client = schedule_health.Client(
+            "t", opener=Failing(), retry_attempts=2, retry_delay=0
+        )
+        with self.assertRaises(schedule_health.ApiError) as caught:
+            client.list_runs("KingVacua/Orca", "heartbeat.yml")
+        self.assertEqual(client.calls, 2)
+        self.assertIn("HTTP 500", str(caught.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

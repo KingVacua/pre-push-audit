@@ -1,0 +1,13 @@
+# Purpose: Fixture workflow for schedule health.
+# State: live
+name: manual
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo ok
