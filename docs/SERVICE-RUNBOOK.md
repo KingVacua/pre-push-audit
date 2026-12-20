@@ -28,7 +28,7 @@ re-add a temporary apply or import workflow: P56
 whose name starts with `apply-`, `__apply-`, `import-` or `__red_runs_import`
 unless `.github/workflow-name-allowlist.txt` lists it with a one-line reason.
 Keep spent files out of that allowlist. `docs/WORKFLOW-INVENTORY.md` lists all
-21 current workflow files and the retired apply/import names from Actions
+22 current workflow files and the retired apply/import names from Actions
 history; never re-add a spent file from the inventory.
 
 ## Drifted copies

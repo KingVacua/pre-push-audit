@@ -7,22 +7,22 @@ This file lists every file in `.github/workflows/`. It does not delete anything.
 
 | Group | Count | Meaning |
 | --- | ---: | --- |
-| (a) Live jobs that must stay | 21 | Current default-branch workflow files with a live job, a live manual/service purpose, or both. |
+| (a) Live jobs that must stay | 22 | Current default-branch workflow files with a live job, a live manual/service purpose, or both. |
 | (b) Helpers still used | 0 | No current workflow is a reusable or helper-only workflow called by another workflow. |
 | (c) Spent one-off apply/import workflows with no reference and no run in 14 days | 0 | No file on `main` is a spent apply/import workflow. |
 | (d) Uncertain | 0 | No current file has an unclear owner or trigger. |
-| **Total files in `.github/workflows/`** | **21** | `git ls-tree -r --name-only HEAD .github/workflows` returns 21 files. |
+| **Total files in `.github/workflows/`** | **22** | `git ls-tree -r --name-only HEAD .github/workflows` returns 22 files. |
 
 ### Safe to delete today
 
 **Exact list: empty.** No file in `.github/workflows/` on `main` is safe to
-delete: all 21 files are live, and 20 of 21 were run on 2026-12-16 or
+delete: all 22 files are live, and 21 of 22 were run on 2026-12-16 or
 2026-12-19 (the two customer manual jobs have never run and are still the live
 service buttons documented in the runbook).
 
 Evidence:
 
-- `git ls-tree -r --name-only HEAD .github/workflows` lists the same 21 files
+- `git ls-tree -r --name-only HEAD .github/workflows`   lists the same 22 files
   as the tables below; none starts with `apply-`, `__apply-`, `import-` or
   `__red_runs_import`.
 - Every current file is named by at least one doc, script, test, status file or
@@ -30,7 +30,7 @@ Evidence:
   `push`/`pull_request` trigger and was last run on 2026-12-19; its purpose
   comment names the template files it checks, and historical red-run reports
   and fixtures name it.
-- GitHub Actions API reports **82** workflow entries: 21 current files, one
+- GitHub Actions API reports **83** workflow entries: 22 current files, one
   Dependabot dynamic workflow (`dynamic/dependabot/dependabot-updates`), and
   60 retired workflow registrations that are absent from `main`. `git log --all`
   finds 47 of those retired names in this clone's history; the others are old
@@ -63,6 +63,7 @@ and why it stays.
 | `customer-trial.yml` | Monthly customer scan trial for outside and own repositories; fails when a High or Medium finding worsens over the accepted baseline. | 2026-12-19 01:24 | `docs/OPERATIONS.md`, `status/ecosystem-report.json`, `status/health-report.json`, `status/health.json` | Live monthly regression check. |
 | `customers-watch.yml` | Day-1 monthly report for every active customer, with previous-month comparison and mail text, committed to main. | 2026-12-19 01:24 | `README.md`, `docs/OPERATIONS.md`, `docs/RUNBOOK.md`, `docs/SERVICE-RUNBOOK.md`, `plans/knowledge/ci-causes.md`, `scripts/operations_check.py`, `status/ecosystem-report.json`, `status/health-report.json`, `status/health.json`, `tests/test_customers_watch.py`, `tests/test_operations.py` | Live monthly customer reporting job. |
 | `ecosystem-report.yml` | Tuesday weekly report of newest main runs, failed runs, P24/P25 findings, Dependabot PRs and late schedules; opens issues for repeat failures. | 2026-12-19 01:24 | `docs/OPERATIONS.md`, `status/ecosystem-report.json`, `status/health-report.json`, `status/health.json` | Live weekly cross-repo report and issue job. |
+| `flake-ledger.yml` | Tuesday weekly flake ledger: records same-commit red-then-green runs in `plans/knowledge/flakes.json` and keeps one flake issue when a test flakes twice or more in 30 days. | never (new) | `README.md`, `docs/OPERATIONS.md`, `plans/knowledge/ci-causes.md`, `scripts/flake_ledger.py`, `tests/test_flake_ledger.py` | Live weekly flake ledger and issue job. |
 | `heartbeat.yml` | Every 15 minutes reads each repo status file and commits one combined uptime report. | 2026-12-19 15:36 | `README.md`, `docs/OPERATIONS.md`, `docs/RUNBOOK.md`, `plans/knowledge/ci-causes.md`, historical `reports/*`, `status/ecosystem-report.json`, `status/heal.json`, `tests/test_heal_missed_schedules.py`, `tests/test_keeper_hardening.py`, `tests/test_schedule_freshness.py`, `tests/test_self_check.py`, `tests/test_uptime.py`, `tests/test_workflow_git.py`, `uptime/health-table.json` | Live uptime heartbeat. |
 | `learn-causes.yml` | Day-2 monthly repeated-cause learning report. | 2026-12-19 01:24 | `docs/OPERATIONS.md`, `status/ecosystem-report.json` | Live monthly learning report. |
 | `live-breaks.yml` | Every 30 minutes sweeps live breaks and updates one issue. | 2026-12-19 12:42 | `README.md`, `docs/OPERATIONS.md`, `docs/RUNBOOK.md`, `docs/SERVICE-RUNBOOK.md`, `plans/knowledge/ci-causes.md`, `scripts/operations_check.py`, `status/ecosystem-report.json`, `status/heal.json`, `tests/test_live_breaks.py`, `tests/test_operations.py` | Live live-break sweep. |

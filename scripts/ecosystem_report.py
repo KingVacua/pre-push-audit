@@ -9,7 +9,9 @@ For each repository the report reads:
 - P24 and P25 findings from the existing checkers on the fetched workflow files;
 - the number of open Dependabot pull requests;
 - scheduled workflows whose newest scheduled run is older than twice the cron
-  period, or "not measured" when that data cannot be read.
+  period, or "not measured" when that data cannot be read;
+- the flake ledger summary for the last 30 days: how many flakes, how many
+  repeats and the worst test.
 
 A repository that cannot be read is written as "not read" with the reason.
 The command exits 0 when it writes both report files. It exits 1 only when the
@@ -48,6 +50,7 @@ BRANCH = "main"
 EXEMPTIONS_PATH = ".github/workflow-state-exemptions.txt"
 FAILED_WINDOW_DAYS = 7
 NOT_MEASURED = "not measured"
+DEFAULT_FLAKES = os.path.join("plans", "knowledge", "flakes.json")
 NAME_LINE = re.compile(r"^\s*name:\s*(.+?)\s*$", re.MULTILINE)
 
 
@@ -394,6 +397,24 @@ def local_findings(repo, workflows, exemptions):
     return len(p24), len(p25)
 
 
+def flake_summary(path, now):
+    """Read the flake ledger summary for the last 30 days."""
+    if not path or not os.path.exists(path):
+        return {"flakes": 0, "repeats": 0, "worst_test": None}
+    try:
+        import flake_ledger
+
+        ledger = flake_ledger.load_ledger(path)
+        return flake_ledger.summarize(ledger["flakes"], now)
+    except Exception as error:  # noqa: BLE001 - a bad ledger is one report line
+        return {
+            "flakes": None,
+            "repeats": None,
+            "worst_test": None,
+            "reason": reason_text(error),
+        }
+
+
 def workflow_name(text, filename):
     """The display name of one workflow file."""
     match = NAME_LINE.search(text)
@@ -534,7 +555,13 @@ def sort_key(row):
     return (0, -(moment.timestamp() if moment else 0.0), row.get("repo", ""))
 
 
-def build_report(contract, client, now, customers_dir="customers"):
+def build_report(
+    contract,
+    client,
+    now,
+    customers_dir="customers",
+    flakes_path=DEFAULT_FLAKES,
+):
     """Build the JSON payload for every repository in the contract."""
     if not isinstance(now, dt.datetime):
         raise ValueError("now must be a datetime")
@@ -586,6 +613,7 @@ def build_report(contract, client, now, customers_dir="customers"):
         "schema_version": 1,
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "branch": BRANCH,
+        "flakes": flake_summary(flakes_path, now),
         "repos": rows,
         "schedules": reliability.payload(),
         "customers": customers,
@@ -610,8 +638,32 @@ def render_markdown(payload):
         "",
         "Generated: %s" % format_time(payload.get("generated_at")),
         "Repositories: %d (read: %d, not read: %d)" % (len(rows), read, len(rows) - read),
-        "",
     ]
+    flakes = payload.get("flakes") or {}
+    if flakes.get("flakes") is None:
+        lines.append(
+            "- Flakes in the last 30 days: not read (%s)."
+            % safety.safe_text(flakes.get("reason") or "unknown reason", 300)
+        )
+    else:
+        worst = flakes.get("worst_test")
+        if isinstance(worst, dict):
+            worst_text = "%s %s (%d)" % (
+                safety.safe_text(worst.get("repo") or "unknown", 140),
+                safety.safe_text(worst.get("test") or "unknown", 200),
+                int(worst.get("count") or 0),
+            )
+        else:
+            worst_text = "none"
+        lines.append(
+            "- Flakes in the last 30 days: %d; repeats: %d; worst test: %s."
+            % (
+                int(flakes.get("flakes") or 0),
+                int(flakes.get("repeats") or 0),
+                worst_text,
+            )
+        )
+    lines.append("")
     for row in rows:
         lines.append("## %s" % safety.safe_text(row.get("repo", "unknown"), 140))
         if row.get("status") != "read":
@@ -722,6 +774,7 @@ def main(argv=None, client=None, now=None):
     parser.add_argument("--out-md", default="status/ecosystem-report.md")
     parser.add_argument("--out-json", default="status/ecosystem-report.json")
     parser.add_argument("--customers-dir", default="customers")
+    parser.add_argument("--flakes", default=DEFAULT_FLAKES)
     parser.add_argument("--summary", default=os.environ.get("GITHUB_STEP_SUMMARY", ""))
     try:
         args = parser.parse_args(argv)
@@ -734,6 +787,7 @@ def main(argv=None, client=None, now=None):
                 ("contract", args.contract),
                 ("out-md", args.out_md),
                 ("out-json", args.out_json),
+                ("flakes", args.flakes),
                 ("summary", args.summary),
             ],
             label="report output",
@@ -772,7 +826,13 @@ def main(argv=None, client=None, now=None):
         client = Client(token)
 
     try:
-        payload = build_report(contract, client, now, customers_dir=args.customers_dir)
+        payload = build_report(
+            contract,
+            client,
+            now,
+            customers_dir=args.customers_dir,
+            flakes_path=args.flakes,
+        )
         markdown = render_markdown(payload)
         write_text(args.out_md, markdown)
         write_text(args.out_json, json.dumps(payload, indent=2) + "\n")

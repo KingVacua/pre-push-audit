@@ -1480,3 +1480,23 @@ Did not work: a green rerun in the same commit did not prove the test fixed; the
 Guard: P58
 
 Prevention (K-75): tests must not use raw `time.sleep` calls or wall-clock bounds; use a fake clock, an injected timeout or a signal that the test delivers itself. Run `python3 scripts/check_test_timing.py . --repo-name KingVacua/pre-push-audit` and `python3 scripts/repeat_tests.py` (default 20 full runs, under load when changing timeout or signal code) on Python 3.12 and 3.11 before merge. A green run after a red run in the same commit is not proof of a pass: require repeated green runs and a green `workflow checker` dispatch on `main`.
+
+## 2026-12-20 - red run then green on the same commit was not recorded as a flake (K-76) - pre-push-audit, all repos
+
+Seen: 2026-12-20, after `main` at `20d73743` showed two same-commit red-then-green groups in the newest completed main runs of the 18 contract repos.
+
+Status: closed.
+
+Symptom: a red run that went green on the same commit disappeared into history, so nobody could tell a broken build from a flaky test. `workflow checker` run 50612978553 failed at `test_rehearsal_hardening.RehearsalHardeningTest.test_child_timeout_fails_named_step_and_cleanup_runs` with `AssertionError: 'first_report' != 'owner_dues'` on commit `064de472d4e4855d24eac2c73fbec4981c432534`, and run 50613267471 passed on the same commit. Run 50524390787 failed in step `Check every repository` on commit `af8f37bb1b7d8574ba3ea844a9baf2e83643cde7`, and run 50525215744 passed on the same commit.
+
+Cause (K-76): the repository had no ledger for a failed run followed later by a success of the same workflow on the same commit. The commit did not change, so the red run was a flake, not a break, and the green run was not a fix. Without a ledger, both runs disappeared into history and the same commit could be called broken or fixed depending on which run was read.
+
+Evidence: run 50612978553 failed at `AssertionError: 'first_report' != 'owner_dues'` at 2026-12-20T10:23:32Z and run 50613267471 passed at 2026-12-20T10:26:35Z, both on commit `064de472d4e4855d24eac2c73fbec4981c432534` and workflow `workflow checker`; run 50524390787 failed at 2026-12-19T18:35:02Z and run 50525215744 passed at 2026-12-19T18:43:00Z, both on commit `af8f37bb1b7d8574ba3ea844a9baf2e83643cde7` and workflow `workflow checker`. Both rows are in `plans/knowledge/flakes.json`. `tests/test_flake_ledger.py` and `tests/fixtures/flake_ledger/` cover the same-commit flake, a plain recovery after a fix commit, an old red run on an older commit, and a workflow that failed twice then passed.
+
+Fixed by: added `scripts/flake_ledger.py` to read the newest main runs for one repo or `--all-repos` through `contract/contract.json`, group them by commit and workflow, record each same-commit failed-then-success group in `plans/knowledge/flakes.json` with run ids, first failure time, later success time, minutes lost, failing Python test and assertion line, and status `open` or `closed` after 20 later-commit runs without the same flake. Added `tests/test_flake_ledger.py` with recorded fixtures and four break tests, `.github/workflows/flake-ledger.yml` as a weekly Tuesday 10:05 UTC schedule with `workflow_dispatch` and read access to runs and logs, and the flake summary line (flakes, repeats, worst test) in `scripts/ecosystem_report.py`. One owner-visible issue titled `Flaky checks in the last 30 days` is updated in place and opened only when a test flaked twice or more in the last 30 days. No check was weakened and the nightly checker was not changed.
+
+Did not work: treating a green rerun on the same commit as a fix, or reading an old red run on an older commit as a live break, hid the real cause and gave two wrong answers about one commit.
+
+Guard: manual - `scripts/flake_ledger.py` and its four recorded-fixture break tests in `tests/test_flake_ledger.py` guard the ledger; no numbered P rule was added.
+
+Prevention (K-76): a red run followed by a success of the same workflow on the same commit is a flake; the code did not change, so never report it as a break and never close it as a fix. Record it in `plans/knowledge/flakes.json` with one row per commit and workflow, and close an open row only after 20 runs on a later commit without the same test flaking again. Run `python3 scripts/flake_ledger.py --all-repos --contract contract/contract.json` and `python3 -m unittest tests.test_flake_ledger -v` after changing the ledger, and keep the weekly ecosystem report line current.

@@ -176,12 +176,13 @@ class EcosystemReportTest(unittest.TestCase):
         self.out_json = os.path.join(self.tmp, "status", "ecosystem-report.json")
         self.customers = os.path.join(self.tmp, "customers")
         os.makedirs(self.customers)
+        self.flakes = os.path.join(self.tmp, "flakes.json")
 
     def write_contract(self, repos):
         with open(self.contract, "w", encoding="utf-8") as handle:
             json.dump({"schema_version": 1, "repos": {repo: {} for repo in repos}}, handle)
 
-    def run_main(self, client, out_md=None, out_json=None, customers_dir=None):
+    def run_main(self, client, out_md=None, out_json=None, customers_dir=None, flakes=None):
         args = [
             "--contract",
             self.contract,
@@ -193,6 +194,7 @@ class EcosystemReportTest(unittest.TestCase):
             "",
         ]
         args += ["--customers-dir", customers_dir or self.customers]
+        args += ["--flakes", flakes or self.flakes]
         out = io.StringIO()
         err = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -239,6 +241,10 @@ class EcosystemReportTest(unittest.TestCase):
         self.assertIn("- Failed runs on main in the last 7 days: 0.", markdown)
         self.assertIn("- P24 findings: 0.", markdown)
         self.assertIn("- P25 findings: 0.", markdown)
+        self.assertIn(
+            "- Flakes in the last 30 days: 0; repeats: 0; worst test: none.",
+            markdown,
+        )
 
     def test_one_red_repo_is_named_and_every_other_repo_continues(self):
         self.write_contract(["KingVacua/Alpha", "KingVacua/Red"])
@@ -507,6 +513,64 @@ jobs:
         self.assertIn("| KingVacua/Alpha | good | 30 | 30 | 100% |", markdown)
         self.assertLess(markdown.index("| KingVacua/Alpha | bad |"), markdown.index("| KingVacua/Alpha | good |"))
         self.assertEqual(self.read_json()["schedules"]["workflows"][0]["verdict"], "dropped")
+
+    def test_flake_ledger_summary_line_counts_flakes_repeats_and_worst_test(self):
+        self.write_contract(["KingVacua/Alpha"])
+        ledger = {
+            "schema_version": 1,
+            "flakes": [
+                {
+                    "repo": "KingVacua/Alpha",
+                    "commit": "1" * 40,
+                    "workflow": "ci",
+                    "run_ids": [1, 2],
+                    "first_failure_time": "2026-12-15T10:00:00Z",
+                    "later_success_time": "2026-12-15T10:05:00Z",
+                    "minutes_lost": 5.0,
+                    "failing_test": "test_slow.SlowTest.test_one",
+                    "assertion_text": "AssertionError: 1 != 2",
+                    "status": "open",
+                },
+                {
+                    "repo": "KingVacua/Alpha",
+                    "commit": "2" * 40,
+                    "workflow": "ci",
+                    "run_ids": [3, 4],
+                    "first_failure_time": "2026-12-16T10:00:00Z",
+                    "later_success_time": "2026-12-16T10:05:00Z",
+                    "minutes_lost": 5.0,
+                    "failing_test": "test_slow.SlowTest.test_one",
+                    "assertion_text": "AssertionError: 1 != 2",
+                    "status": "open",
+                },
+                {
+                    "repo": "KingVacua/Alpha",
+                    "commit": "3" * 40,
+                    "workflow": "ci",
+                    "run_ids": [5, 6],
+                    "first_failure_time": "2026-12-16T11:00:00Z",
+                    "later_success_time": "2026-12-16T11:05:00Z",
+                    "minutes_lost": 5.0,
+                    "failing_test": "test_other.OtherTest.test_two",
+                    "assertion_text": "AssertionError: 3 != 4",
+                    "status": "open",
+                },
+            ],
+        }
+        with open(self.flakes, "w", encoding="utf-8") as handle:
+            json.dump(ledger, handle)
+        client = FakeClient({"KingVacua/Alpha": repo_data()})
+        code, _out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        markdown = self.read_md()
+        self.assertIn(
+            "- Flakes in the last 30 days: 3; repeats: 1; worst test: KingVacua/Alpha test_slow.SlowTest.test_one (2).",
+            markdown,
+        )
+        payload = self.read_json()
+        self.assertEqual(payload["flakes"]["flakes"], 3)
+        self.assertEqual(payload["flakes"]["repeats"], 1)
+        self.assertEqual(payload["flakes"]["worst_test"]["count"], 2)
 
     def test_exit_one_only_when_a_report_file_cannot_be_written(self):
         self.write_contract(["KingVacua/Alpha"])
