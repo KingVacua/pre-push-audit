@@ -9,7 +9,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -608,10 +607,29 @@ class RedRunsHarness(unittest.TestCase):
         }
         fixture = self.make_fixture(repos)
         outputs = []
+        clock_wrapper = (
+            "import datetime as dt, sys\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "import red_runs\n"
+            "fixed = dt.datetime.fromisoformat(sys.argv[2])\n"
+            "class FixedDateTime(dt.datetime):\n"
+            "    @classmethod\n"
+            "    def now(cls, tz=None):\n"
+            "        return fixed if tz is None else fixed.astimezone(tz)\n"
+            "red_runs.dt.datetime = FixedDateTime\n"
+            "raise SystemExit(red_runs.main(sys.argv[3:]))\n"
+        )
         for index in range(2):
             md, js = self.path("stable-%d.md" % index), self.path("stable-%d.json" % index)
-            result = self.subprocess_cli(
+            run_env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+            run_env.update({"GH_TOKEN": "secret-token", "GITHUB_TOKEN": "other-secret"})
+            result = subprocess.run(
                 [
+                    sys.executable,
+                    "-c",
+                    clock_wrapper,
+                    os.path.join(ROOT, "scripts"),
+                    "2026-12-17T10:00:0%dZ" % index,
                     "--fixture",
                     fixture,
                     "--repos-file",
@@ -623,7 +641,11 @@ class RedRunsHarness(unittest.TestCase):
                     "--json",
                     js,
                 ],
-                env={"GH_TOKEN": "secret-token", "GITHUB_TOKEN": "other-secret"},
+                cwd=self.temp.name,
+                env=run_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn("Traceback", result.stdout + result.stderr)
@@ -632,7 +654,6 @@ class RedRunsHarness(unittest.TestCase):
             with open(js, "rb") as handle:
                 js_bytes = handle.read()
             outputs.append((md_bytes, js_bytes, result.stdout))
-            time.sleep(1.1)  # P58 allowed: put the two CLI runs in different wall-clock seconds
         self.assertEqual(outputs[0][0], outputs[1][0])
         self.assertEqual(outputs[0][1], outputs[1][1])
         self.assertEqual(outputs[0][2], outputs[1][2])
