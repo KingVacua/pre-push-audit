@@ -33,7 +33,7 @@ jobs:
           set -Eeuo pipefail
           mkdir -p tmp
           python3 - <<'PY'
-          import io, os, urllib.error, urllib.request, zipfile
+          import io, os, urllib.error, urllib.parse, urllib.request, zipfile
           token = os.environ['GH_TOKEN']
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
