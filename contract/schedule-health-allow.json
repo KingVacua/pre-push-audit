@@ -13,12 +13,6 @@
       "workflow": ".github/workflows/audit-poll.yml",
       "state": "NEVER RAN",
       "reason": "new, first run not due at scan time"
-    },
-    {
-      "repo": "KingVacua/VacuaInterval-GraphicNovel",
-      "workflow": ".github/workflows/canon-drift.yml",
-      "state": "NEVER RAN",
-      "reason": "weekly on Monday, first run not due"
     }
   ]
 }
