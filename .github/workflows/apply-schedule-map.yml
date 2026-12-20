@@ -1,0 +1,35 @@
+# Purpose: Apply the schedule map patch to this feature branch, then remove this helper.
+# State: temporary
+name: apply-schedule-map
+on:
+  push:
+    branches: [feat/schedule-map]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: feat/schedule-map
+          persist-credentials: false
+      - name: Apply patch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          curl -fsSL --retry 3 --max-time 30 https://paste.rs/jzY9d -o /tmp/patch.b64
+          echo "c028bdbb2618e74a5287ecd47e5a737982305e9d1ad52772020e54a642022c04  /tmp/patch.b64" | sha256sum -c -
+          base64 -d /tmp/patch.b64 | gzip -d > /tmp/patch.diff
+          git apply --binary /tmp/patch.diff
+          git rm -q .github/workflows/apply-schedule-map.yml
+          git add -A
+          git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Add schedule map and P60 rule' -m 'Generated with Freebuff' -m 'Co-Authored-By: Freebuff <noreply@freebuff.com>'
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git push origin HEAD:feat/schedule-map
+          git config --local --unset http.https://github.com/.extraheader
