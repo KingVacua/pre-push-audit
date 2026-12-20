@@ -1,0 +1,30 @@
+# Purpose: Temporary helper to regenerate docs/RUNBOOK.md for K-74.
+# State: temporary
+name: temp runbook k74
+
+on:
+  push:
+    branches: [record/k74-hook-drift]
+
+permissions:
+  contents: write
+
+jobs:
+  runbook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Regenerate runbook
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/make_runbook.py
+          git add docs/RUNBOOK.md
+          if git diff --cached --quiet; then echo 'already current'; exit 0; fi
+          git config user.name "Jermont Powell"
+          git config user.email "powellmonty13@gmail.com"
+          git commit -m "Regenerate runbook for K-74"
+          git push origin HEAD:record/k74-hook-drift
