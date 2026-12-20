@@ -15,7 +15,8 @@
 # P49 from check_roles_bot.py, P50 from check_playwright_runner.py, P51
 # from check_dependabot_manifest.py, P52 from check_unittest_discover.py, P53
 # from check_workflow_paths.py, P54 and P55 from check_workflow_shape.py, and P56
-# from check_workflow_names.py and P60 from schedule_map.py on the nightly schedule.
+# from check_workflow_names.py, P60 from schedule_map.py and P62 from
+# heal_own_schedules.py on the nightly schedule.
 # Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
@@ -168,7 +169,7 @@ jobs:
               echo "$repo" >> clone-errors.txt
               continue
             fi
-            # Rules P1 to P20, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47, P48, P49, P50, P51, P52, P53, P54, P55 and P56 run in check_all.py. P60 runs in check_all.py too through schedule_map.py. P25 runs in its
+            # Rules P1 to P20, P37, P38, P39, P41, P42, P43, P44, P45, P46, P47, P48, P49, P50, P51, P52, P53, P54, P55 and P56 run in check_all.py. P60 runs in check_all.py too through schedule_map.py, and P62 runs in check_all.py through heal_own_schedules.py. P25 runs in its
             # own step below for pre-push-audit first, so this call skips it
             # to avoid checking it twice and to keep the nightly run green
             # while the other repos fix their open findings. P26

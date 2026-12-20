@@ -15,7 +15,7 @@ P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_playwright_runner.py`, P51 in `check_dependabot_manifest.py`, P52 in
 `check_unittest_discover.py`, P53 in `check_workflow_paths.py`, P54 and
 P55 in `check_workflow_shape.py`, P56 in `check_workflow_names.py`, P60 in
-`schedule_map.py`, and P61 in `schedule_health.py`. It
+`schedule_map.py`, P61 in `schedule_health.py`, and P62 in `heal_own_schedules.py`. It
 also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
 a checkout that carries the intake files, so a broken payload key fails the
 run. This file runs all of them and prints one
@@ -90,6 +90,7 @@ RULE_SCRIPTS = (
     ("P27", "knowledge_check.py"),
     ("P60", "schedule_map.py"),
     ("P61", "schedule_health.py"),
+    ("P62", "heal_own_schedules.py"),
 )
 
 _IMPORT_ERRORS = {}
@@ -265,6 +266,12 @@ try:
 except (Exception, SystemExit) as error:
     schedule_health = _import_failed(
         "schedule_health", "P61", "schedule_health.py", error
+    )
+try:
+    import heal_own_schedules
+except (Exception, SystemExit) as error:
+    heal_own_schedules = _import_failed(
+        "heal_own_schedules", "P62", "heal_own_schedules.py", error
     )
 
 INTAKE_REHEARSAL_FILES = (
@@ -986,6 +993,15 @@ def check_repo(
             {"now": now, "token": health_token, "client": health_client},
             timeout=timeout,
         )
+    findings += _call_checker(
+        "heal_own_schedules",
+        heal_own_schedules,
+        "check_findings",
+        "P62",
+        "heal_own_schedules.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
     findings += check_intake_rehearsal(root, repo_name)
     if include_state and "p25" not in skipped:
         findings += _call_checker(
