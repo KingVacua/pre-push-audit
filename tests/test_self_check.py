@@ -496,6 +496,17 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(target, ".github", "workflows", "self-check.yml")))
         self.assertTrue(os.path.isfile(os.path.join(target, ".github", "self-check", "self_check.py")))
 
+    def test_the_rendered_workflow_never_cancels_a_dispatch(self):
+        target = self.render()
+        with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertNotIn("cancel-in-progress: true", text)
+        self.assertEqual(text.count("cancel-in-progress: false"), 3)
+        self.assertIn("if: github.event.schedule == '7 4 1 * *'\n", text)
+        self.assertNotIn(
+            "'7 4 1 * *' || github.event_name == 'workflow_dispatch'", text
+        )
+
     def test_the_rendered_workflow_passes_only_the_limit_exit_code(self):
         target = self.render()
         with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:

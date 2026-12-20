@@ -102,6 +102,7 @@ RULE_SCRIPT_DEFAULTS = {
     61: "schedule_health",
     62: "heal_missed_schedules",
     63: "check_heal_workflow",
+    64: "check_workflow_shape",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.

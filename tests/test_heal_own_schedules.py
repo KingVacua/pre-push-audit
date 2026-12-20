@@ -91,6 +91,21 @@ def completed_run(minutes_ago, now=NOW):
     ]
 
 
+def active_run(status, minutes_ago=40, now=NOW):
+    stamp = (now - dt.timedelta(minutes=minutes_ago)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    return [
+        {
+            "id": 8,
+            "status": status,
+            "conclusion": None,
+            "created_at": stamp,
+            "updated_at": stamp,
+        }
+    ]
+
+
 class HealOwnSchedulesTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -248,6 +263,28 @@ class HealOwnSchedulesTest(unittest.TestCase):
         self.assertEqual(client.dispatches, [])
         self.assertIn("no completed run on main yet", out)
 
+    def test_skips_workflow_whose_newest_run_is_queued(self):
+        client = FakeClient({"heartbeat.yml": active_run("queued")})
+        code, out, err = self.run_heal(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.dispatches, [])
+        self.assertEqual(client.issue_posts, [])
+        self.assertIn("newest run is queued or in progress (queued)", out)
+        for method, path in client.calls:
+            if method == "GET":
+                self.assertNotIn("status=completed", path)
+
+    def test_skips_workflow_whose_newest_run_is_in_progress(self):
+        client = FakeClient({"heartbeat.yml": active_run("in_progress")})
+        code, out, err = self.run_heal(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.dispatches, [])
+        self.assertEqual(client.issue_posts, [])
+        self.assertIn("newest run is queued or in progress (in_progress)", out)
+        for method, path in client.calls:
+            if method == "GET":
+                self.assertNotIn("status=completed", path)
+
     def test_workflow_without_dispatch_trigger_is_skipped(self):
         self.write_workflow("plain.yml", "Plain job", CRON, dispatch=False)
         client = FakeClient(
@@ -311,6 +348,8 @@ class HealOwnSchedulesCheckTest(unittest.TestCase):
                 "def test_skips_job_inside_gap():\n    pass\n"
                 "def test_refuses_second_dispatch_inside_hour():\n    pass\n"
                 "def test_refuses_repo_it_does_not_own():\n    pass\n"
+                "def test_skips_workflow_whose_newest_run_is_queued():\n    pass\n"
+                "def test_skips_workflow_whose_newest_run_is_in_progress():\n    pass\n"
             )
 
     def path(self, rel):
@@ -369,6 +408,30 @@ class HealOwnSchedulesCheckTest(unittest.TestCase):
         findings = self.findings()
         self.assertTrue(
             any("test_skips_job_inside_gap" in item[3] for item in findings),
+            findings,
+        )
+
+    def test_missing_active_run_skip_fails_p62(self):
+        self.replace(
+            "scripts/heal_missed_schedules.py",
+            "newest run is queued or in progress",
+            "newest run is unknown",
+        )
+        findings = self.findings()
+        self.assertTrue(
+            any("queued or in progress" in item[3] for item in findings),
+            findings,
+        )
+
+    def test_completed_only_query_fails_p62(self):
+        self.replace(
+            "scripts/heal_missed_schedules.py",
+            '"?branch=main&per_page=10"',
+            '"?branch=main&status=completed&per_page=1"',
+        )
+        findings = self.findings()
+        self.assertTrue(
+            any("filter to completed runs" in item[3] and "K-83" in item[3] for item in findings),
             findings,
         )
 

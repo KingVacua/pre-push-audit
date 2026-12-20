@@ -13,8 +13,8 @@ P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_self_check_guard.py`, P47 in `check_vacuainterval_registry.py`, P48 in
 `check_privileged_writers.py`, P49 in `check_roles_bot.py`, P50 in
 `check_playwright_runner.py`, P51 in `check_dependabot_manifest.py`, P52 in
-`check_unittest_discover.py`, P53 in `check_workflow_paths.py`, P54 and
-P55 in `check_workflow_shape.py`, P56 in `check_workflow_names.py`, P60 in
+`check_unittest_discover.py`, P53 in `check_workflow_paths.py`, P54, P55 and P64 in
+`check_workflow_shape.py`, P56 in `check_workflow_names.py`, P60 in
 `schedule_map.py`, P61 in `schedule_health.py`, P62 in `heal_missed_schedules.py`, and P63 in
 `check_heal_workflow.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
 a checkout that carries the intake files, so a broken payload key fails the
@@ -83,7 +83,7 @@ RULE_SCRIPTS = (
     ("P51", "check_dependabot_manifest.py"),
     ("P52", "check_unittest_discover.py"),
     ("P53", "check_workflow_paths.py"),
-    ("P54-P55", "check_workflow_shape.py"),
+    ("P54-P55, P64", "check_workflow_shape.py"),
     ("P56", "check_workflow_names.py"),
     ("P25", "check_workflow_state.py"),
     ("P26", "check_schedule_freshness.py"),
@@ -154,7 +154,7 @@ try:
     import check_workflow_shape
 except (Exception, SystemExit) as error:
     check_workflow_shape = _import_failed(
-        "check_workflow_shape", "P54-P55", "check_workflow_shape.py", error
+        "check_workflow_shape", "P54-P55, P64", "check_workflow_shape.py", error
     )
 try:
     import check_workflow_names
@@ -953,7 +953,7 @@ def check_repo(
         "check_workflow_shape",
         check_workflow_shape,
         "check_findings",
-        "P54-P55",
+        "P54-P55, P64",
         "check_workflow_shape.py",
         (root, repo_name),
         timeout=timeout,
