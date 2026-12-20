@@ -26,6 +26,10 @@ def fixture_dir(case):
     return os.path.join(FIXTURES, case)
 
 
+def allow_fixture(name):
+    return os.path.join(FIXTURES, "allowlists", name)
+
+
 def fixture_tarball(case):
     """Pack one fixture checkout into a GitHub-style gzip tarball."""
     root = os.path.join(fixture_dir(case), "repo")
@@ -67,6 +71,13 @@ class FixtureClient:
             raise schedule_health.ApiError(self.errors[workflow_file])
         payload = self.runs.get(workflow_file, {"workflow_runs": []})
         return payload["workflow_runs"]
+
+    def first_commit_date(self, repo, workflow_file):
+        self.calls.append(("first_commit", repo, workflow_file))
+        value = self.recorded.get("first_commits", {}).get(workflow_file)
+        if value is None:
+            return None
+        return schedule_health.parse_time(value)
 
 
 class Response:
@@ -129,13 +140,61 @@ class ScheduleHealthTest(unittest.TestCase):
         self.assertIn("last_run=2026-12-17T11:00:00Z", out)
         self.assertIn("last_success=2026-12-17T11:00:00Z", out)
         self.assertIn("older than 2 expected gaps", out)
+        self.assertIn("1h grace", out)
         self.assertIn("1 STALE", out)
+        self.assertIn("Allow-list hid 0 workflows.", out)
         code, out, err, _client = self.run_main("stale", json_output=True)
         self.assertEqual(code, 1, out + err)
         payload = json.loads(out)
         record = payload["repos"][0]["workflows"][0]
         self.assertEqual(record["state"], "STALE")
         self.assertEqual(record["last_run"], "2026-12-17T11:00:00Z")
+        self.assertEqual(record["grace_minutes"], 60)
+        self.assertEqual(record["stale_after_minutes"], 2 * 1440 + 60)
+
+    def test_late_run_inside_grace_passes(self):
+        code, out, err, client = self.run_main("late_within_grace")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("expected_gap=15m", out)
+        self.assertIn("last_run=2026-12-20T09:40:00Z", out)
+        self.assertIn("state=OK", out)
+        self.assertIn("1 OK, 0 STALE", out)
+        payload = json.loads(self.run_main("late_within_grace", json_output=True)[1])
+        record = payload["repos"][0]["workflows"][0]
+        self.assertEqual(record["state"], "OK")
+        self.assertEqual(record["grace_minutes"], 120)
+        self.assertEqual(record["stale_after_minutes"], 150)
+        self.assertEqual(
+            client.calls,
+            [
+                ("tarball", "KingVacua/Fixture"),
+                ("runs", "KingVacua/Fixture", ".github/workflows/frequent.yml"),
+            ],
+        )
+
+    def test_run_just_outside_grace_is_stale(self):
+        code, out, err, _client = self.run_main("late_outside_grace")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("state=STALE", out)
+        self.assertIn("last run is 2h 31m old", out)
+        self.assertIn("2h grace (2h 30m)", out)
+        self.assertIn("1 STALE", out)
+        payload = json.loads(self.run_main("late_outside_grace", json_output=True)[1])
+        record = payload["repos"][0]["workflows"][0]
+        self.assertEqual(record["state"], "STALE")
+        self.assertEqual(record["stale_after_minutes"], 150)
+
+    def test_stale_grace_thresholds(self):
+        self.assertEqual(schedule_health.stale_grace_minutes(15), 120)
+        self.assertEqual(schedule_health.stale_threshold_minutes(15), 150)
+        self.assertEqual(schedule_health.stale_grace_minutes(30), 120)
+        self.assertEqual(schedule_health.stale_threshold_minutes(30), 180)
+        self.assertEqual(schedule_health.stale_grace_minutes(60), 120)
+        self.assertEqual(schedule_health.stale_threshold_minutes(60), 240)
+        self.assertEqual(schedule_health.stale_grace_minutes(360), 60)
+        self.assertEqual(schedule_health.stale_threshold_minutes(360), 780)
+        self.assertEqual(schedule_health.stale_grace_minutes(1440), 60)
+        self.assertEqual(schedule_health.stale_threshold_minutes(1440), 2940)
 
     def test_three_failures_in_a_row_fail(self):
         code, out, err, _client = self.run_main("failing")
@@ -153,13 +212,148 @@ class ScheduleHealthTest(unittest.TestCase):
         return json.loads(out)
 
     def test_never_ran_fails(self):
-        code, out, err, _client = self.run_main("never_ran")
+        code, out, err, client = self.run_main("never_ran")
         self.assertEqual(code, 1, out + err)
         self.assertIn("state=NEVER RAN", out)
         self.assertIn("last_run=-", out)
         self.assertIn("last_success=-", out)
         self.assertIn("1 NEVER RAN", out)
-        self.assertEqual(self.runs_json("never_ran")["repos"][0]["workflows"][0]["state"], "NEVER RAN")
+        self.assertIn("since the file first landed 2026-12-01T00:00:00Z", out)
+        self.assertIn("last scheduled time was 2026-12-14T09:30:00Z", out)
+        self.assertEqual(
+            client.calls,
+            [
+                ("tarball", "KingVacua/Fixture"),
+                ("runs", "KingVacua/Fixture", ".github/workflows/new.yml"),
+                ("first_commit", "KingVacua/Fixture", ".github/workflows/new.yml"),
+            ],
+        )
+        payload = self.runs_json("never_ran")
+        record = payload["repos"][0]["workflows"][0]
+        self.assertEqual(record["state"], "NEVER RAN")
+        self.assertEqual(record["first_commit"], "2026-12-01T00:00:00Z")
+        self.assertEqual(record["last_scheduled"], "2026-12-14T09:30:00Z")
+
+    def test_weekly_workflow_not_due_is_ok_not_never_ran(self):
+        code, out, err, client = self.run_main("weekly_not_due")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("state=OK", out)
+        self.assertNotIn("state=NEVER RAN", out)
+        self.assertIn("1 OK, 0 STALE, 0 FAILING, 0 NEVER RAN", out)
+        self.assertEqual(
+            client.calls,
+            [
+                ("tarball", "KingVacua/Fixture"),
+                ("runs", "KingVacua/Fixture", ".github/workflows/weekly.yml"),
+                ("first_commit", "KingVacua/Fixture", ".github/workflows/weekly.yml"),
+            ],
+        )
+        payload = json.loads(self.run_main("weekly_not_due", json_output=True)[1])
+        record = payload["repos"][0]["workflows"][0]
+        self.assertEqual(record["state"], "OK")
+        self.assertIn("has not passed yet", record["reason"])
+        self.assertEqual(record["first_commit"], "2026-12-18T12:00:00Z")
+        self.assertEqual(record["last_scheduled"], "2026-12-14T09:30:00Z")
+
+    def test_allow_entry_with_no_reason_fails(self):
+        code, out, err, _client = self.run_main(
+            "stale",
+            args=[
+                "--repo",
+                "KingVacua/Fixture",
+                "--allow-list",
+                allow_fixture("no_reason.json"),
+            ],
+        )
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("allow-list entry KingVacua/Fixture .github/workflows/quiet.yml", out)
+        self.assertIn("one-line reason is missing", out)
+        self.assertIn("Allow-list hid 0 workflows.", out)
+        self.assertNotIn("Traceback", out + err)
+        payload = json.loads(
+            self.run_main(
+                "stale",
+                args=[
+                    "--repo",
+                    "KingVacua/Fixture",
+                    "--allow-list",
+                    allow_fixture("no_reason.json"),
+                ],
+                json_output=True,
+            )[1]
+        )
+        self.assertEqual(payload["summary"]["allowlist_errors"], 1)
+        self.assertEqual(payload["summary"]["hidden_by_allowlist"], 0)
+
+    def test_allow_entry_whose_job_is_healthy_fails(self):
+        code, out, err, _client = self.run_main(
+            "ok",
+            args=[
+                "--repo",
+                "KingVacua/Fixture",
+                "--allow-list",
+                allow_fixture("healthy.json"),
+            ],
+        )
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("allow-list entry KingVacua/Fixture .github/workflows/nightly.yml", out)
+        self.assertIn("workflow now reports OK (healthy)", out)
+        self.assertIn("remove the stale entry", out)
+        self.assertIn("Allow-list hid 0 workflows.", out)
+        payload = json.loads(
+            self.run_main(
+                "ok",
+                args=[
+                    "--repo",
+                    "KingVacua/Fixture",
+                    "--allow-list",
+                    allow_fixture("healthy.json"),
+                ],
+                json_output=True,
+            )[1]
+        )
+        self.assertEqual(payload["summary"]["allowlist_errors"], 1)
+        self.assertEqual(payload["summary"]["hidden_by_allowlist"], 0)
+
+    def test_allow_entry_whose_job_is_still_broken_passes_quietly(self):
+        code, out, err, _client = self.run_main(
+            "stale",
+            args=[
+                "--repo",
+                "KingVacua/Fixture",
+                "--allow-list",
+                allow_fixture("broken.json"),
+            ],
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("state=STALE", out)
+        self.assertIn("0 STALE", out)
+        self.assertIn("Allow-list hid 1 workflow:", out)
+        self.assertIn("KingVacua/Fixture .github/workflows/quiet.yml STALE", out)
+        self.assertIn("known quiet job", out)
+        self.assertEqual(
+            out.strip().splitlines()[-1],
+            "Allow-list hid 1 workflow: KingVacua/Fixture .github/workflows/quiet.yml STALE reason='known quiet job'",
+        )
+        payload = json.loads(
+            self.run_main(
+                "stale",
+                args=[
+                    "--repo",
+                    "KingVacua/Fixture",
+                    "--allow-list",
+                    allow_fixture("broken.json"),
+                ],
+                json_output=True,
+            )[1]
+        )
+        self.assertEqual(payload["summary"]["hidden_by_allowlist"], 1)
+        self.assertEqual(payload["summary"]["allowlist_errors"], 0)
+        self.assertEqual(payload["summary"]["STALE"], 0)
+        self.assertEqual(payload["allowlist"]["hidden"][0]["reason"], "known quiet job")
+        record = payload["repos"][0]["workflows"][0]
+        self.assertTrue(record["allowlisted"])
+        self.assertEqual(record["allowlist_reason"], "known quiet job")
 
     def test_api_error_prints_plain_unknown_line_and_fails(self):
         code, out, err, _client = self.run_main("api_error")
@@ -219,6 +413,10 @@ class ScheduleHealthTest(unittest.TestCase):
                 (43200, 44640),
             )
             self.assertEqual(schedule_health.expected_gap_minutes("0 0 1 1 *", now), 525600)
+            self.assertEqual(
+                schedule_health.last_scheduled_before("30 9 * * 1", now),
+                dt.datetime(2026, 12, 14, 9, 30, tzinfo=dt.timezone.utc),
+            )
             self.assertTrue(parse_cron.called)
             self.assertTrue(expand_field.called)
         with self.assertRaises(schedule_map.CronError):
@@ -280,6 +478,42 @@ class ClientRequestTest(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
         self.assertNotIn("test-token", url)
         self.assertIsInstance(runs, list)
+
+    def test_first_commit_lookup_is_one_bounded_cached_call(self):
+        captured = []
+
+        def opener(request, timeout=10):
+            captured.append((request, timeout))
+            return Response(
+                [
+                    {
+                        "commit": {
+                            "committer": {"date": "2026-12-18T12:00:00Z"},
+                            "author": {"date": "2026-12-18T11:00:00Z"},
+                        }
+                    }
+                ]
+            )
+
+        client = schedule_health.Client("test-token", opener=opener)
+        first = client.first_commit_date("KingVacua/Orca", ".github/workflows/weekly.yml")
+        second = client.first_commit_date("KingVacua/Orca", ".github/workflows/weekly.yml")
+        self.assertEqual(first, second)
+        self.assertEqual(first, schedule_health.parse_time("2026-12-18T12:00:00Z"))
+        self.assertEqual(client.calls, 1)
+        self.assertEqual(len(captured), 1)
+        request, timeout = captured[0]
+        self.assertLessEqual(timeout, schedule_health.REQUEST_TIMEOUT)
+        url = request.full_url
+        self.assertIn(
+            "/repos/KingVacua/Orca/commits?",
+            url,
+        )
+        self.assertIn("path=.github%2Fworkflows%2Fweekly.yml", url)
+        self.assertIn("sha=main", url)
+        self.assertIn("per_page=100", url)
+        self.assertNotIn("page=2", url)
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
 
     def test_short_retry_succeeds_and_final_failure_is_plain(self):
         attempts = []

@@ -1,0 +1,13 @@
+{
+  "repo": "KingVacua/Fixture",
+  "now": "2026-12-20T12:00:00Z",
+  "runs": {
+    ".github/workflows/weekly.yml": {
+      "workflow_runs": []
+    }
+  },
+  "errors": {},
+  "first_commits": {
+    ".github/workflows/weekly.yml": "2026-12-18T12:00:00Z"
+  }
+}

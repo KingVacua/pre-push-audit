@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "repo": "KingVacua/Fixture",
+      "workflow": ".github/workflows/nightly.yml",
+      "state": "STALE",
+      "reason": "old entry"
+    }
+  ]
+}

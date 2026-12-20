@@ -551,7 +551,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: dead or always-failing scheduled workflow stayed silent.
 - Check first: 1) Check `scripts/schedule_health.py`. 2) Check `scripts/check_all.py`, `scripts/knowledge_check.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/schedule_health.py`, `scripts/check_all.py`, `scripts/knowledge_check.py`, `docs/SCHEDULE-HEALTH.md` and 2 more in the entry
+- Fix in repo: `scripts/schedule_health.py`, `scripts/check_all.py`, `scripts/knowledge_check.py`, `docs/SCHEDULE-HEALTH.md` and 3 more in the entry
 - Can it wait: ask Buffy
 
 ## Secrets or settings only you can create

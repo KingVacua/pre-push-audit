@@ -1,0 +1,15 @@
+# Purpose: Fixture workflow for schedule health.
+# State: live
+name: weekly
+on:
+  schedule:
+    - cron: "30 9 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo ok

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "about": "Known and explained quiet scheduled workflows that P61 hides from the state counts and exit code. Each entry needs repo, workflow, state and a one-line reason. An entry with no reason, a missing workflow, or a workflow that now reports a healthy state fails rule P61.",
+  "entries": [
+    {
+      "repo": "KingVacua/vacua-site",
+      "workflow": ".github/workflows/live-watch.yml",
+      "state": "FAILING",
+      "reason": "the site is not live yet"
+    },
+    {
+      "repo": "KingVacua/vacua-site",
+      "workflow": ".github/workflows/audit-poll.yml",
+      "state": "NEVER RAN",
+      "reason": "new, first run not due at scan time"
+    },
+    {
+      "repo": "KingVacua/VacuaInterval-GraphicNovel",
+      "workflow": ".github/workflows/canon-drift.yml",
+      "state": "NEVER RAN",
+      "reason": "weekly on Monday, first run not due"
+    }
+  ]
+}
