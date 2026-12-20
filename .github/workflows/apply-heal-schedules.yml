@@ -29,8 +29,6 @@ jobs:
           git apply --index "$RUNNER_TEMP/heal.patch"
           git config user.name "Freebuff"
           git config user.email "noreply@freebuff.com"
-          git commit -q -m "Heal missed schedules every 30 minutes with own-repo guard" -m "🤖 Generated with Freebuff
-
-Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git commit -q -m "Heal missed schedules every 30 minutes with own-repo guard" -m "🤖 Generated with Freebuff" -m "Co-Authored-By: Freebuff <noreply@freebuff.com>"
           git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git push --quiet origin HEAD:fix/heal-missed-schedules
