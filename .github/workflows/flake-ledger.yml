@@ -1,0 +1,96 @@
+# Purpose: Weekly flake ledger for same-commit red-then-green runs and one issue.
+# State: live
+# Reads the newest completed main runs and failing job logs for every repo in
+# the contract, appends same-commit red-then-green flakes to
+# plans/knowledge/flakes.json, and keeps one issue updated in place when a test
+# flaked twice or more in the last 30 days. It never changes the nightly checker.
+name: flake ledger
+
+on:
+  schedule:
+    # Tuesday at 10:05 UTC (04:05 America/Chicago), before the weekly ecosystem
+    # report at 10:43 so that report shows the fresh ledger. The minute is free
+    # from every other scheduled workflow in this repo.
+    - cron: '05 10 * * 2'
+  workflow_dispatch:
+
+permissions: {}
+
+# One run at a time, in the same group as the other writer to main. A second
+# run waits, so the commits never race.
+concurrency:
+  group: status-writers-main
+  cancel-in-progress: false
+
+env:
+  GIT_AUTHOR_NAME: flake-ledger
+  GIT_AUTHOR_EMAIL: flake-ledger@invalid
+  GIT_COMMITTER_NAME: flake-ledger
+  GIT_COMMITTER_EMAIL: flake-ledger@invalid
+  FLAKE_LEDGER: plans/knowledge/flakes.json
+
+jobs:
+  ledger:
+    name: Record flakes and update the flake issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read       # read workflow runs and job logs
+      contents: write     # commit plans/knowledge/flakes.json
+      issues: write       # create or update one flake issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record flakes for every repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |-
+          set -Eeuo pipefail
+          python3 scripts/flake_ledger.py \
+            --all-repos \
+            --contract contract/contract.json \
+            --ledger "$FLAKE_LEDGER"
+
+      - name: Commit the flake ledger when it changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |-
+          set -Eeuo pipefail
+          git add -- "$FLAKE_LEDGER"
+          if git diff --cached --quiet; then
+            echo "No change to the flake ledger."
+            exit 0
+          fi
+          git commit -q -m "flake-ledger: record new flakes"
+          # The token reaches git through a local config file, never argv.
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          # Another status writer may have pushed first; take its commit before pushing.
+          git pull --rebase --quiet origin main
+          if git push --quiet origin HEAD:main; then
+            echo "Flake ledger pushed."
+          else
+            # Main moved while this job ran. Re-sync with main, keep this run's
+            # ledger, and try once more.
+            echo "Push rejected; re-syncing with origin/main and retrying once."
+            cp "$FLAKE_LEDGER" "$RUNNER_TEMP/flakes.json"
+            git fetch --quiet origin main
+            git reset --hard --quiet origin/main
+            mkdir -p "$(dirname "$FLAKE_LEDGER")"
+            cp "$RUNNER_TEMP/flakes.json" "$FLAKE_LEDGER"
+            git add -- "$FLAKE_LEDGER"
+            if git diff --cached --quiet; then
+              echo "The flake ledger on main is already current."
+            else
+              git commit -q -m "flake-ledger: record new flakes"
+              if ! git push --quiet origin HEAD:main; then
+                echo "::error title=Flake ledger not written::The flake ledger could not be pushed to main after one retry."
+                git config --local --unset http.https://github.com/.extraheader
+                exit 1
+              fi
+              echo "Flake ledger pushed on the second try."
+            fi
+          fi
+          git config --local --unset http.https://github.com/.extraheader
