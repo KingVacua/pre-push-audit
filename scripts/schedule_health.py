@@ -12,16 +12,22 @@ For each scheduled workflow it makes one bounded list-runs call on `main`:
 prints one plain line per scheduled workflow with the repository, workflow
 file, cron, expected gap, last run time, last success time and a state:
 
-    OK          a run happened within 2 expected gaps and the last 3 are not all failed
-    STALE       no run within 2 expected gaps
+    OK          a run happened within 2 expected gaps plus grace, and the last 3 are not all failed
+    STALE       no run happened within 2 expected gaps plus grace
     FAILING     the last 3 runs all failed
-    NEVER RAN   no run exists for the workflow on main
+    NEVER RAN   no run exists on main after at least one scheduled time passed since the file first landed
     UNKNOWN     the API call failed or the response could not be read
 
+Grace is one hour, but never less than two hours for gaps of one hour or
+under. A 15 minute job is STALE only after 2 hours 30 minutes of silence.
 A workflow with no `schedule:` trigger is excluded. A workflow whose cron or
-YAML cannot be parsed prints one plain line and does not crash. The exit code
-is 1 for STALE, FAILING, NEVER RAN, UNKNOWN, parse errors or API errors, 0
-when all scheduled workflows are OK, and 2 for a usage or contract error.
+YAML cannot be parsed prints one plain line and does not crash. Known and
+explained quiet jobs listed in `contract/schedule-health-allow.json` are
+hidden from the state counts and the exit code; an allow entry with no reason,
+an unknown workflow, or a workflow that now reports a healthy state fails.
+The exit code is 1 for STALE, FAILING, NEVER RAN, UNKNOWN, parse errors, API
+errors or allow-list errors, 0 when all scheduled workflows are OK or hidden,
+and 2 for a usage or contract error.
 
 `--json` prints the same report as one machine-readable object for the ledger.
 `--repo owner/name` scans one repository. A positional checkout path checks
@@ -64,9 +70,17 @@ PER_PAGE = 5
 RETRY_ATTEMPTS = 2
 RETRY_DELAY = 0.5
 MAX_RESPONSE_BYTES = 1024 * 1024
+GRACE_MINUTES = 60
+SHORT_GAP_GRACE_MINUTES = 120
+SHORT_GAP_LIMIT_MINUTES = 60
+COMMIT_PAGE_LIMIT = 100
+COMMIT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+DEFAULT_ALLOWLIST = os.path.join(HERE, "..", "contract", "schedule-health-allow.json")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+WORKFLOW_RE = re.compile(r"^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$")
 FAILED_CONCLUSIONS = {"failure", "timed_out", "startup_failure"}
 STATES = ("OK", "STALE", "FAILING", "NEVER RAN", "UNKNOWN")
+ALLOWED_STATES = ("STALE", "FAILING", "NEVER RAN")
 
 
 class ScheduleHealthError(RuntimeError):
@@ -123,7 +137,7 @@ def format_time(moment):
 # --- cron expected gap (uses schedule_map's one expansion) -----------------
 
 
-def _cron_occurrences(cron, start, days):
+def _cron_occurrences(cron, start, days, until=None):
     """Return firing times for one cron in a window, using schedule_map's expansion."""
     fields = str(cron).strip().split()
     times = sorted(schedule_map.parse_cron(cron))
@@ -160,9 +174,38 @@ def _cron_occurrences(cron, start, days):
             moment = dt.datetime(
                 day.year, day.month, day.day, hour, minute, tzinfo=start.tzinfo
             )
-            if moment >= floor:
+            if moment >= floor and (until is None or moment <= until):
                 found.append(moment)
     return found
+
+
+def stale_grace_minutes(gap):
+    """Return the grace in minutes: one hour, or two hours for gaps of one hour or under."""
+    if float(gap) <= SHORT_GAP_LIMIT_MINUTES:
+        return SHORT_GAP_GRACE_MINUTES
+    return GRACE_MINUTES
+
+
+def stale_threshold_minutes(gap):
+    """Return the silence needed before a workflow is STALE."""
+    return 2 * gap + stale_grace_minutes(gap)
+
+
+def last_scheduled_before(cron, now):
+    """Return the last cron firing at or before now, using schedule_map's expansion."""
+    if now is None:
+        now = dt.datetime.now(dt.timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
+    now = now.astimezone(dt.timezone.utc)
+    for days in (2, 14, 140, 800):
+        start = now - dt.timedelta(days=days)
+        times = _cron_occurrences(cron, start, days, until=now)
+        if times:
+            return times[-1]
+    raise schedule_map.CronError(
+        "no scheduled time found in the window before now"
+    )
 
 
 def expected_gap_minutes(cron, now=None):
@@ -307,6 +350,7 @@ class Client:
         self.retry_attempts = max(1, int(retry_attempts))
         self.retry_delay = float(retry_delay)
         self.calls = 0
+        self.commit_cache = {}
         self.map_client = schedule_map.Client(
             token=self.token, base=self.base, timeout=30
         )
@@ -385,6 +429,122 @@ class Client:
                 ) from error
         raise last_error or ApiError("list-runs call failed")
 
+    def first_commit_date(self, repo, workflow_file):
+        """Read one bounded commits page for a workflow and cache its first date."""
+        key = (str(repo), str(workflow_file))
+        if key in self.commit_cache:
+            cached = self.commit_cache[key]
+            if isinstance(cached, Exception):
+                raise cached
+            return cached
+        try:
+            value = self._fetch_first_commit_date(repo, workflow_file)
+        except Exception as error:
+            self.commit_cache[key] = error
+            raise
+        self.commit_cache[key] = value
+        return value
+
+    def _fetch_first_commit_date(self, repo, workflow_file):
+        """One bounded commits lookup; returns the oldest date on the returned page."""
+        query = urllib.parse.urlencode(
+            {
+                "path": str(workflow_file),
+                "sha": "main",
+                "per_page": str(COMMIT_PAGE_LIMIT),
+            }
+        )
+        path = "/repos/%s/commits?%s" % (
+            urllib.parse.quote(str(repo).strip("/"), safe="/"),
+            query,
+        )
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "kingvacua-schedule-health",
+        }
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        last_error = None
+        for attempt in range(self.retry_attempts):
+            self.calls += 1
+            request = urllib.request.Request(
+                self.base + path, headers=headers, method="GET"
+            )
+            try:
+                with self.opener(request, timeout=self.timeout) as response:
+                    try:
+                        raw = response.read(COMMIT_MAX_RESPONSE_BYTES + 1)
+                    except TypeError:
+                        raw = response.read()
+                if len(raw) > COMMIT_MAX_RESPONSE_BYTES:
+                    raise ApiError(
+                        "commit response is larger than the %d-byte limit"
+                        % COMMIT_MAX_RESPONSE_BYTES
+                    )
+                try:
+                    text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
+                    payload = json.loads(text) if text else []
+                except Exception as error:  # noqa: BLE001 - bad JSON is one plain line
+                    raise ApiError(
+                        "invalid commit JSON response: %s" % short_reason(error)
+                    ) from error
+                commits = payload if isinstance(payload, list) else []
+                commits = commits[:COMMIT_PAGE_LIMIT]
+                if not commits:
+                    raise ApiError(
+                        "commit response has no commits for %s" % workflow_file
+                    )
+                moment = _commit_date(commits[-1])
+                if moment is None:
+                    raise ApiError(
+                        "commit response has no readable date for %s" % workflow_file
+                    )
+                return moment
+            except ApiError:
+                raise
+            except urllib.error.HTTPError as error:
+                retryable = error.code in (429, 500, 502, 503, 504)
+                last_error = ApiError(
+                    "HTTP %d on GET %s" % (error.code, path)
+                )
+                if retryable and attempt + 1 < self.retry_attempts:
+                    if self.retry_delay > 0:
+                        time.sleep(self.retry_delay)
+                    continue
+                raise last_error from error
+            except (urllib.error.URLError, TimeoutError, OSError) as error:
+                last_error = ApiError(
+                    "network error: %s"
+                    % short_reason(getattr(error, "reason", error))
+                )
+                if attempt + 1 < self.retry_attempts:
+                    if self.retry_delay > 0:
+                        time.sleep(self.retry_delay)
+                    continue
+                raise last_error from error
+            except Exception as error:  # noqa: BLE001 - one call failure is plain
+                raise ApiError(
+                    "%s: %s" % (type(error).__name__, short_reason(error))
+                ) from error
+        raise last_error or ApiError("commit lookup failed")
+
+
+def _commit_date(item):
+    """Return the committer or author date from one GitHub commit object."""
+    if not isinstance(item, dict):
+        return None
+    commit = item.get("commit")
+    if not isinstance(commit, dict):
+        return None
+    for field in ("committer", "author"):
+        holder = commit.get(field)
+        if isinstance(holder, dict):
+            moment = parse_time(holder.get("date"))
+            if moment is not None:
+                return moment
+    return None
+
 
 # --- state evaluation -------------------------------------------------------
 
@@ -414,6 +574,8 @@ def _base_record(entry):
     crons = entry["crons"]
     cron_text = "; ".join(item["cron"] for item in crons)
     gap = min(item["gap_minutes"] for item in crons) if crons else 0
+    grace = stale_grace_minutes(gap) if gap else 0
+    threshold = stale_threshold_minutes(gap) if gap else 0
     return {
         "repo": entry["repo"],
         "workflow": entry["workflow"],
@@ -422,16 +584,40 @@ def _base_record(entry):
         "crons": [item["cron"] for item in crons],
         "expected_gap_minutes": int(gap),
         "expected_gap": format_duration(gap) if gap else "-",
+        "grace_minutes": int(grace),
+        "stale_after_minutes": int(threshold),
+        "stale_after": format_duration(threshold) if threshold else "-",
         "last_run": None,
         "last_success": None,
+        "first_commit": None,
+        "last_scheduled": None,
         "state": "UNKNOWN",
         "reason": None,
         "runs_checked": 0,
         "runs": [],
+        "allowlisted": False,
+        "allowlist_reason": None,
     }
 
 
-def classify_runs(entry, runs, now):
+def _normalize_moment(value):
+    """Return a UTC datetime from a datetime or timestamp string."""
+    if isinstance(value, str):
+        value = parse_time(value)
+    if not isinstance(value, dt.datetime):
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=dt.timezone.utc)
+    return value.astimezone(dt.timezone.utc)
+
+
+def classify_runs(
+    entry,
+    runs,
+    now,
+    first_commit=None,
+    first_commit_error=None,
+):
     """Return one P61 workflow record from its five newest main runs."""
     record = _base_record(entry)
     if not isinstance(runs, list):
@@ -447,8 +633,47 @@ def classify_runs(entry, runs, now):
         for when, conclusion in _records_from_runs(entry, runs)[:PER_PAGE]
     ]
     if not runs:
-        record["state"] = "NEVER RAN"
-        record["reason"] = "no run exists on main"
+        if first_commit_error is not None:
+            record["state"] = "UNKNOWN"
+            record["reason"] = "cannot read first commit date on main: %s" % short_reason(
+                first_commit_error
+            )
+            return record
+        if first_commit is None:
+            record["state"] = "NEVER RAN"
+            record["reason"] = "no run exists on main"
+            return record
+        commit_at = _normalize_moment(first_commit)
+        if commit_at is None:
+            record["state"] = "UNKNOWN"
+            record["reason"] = "cannot read first commit date on main: invalid date"
+            return record
+        record["first_commit"] = format_time(commit_at)
+        try:
+            last_scheduled = max(
+                last_scheduled_before(item["cron"], now) for item in entry["crons"]
+            )
+        except Exception as error:  # noqa: BLE001 - one cron failure is a plain line
+            record["state"] = "UNKNOWN"
+            record["reason"] = "cannot work out last scheduled time: %s" % short_reason(
+                error
+            )
+            return record
+        record["last_scheduled"] = format_time(last_scheduled)
+        if last_scheduled > commit_at:
+            record["state"] = "NEVER RAN"
+            record["reason"] = (
+                "no run exists on main since the file first landed %s; "
+                "last scheduled time was %s"
+                % (format_time(commit_at), format_time(last_scheduled))
+            )
+        else:
+            record["state"] = "OK"
+            record["reason"] = (
+                "first scheduled run has not passed yet; last scheduled time %s "
+                "is not after first commit %s"
+                % (format_time(last_scheduled), format_time(commit_at))
+            )
         return record
     readable = _records_from_runs(entry, runs)
     if not readable:
@@ -472,11 +697,16 @@ def classify_runs(entry, runs, now):
     gap = record["expected_gap_minutes"]
     if gap > 0:
         age_minutes = max(0.0, (now - last_run).total_seconds() / 60.0)
-        if age_minutes > 2 * gap:
+        threshold = stale_threshold_minutes(gap)
+        if age_minutes > threshold:
             record["state"] = "STALE"
-            record["reason"] = "last run is %s old, older than 2 expected gaps (%s)" % (
-                format_duration(age_minutes),
-                format_duration(2 * gap),
+            record["reason"] = (
+                "last run is %s old, older than 2 expected gaps plus %s grace (%s)"
+                % (
+                    format_duration(age_minutes),
+                    format_duration(stale_grace_minutes(gap)),
+                    format_duration(threshold),
+                )
             )
             return record
     record["state"] = "OK"
@@ -490,6 +720,15 @@ def _unknown_record(entry, reason):
     return record
 
 
+def _lookup_first_commit(client, repo, workflow_file):
+    """Call the client's one-commit lookup method when it has one."""
+    for name in ("first_commit_date", "workflow_first_commit", "first_commit"):
+        method = getattr(client, name, None)
+        if callable(method):
+            return method(repo, workflow_file)
+    return None
+
+
 def _scan_entries(entries, now, client):
     """Call list-runs once per scheduled workflow and classify each one."""
     records = []
@@ -498,6 +737,25 @@ def _scan_entries(entries, now, client):
             runs = client.list_runs(entry["repo"], entry["workflow"])
         except Exception as error:  # noqa: BLE001 - one API failure is a plain line
             records.append(_unknown_record(entry, error))
+            continue
+        if isinstance(runs, list) and not runs:
+            first_commit = None
+            first_error = None
+            try:
+                first_commit = _lookup_first_commit(
+                    client, entry["repo"], entry["workflow"]
+                )
+            except Exception as error:  # noqa: BLE001 - commit failure is UNKNOWN
+                first_error = error
+            records.append(
+                classify_runs(
+                    entry,
+                    runs,
+                    now,
+                    first_commit=first_commit,
+                    first_commit_error=first_error,
+                )
+            )
             continue
         records.append(classify_runs(entry, runs, now))
     return records
@@ -562,15 +820,174 @@ def scan_api_repo(repo, client, now=None):
     }
 
 
-def build_report(results, now=None):
+def _display_path(path):
+    """Return a short path relative to this repository when possible."""
+    if not path:
+        return ""
+    root = os.path.abspath(os.path.join(HERE, ".."))
+    absolute = os.path.abspath(path)
+    try:
+        rel = os.path.relpath(absolute, root)
+    except ValueError:
+        return path
+    if rel.startswith(".."):
+        return path
+    return rel.replace(os.sep, "/")
+
+
+def load_allowlist(path):
+    """Read contract/schedule-health-allow.json and return (entries, errors)."""
+    entries = []
+    errors = []
+    if not path:
+        return entries, errors
+    if not os.path.isfile(path):
+        errors.append({"message": "allow-list file does not exist: %s" % path})
+        return entries, errors
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        errors.append(
+            {"message": "cannot read allow-list %s: %s" % (path, short_reason(error))}
+        )
+        return entries, errors
+    if isinstance(data, dict):
+        raw_entries = data.get("entries")
+        if raw_entries is None:
+            errors.append({"message": "allow-list has no entries list"})
+            return entries, errors
+    else:
+        raw_entries = data
+    if not isinstance(raw_entries, list):
+        errors.append({"message": "allow-list entries must be a list"})
+        return entries, errors
+    seen = set()
+    for index, item in enumerate(raw_entries, 1):
+        if not isinstance(item, dict):
+            errors.append(
+                {"message": "allow-list entry %d must be a JSON object" % index}
+            )
+            continue
+        repo = str(item.get("repo") or "").strip()
+        workflow = str(item.get("workflow") or "").strip()
+        state = str(item.get("state") or "").strip()
+        reason = str(item.get("reason") or "").strip()
+        problem = None
+        if not REPO_RE.match(repo):
+            problem = "repo must be owner/name"
+        elif not WORKFLOW_RE.match(workflow):
+            problem = "workflow must be a path under .github/workflows/ ending in .yml or .yaml"
+        elif state not in ALLOWED_STATES:
+            problem = "state must be one of %s" % ", ".join(ALLOWED_STATES)
+        elif not reason:
+            problem = "one-line reason is missing"
+        elif "\n" in reason or "\r" in reason:
+            problem = "reason must be one line"
+        elif (repo, workflow) in seen:
+            problem = "duplicate repo and workflow entry"
+        if problem:
+            errors.append(
+                {
+                    "repo": repo,
+                    "workflow": workflow,
+                    "state": state,
+                    "message": problem,
+                }
+            )
+            continue
+        seen.add((repo, workflow))
+        entries.append(
+            {"repo": repo, "workflow": workflow, "state": state, "reason": reason}
+        )
+    return entries, errors
+
+
+def build_report(
+    results,
+    now=None,
+    allow_entries=None,
+    allow_errors=None,
+    allow_path=None,
+):
     """Return the full JSON-ready report for one or more repo results."""
     now = now or dt.datetime.now(dt.timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=dt.timezone.utc)
     now = now.astimezone(dt.timezone.utc)
     workflows = [record for item in results for record in item["workflows"]]
+    for record in workflows:
+        record["allowlisted"] = False
+        record["allowlist_reason"] = None
+    entries = list(allow_entries or [])
+    allow_issues = list(allow_errors or [])
+    allow_label = _display_path(allow_path or DEFAULT_ALLOWLIST)
+    hidden = []
+    by_repo = {item["repo"]: item for item in results}
+    for entry in entries:
+        repo = entry["repo"]
+        workflow = entry["workflow"]
+        if repo not in by_repo:
+            continue
+        matches = [
+            record
+            for record in workflows
+            if record["repo"] == repo and record["workflow"] == workflow
+        ]
+        if not matches:
+            repo_result = by_repo[repo]
+            parse_files = {
+                error.get("file") for error in repo_result.get("parse_errors", [])
+            }
+            if repo_result.get("error") or workflow in parse_files:
+                continue
+            allow_issues.append(
+                {
+                    "repo": repo,
+                    "workflow": workflow,
+                    "state": entry["state"],
+                    "message": "matches no scheduled workflow; remove the stale entry",
+                }
+            )
+            continue
+        record = matches[0]
+        if record["state"] == "OK":
+            allow_issues.append(
+                {
+                    "repo": repo,
+                    "workflow": workflow,
+                    "state": entry["state"],
+                    "message": "workflow now reports OK (healthy); remove the stale entry",
+                }
+            )
+        elif record["state"] == "UNKNOWN":
+            # An API failure must fail the run; do not hide it.
+            continue
+        elif record["state"] == entry["state"]:
+            record["allowlisted"] = True
+            record["allowlist_reason"] = entry["reason"]
+            hidden.append(
+                {
+                    "repo": repo,
+                    "workflow": workflow,
+                    "state": entry["state"],
+                    "reason": entry["reason"],
+                }
+            )
+        else:
+            allow_issues.append(
+                {
+                    "repo": repo,
+                    "workflow": workflow,
+                    "state": entry["state"],
+                    "message": "expects %s but workflow reports %s"
+                    % (entry["state"], record["state"]),
+                }
+            )
     counts = {state: 0 for state in STATES}
     for record in workflows:
+        if record.get("allowlisted"):
+            continue
         counts[record["state"]] = counts.get(record["state"], 0) + 1
     summary = {
         "repos": len(results),
@@ -583,6 +1000,8 @@ def build_report(results, now=None):
         "parse_errors": sum(len(item["parse_errors"]) for item in results),
         "api_errors": sum(item.get("api_errors", 0) for item in results)
         + sum(1 for item in results if item.get("error")),
+        "hidden_by_allowlist": len(hidden),
+        "allowlist_errors": len(allow_issues),
     }
     clean_results = []
     for item in results:
@@ -598,6 +1017,11 @@ def build_report(results, now=None):
         "cause": CAUSE,
         "generated_at": format_time(now),
         "repos": clean_results,
+        "allowlist": {
+            "file": allow_label,
+            "hidden": hidden,
+            "errors": allow_issues,
+        },
         "summary": summary,
     }
 
@@ -608,6 +1032,8 @@ def report_exit_code(report):
     if summary["STALE"] or summary["FAILING"] or summary["NEVER RAN"]:
         return 1
     if summary["UNKNOWN"] or summary["parse_errors"] or summary["api_errors"]:
+        return 1
+    if summary.get("allowlist_errors"):
         return 1
     return 0
 
@@ -646,6 +1072,24 @@ def parse_error_line(error):
     )
 
 
+def allowlist_summary_line(report):
+    """Return the final plain line with how many workflows the allow-list hid and why."""
+    allowlist = report.get("allowlist") or {}
+    hidden = allowlist.get("hidden") or []
+    if not hidden:
+        return "Allow-list hid 0 workflows."
+    parts = [
+        "%s %s %s reason=%r"
+        % (item["repo"], item["workflow"], item["state"], item["reason"])
+        for item in hidden
+    ]
+    return "Allow-list hid %d workflow%s: %s" % (
+        len(hidden),
+        "" if len(hidden) == 1 else "s",
+        "; ".join(parts),
+    )
+
+
 def plain_lines(report):
     """Return every plain output line for the report."""
     lines = []
@@ -656,6 +1100,25 @@ def plain_lines(report):
             lines.append(parse_error_line(error))
         for record in item["workflows"]:
             lines.append(workflow_line(record))
+    allowlist = report.get("allowlist") or {}
+    allow_label = allowlist.get("file") or _display_path(DEFAULT_ALLOWLIST)
+    for error in allowlist.get("errors") or []:
+        if error.get("repo") or error.get("workflow"):
+            lines.append(
+                "%s: %s allow-list entry %s %s: %s"
+                % (
+                    allow_label,
+                    RULE,
+                    error.get("repo", ""),
+                    error.get("workflow", ""),
+                    error.get("message", "invalid entry"),
+                )
+            )
+        else:
+            lines.append(
+                "%s: %s allow-list error: %s"
+                % (allow_label, RULE, error.get("message", "invalid entry"))
+            )
     summary = report["summary"]
     lines.append(
         "%d scheduled workflows across %d repositories: %d OK, %d STALE, "
@@ -672,17 +1135,27 @@ def plain_lines(report):
             summary["api_errors"],
         )
     )
+    lines.append(allowlist_summary_line(report))
     return lines
 
 
 # --- checker integration ----------------------------------------------------
 
 
-def check_findings(root, repo_name="", *, now=None, token=None, client=None):
+def check_findings(
+    root,
+    repo_name="",
+    *,
+    now=None,
+    token=None,
+    client=None,
+    allowlist_path=None,
+):
     """Return P61 findings as tuples for scripts/check_all.py.
 
-    Only non-OK states and parse/API errors are findings. Callers that want the
-    one-line-per-workflow report use the CLI or `plain_lines()`.
+    Only non-OK states, allow-list errors and parse/API errors are findings.
+    Callers that want the one-line-per-workflow report use the CLI or
+    `plain_lines()`.
     """
     if client is None:
         client = Client(token=token)
@@ -691,8 +1164,18 @@ def check_findings(root, repo_name="", *, now=None, token=None, client=None):
         ):
             return []
     result = scan_local(root, repo_name, client=client, now=now)
+    allow_path = allowlist_path or DEFAULT_ALLOWLIST
+    allow_entries, allow_errors = load_allowlist(allow_path)
+    report = build_report(
+        [result],
+        now,
+        allow_entries=allow_entries,
+        allow_errors=allow_errors,
+        allow_path=allow_path,
+    )
+    scanned = report["repos"][0]
     findings = []
-    for error in result["parse_errors"]:
+    for error in scanned["parse_errors"]:
         label = (
             "%s/%s" % (repo_name, error["file"]) if repo_name else error["file"]
         )
@@ -705,8 +1188,8 @@ def check_findings(root, repo_name="", *, now=None, token=None, client=None):
                 "cannot parse %s: %s" % (kind, error["message"]),
             )
         )
-    for record in result["workflows"]:
-        if record["state"] == "OK":
+    for record in scanned["workflows"]:
+        if record["state"] == "OK" or record.get("allowlisted"):
             continue
         label = (
             "%s/%s" % (repo_name, record["workflow"])
@@ -727,6 +1210,17 @@ def check_findings(root, repo_name="", *, now=None, token=None, client=None):
                 ),
             )
         )
+    allow_label = _display_path(allow_path)
+    for error in (report.get("allowlist") or {}).get("errors") or []:
+        if error.get("repo") or error.get("workflow"):
+            message = "allow-list entry %s %s: %s" % (
+                error.get("repo", ""),
+                error.get("workflow", ""),
+                error.get("message", "invalid entry"),
+            )
+        else:
+            message = "allow-list error: %s" % error.get("message", "invalid entry")
+        findings.append((allow_label, 1, RULE, message))
     unique, seen = [], set()
     for finding in findings:
         if finding not in seen:
@@ -736,9 +1230,18 @@ def check_findings(root, repo_name="", *, now=None, token=None, client=None):
     return unique
 
 
-def check_repo(root, repo_name="", *, now=None, token=None, client=None):
+def check_repo(
+    root, repo_name="", *, now=None, token=None, client=None, allowlist_path=None
+):
     """Alias for check_findings, matching other rule scripts."""
-    return check_findings(root, repo_name, now=now, token=token, client=client)
+    return check_findings(
+        root,
+        repo_name,
+        now=now,
+        token=token,
+        client=client,
+        allowlist_path=allowlist_path,
+    )
 
 
 # --- report scanning and CLI ------------------------------------------------
@@ -759,7 +1262,15 @@ def contract_repos(contract_path):
     return list(repos_obj)
 
 
-def scan_contract(contract_path, client=None, only_repo=None, now=None):
+def scan_contract(
+    contract_path,
+    client=None,
+    only_repo=None,
+    now=None,
+    allowlist_path=None,
+    allow_entries=None,
+    allow_errors=None,
+):
     """Scan every contract repository or one named repository through the API."""
     if only_repo is not None and not REPO_RE.match(str(only_repo)):
         raise ScheduleHealthError("--repo must be owner/name, got %r" % only_repo)
@@ -773,8 +1284,17 @@ def scan_contract(contract_path, client=None, only_repo=None, now=None):
     if now.tzinfo is None:
         now = now.replace(tzinfo=dt.timezone.utc)
     now = now.astimezone(dt.timezone.utc)
+    allow_path = allowlist_path or DEFAULT_ALLOWLIST
+    if allow_entries is None and allow_errors is None:
+        allow_entries, allow_errors = load_allowlist(allow_path)
     results = [scan_api_repo(repo, client, now) for repo in repos]
-    return build_report(results, now)
+    return build_report(
+        results,
+        now,
+        allow_entries=allow_entries,
+        allow_errors=allow_errors,
+        allow_path=allow_path,
+    )
 
 
 def print_report(report, as_json=False):
@@ -822,6 +1342,12 @@ def main(argv=None, client=None, now=None):
         action="store_true",
         help="print JSON instead of plain lines",
     )
+    parser.add_argument(
+        "--allow-list",
+        dest="allow_list",
+        default=None,
+        help="path to contract/schedule-health-allow.json (default: contract/schedule-health-allow.json)",
+    )
     args = parser.parse_args(argv)
     if args.root and args.repo_full:
         print("Error: give either a checkout path or --repo, not both", file=sys.stderr)
@@ -831,6 +1357,8 @@ def main(argv=None, client=None, now=None):
     if now.tzinfo is None:
         now = now.replace(tzinfo=dt.timezone.utc)
     now = now.astimezone(dt.timezone.utc)
+    allow_path = args.allow_list or DEFAULT_ALLOWLIST
+    allow_entries, allow_errors = load_allowlist(allow_path)
     if args.root:
         root = os.path.abspath(args.root)
         if not os.path.isdir(root):
@@ -841,12 +1369,24 @@ def main(argv=None, client=None, now=None):
             return 2
         repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
         result = scan_local(root, repo_name, client=client, now=now)
-        report = build_report([result], now)
+        report = build_report(
+            [result],
+            now,
+            allow_entries=allow_entries,
+            allow_errors=allow_errors,
+            allow_path=allow_path,
+        )
         print_report(report, args.json)
         return report_exit_code(report)
     try:
         report = scan_contract(
-            args.contract, client=client, only_repo=args.repo_full, now=now
+            args.contract,
+            client=client,
+            only_repo=args.repo_full,
+            now=now,
+            allowlist_path=allow_path,
+            allow_entries=allow_entries,
+            allow_errors=allow_errors,
         )
     except ScheduleHealthError as error:
         print("Error: %s" % short_reason(error), file=sys.stderr)
