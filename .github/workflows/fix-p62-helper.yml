@@ -1,0 +1,43 @@
+# Purpose: Temporary helper to fix P62 skip on carriers and the achievement test fixture.
+# State: temporary
+name: fix p62 helper
+
+on:
+  push:
+    branches: [feat/shared-own-repo-healer-sync]
+
+permissions: {}
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: feat/shared-own-repo-healer-sync
+      - name: Fix files
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('scripts/heal_missed_schedules.py')
+          s = p.read_text()
+          old = '    if not os.path.isfile(script_path) and not os.path.isfile(workflow_path) and not os.path.isfile(test_path):\n        return []\n'
+          new = '    # Only the canonical repo carries the script and its safety test. Carrier repos\n    # carry the shared workflow, and P63 checks it there.\n    if not os.path.isfile(script_path) and not os.path.isfile(test_path):\n        return []\n'
+          assert old in s, 'P62 skip line not found'
+          p.write_text(s.replace(old, new, 1))
+          Path('.github/self-check/heal_missed_schedules.py').write_text(p.read_text())
+          t = Path('tests/test_achievements.py')
+          s = t.read_text()
+          old = '        self.write(os.path.join(self.one, ".github", "workflows", "self-check.yml"), CLEAN)\n'
+          new = old + '        self.write(os.path.join(self.one, ".github", "workflows", "heal-schedules.yml"), CLEAN)\n'
+          assert old in s and new not in s, 'achievement fixture line not found'
+          t.write_text(s.replace(old, new, 1))
+          PY
+          git add scripts/heal_missed_schedules.py .github/self-check/heal_missed_schedules.py tests/test_achievements.py
+          git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Skip P62 on carrier repos and fix achievement fixture'
+          git push origin HEAD:feat/shared-own-repo-healer-sync
