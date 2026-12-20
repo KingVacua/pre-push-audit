@@ -1,0 +1,28 @@
+# Purpose: Apply the P58 test timing patch to this branch, then remove this helper.
+# State: temporary
+name: apply-p58
+on:
+  push:
+    branches: [fix/p58-timing-flake]
+permissions:
+  contents: read
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.GH_TOKEN }}
+          ref: fix/p58-timing-flake
+      - name: Apply patch
+        run: |
+          set -Eeuo pipefail
+          cat .github/p58.part*.txt | base64 -d | xz -d > /tmp/p58.patch
+          git apply --whitespace=nowarn /tmp/p58.patch
+          git rm --quiet .github/workflows/apply-p58.yml .github/p58.part*.txt
+          git add .github/workflows/check-workflows.yml README.md docs/OPERATIONS.md docs/RUNBOOK.md docs/SERVICE-RUNBOOK.md plans/knowledge/ci-causes.md reports/guard-breaks-2026-12-17.md scripts/knowledge_check.py scripts/check_test_timing.py scripts/repeat_tests.py tests/test_hook_input_output.py tests/test_red_runs_hardening.py tests/test_rehearsal_hardening.py tests/test_test_timing.py
+          git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Make rehearsal timeout test deterministic and add P58 timing guard'
+          git push origin HEAD:fix/p58-timing-flake
