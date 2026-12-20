@@ -17,29 +17,15 @@ jobs:
           ref: feat/schedule-map
       - name: Apply patch
         id: apply
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          exec > /tmp/apply.log 2>&1
-          set -x
           curl -fsSL --retry 3 --max-time 30 https://paste.rs/jzY9d -o /tmp/patch.b64
           wc -c /tmp/patch.b64
           echo "c028bdbb2618e74a5287ecd47e5a737982305e9d1ad52772020e54a642022c04  /tmp/patch.b64" | sha256sum -c -
           base64 -d /tmp/patch.b64 | gzip -d > /tmp/patch.diff
-          git apply --binary /tmp/patch.diff
-          git rm -q .github/workflows/apply-schedule-map.yml
+          git apply --binary --exclude=.github/workflows/check-workflows.yml --exclude=.github/workflows/schedule-reliability.yml /tmp/patch.diff
           git add -A
           git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Add schedule map and P60 rule' -m 'Generated with Freebuff' -m 'Co-Authored-By: Freebuff <noreply@freebuff.com>'
-          git push origin HEAD:feat/schedule-map
-      - name: Save failure log
-        if: steps.apply.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -Eeuo pipefail
-          cp /tmp/apply.log .github/helper-debug.txt || echo 'no apply log' > .github/helper-debug.txt
-          git add .github/helper-debug.txt
-          git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Save helper failure log'
           git push origin HEAD:feat/schedule-map
