@@ -1,0 +1,6 @@
+{
+  "error": {
+    "path": "/repos/KingVacua/Fixture/tarball",
+    "message": "HTTP 500 on GET /repos/KingVacua/Fixture/tarball"
+  }
+}
