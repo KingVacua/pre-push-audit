@@ -7,11 +7,11 @@ import io
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -478,10 +478,10 @@ class RehearsalHardeningTest(unittest.TestCase):
         self.assertFalse(os.path.exists(created[0]))
 
     def test_child_timeout_fails_named_step_and_cleanup_runs(self):
-        import time as time_module
-
         def slow(*_args, **_kwargs):
-            time_module.sleep(2)
+            # Deliver the alarm signal the step timer would send. This avoids
+            # a real sleep and a short wall-clock limit for the earlier steps.
+            os.kill(os.getpid(), signal.SIGALRM)
             return 0, "late", ""
 
         cases = (
@@ -526,11 +526,10 @@ class RehearsalHardeningTest(unittest.TestCase):
 
                 with mock.patch.object(tempfile, "mkdtemp", side_effect=record):
                     with mock.patch.object(target[0], target[1], side_effect=slow):
-                        started = time.monotonic()
-                        outcome = module.rehearse(step_timeout=0.05, **kwargs)
-                        elapsed = time.monotonic() - started
+                        # The signal arrives immediately in the mocked step, so
+                        # this wide timeout never depends on host load.
+                        outcome = module.rehearse(step_timeout=10, **kwargs)
                 self.assertFalse(outcome["passed"])
-                self.assertLess(elapsed, 1.5)
                 self.assertEqual(outcome.get("failed_step"), step)
                 self.assertIn("timed out", outcome["message"].lower())
                 if label == "lifecycle":

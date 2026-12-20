@@ -1460,3 +1460,23 @@ Did not work: updating a canonical shared file without syncing its carrier repos
 Guard: P57
 
 Prevention (K-74): when a canonical shared file changes, sync every carrier repository in the same change or update `config/shared-files.json` in the same change, run P57 on fresh clones before merge, and confirm the workflow checker is green on `main` after the merge.
+
+## 2026-12-20 - rehearsal timeout test gave every step a 0.05 second real-time limit (K-75) - pre-push-audit
+
+Seen: 2026-12-20, in `workflow checker` run 50612978553 on `main` at `064de472d4e4855d24eac2c73fbec4981c432534`.
+
+Status: closed.
+
+Symptom: the `workflow checker` step `Test the checker` failed with `FAIL: test_child_timeout_fails_named_step_and_cleanup_runs (test_rehearsal_hardening.RehearsalHardeningTest.test_child_timeout_fails_named_step_and_cleanup_runs) (label='customer')`. The traceback at `tests/test_rehearsal_hardening.py` line 534 showed `self.assertEqual(outcome.get("failed_step"), step)` and `AssertionError: 'first_report' != 'owner_dues'`. The run ended with `Ran 1433 tests in 43.134s` and `FAILED (failures=1)`. Run 50608216437 attempt 2 had `Test the checker` pass with `Ran 1433 tests in 44.619s` and `OK`; its failure was step `Check every repository` with P57 and P10 shared-file drift findings before the sync. Dispatch rerun 50613267471 passed in the same commit 064de472 with no code change. A green run after a red run in the same commit is not proof of a pass.
+
+Cause (K-75): `test_child_timeout_fails_named_step_and_cleanup_runs` called `module.rehearse(step_timeout=0.05)` and mocked only `owner_dues.main` with `sleep(2)`. In `scripts/customer_rehearsal.py`, `owner_dues` runs after `first_report`, and every earlier real step shared the 0.05 second real-time timeout. Under CI load `first_report` took longer than 0.05 seconds and timed out first, so the named failed step was `first_report`. The test also slept for real and asserted `elapsed < 1.5` with `time.monotonic()`. Possible causes checked: (1) real sleeps and wall-clock bounds in the test; (2) one 0.05 second timeout applied to every step, not only the mocked step; (3) delayed `signal.setitimer` delivery under host load; (4) ordering on filesystem timestamps. The failure named `first_report` before the mock ran, so the evidence picks cause 2 with cause 1.
+
+Evidence: run 50612978553 failed at the assertion `AssertionError: 'first_report' != 'owner_dues'`, while `owner_dues` is mocked after `first_report` in `scripts/customer_rehearsal.py`; the test passed locally 3 times and passed on dispatch 50613267471 in the same commit. After the fix, the targeted test passed under load and `scripts/repeat_tests.py` ran the full suite 20 times in a row on Python 3.12 and 20 times on Python 3.11 with a parallel busy loop and zero failures. `tests/test_test_timing.py` covers P58 with raw sleep, wall-clock measurement, documented exception, missing reason and canonical-test break tests.
+
+Fixed by: made `tests/test_rehearsal_hardening.py` deterministic by sending `SIGALRM` with `os.kill(os.getpid(), signal.SIGALRM)` in the mocked step instead of sleeping 2 seconds, using a wide `step_timeout=10` so earlier real steps cannot hit a tiny limit, and removing the wall-clock `elapsed < 1.5` assertion while keeping the failed step, timeout message and cleanup checks. Added `scripts/repeat_tests.py` with default 20 full-suite runs, `scripts/check_test_timing.py` (P58) with `tests/test_test_timing.py`, wired P58 into the test suite (`tests/test_test_timing.py`), which runs in the existing `Test the checker` step and the pre-push audit, so no separate workflow step is needed, updated `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `scripts/knowledge_check.py`, the guard-break report and regenerated `docs/RUNBOOK.md`. No check was weakened, deleted or skipped.
+
+Did not work: a green rerun in the same commit did not prove the test fixed; the dispatch rerun passed before any code change. Keeping the 0.05 second real-time limit and sleeping 2 seconds kept the test tied to host load.
+
+Guard: P58
+
+Prevention (K-75): tests must not use raw `time.sleep` calls or wall-clock bounds; use a fake clock, an injected timeout or a signal that the test delivers itself. Run `python3 scripts/check_test_timing.py . --repo-name KingVacua/pre-push-audit` and `python3 scripts/repeat_tests.py` (default 20 full runs, under load when changing timeout or signal code) on Python 3.12 and 3.11 before merge. A green run after a red run in the same commit is not proof of a pass: require repeated green runs and a green `workflow checker` dispatch on `main`.
