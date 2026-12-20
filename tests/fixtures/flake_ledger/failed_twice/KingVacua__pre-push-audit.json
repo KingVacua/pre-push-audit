@@ -1,0 +1,71 @@
+{
+  "repo": "KingVacua/pre-push-audit",
+  "runs": [
+    {
+      "id": 403,
+      "name": "workflow checker",
+      "path": ".github/workflows/check-workflows.yml",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "head_branch": "main",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "created_at": "2026-12-20T10:10:00Z",
+      "run_started_at": "2026-12-20T10:10:00Z",
+      "html_url": "https://github.com/KingVacua/pre-push-audit/actions/runs/403"
+    },
+    {
+      "id": 402,
+      "name": "workflow checker",
+      "path": ".github/workflows/check-workflows.yml",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "failure",
+      "head_branch": "main",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "created_at": "2026-12-20T10:05:00Z",
+      "run_started_at": "2026-12-20T10:05:00Z",
+      "html_url": "https://github.com/KingVacua/pre-push-audit/actions/runs/402"
+    },
+    {
+      "id": 401,
+      "name": "workflow checker",
+      "path": ".github/workflows/check-workflows.yml",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "failure",
+      "head_branch": "main",
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "created_at": "2026-12-20T10:00:00Z",
+      "run_started_at": "2026-12-20T10:00:00Z",
+      "html_url": "https://github.com/KingVacua/pre-push-audit/actions/runs/401"
+    }
+  ],
+  "jobs": {
+    "401": [
+      {
+        "id": 9004,
+        "name": "check",
+        "status": "completed",
+        "conclusion": "failure",
+        "started_at": "2026-12-20T10:00:11Z",
+        "completed_at": "2026-12-20T10:00:11Z"
+      }
+    ],
+    "402": [
+      {
+        "id": 9005,
+        "name": "check",
+        "status": "completed",
+        "conclusion": "failure",
+        "started_at": "2026-12-20T10:00:11Z",
+        "completed_at": "2026-12-20T10:00:11Z"
+      }
+    ]
+  },
+  "logs": {
+    "9004": "2026-12-20T10:00:01.0000000Z \u001b[36;1mpython3 -m unittest discover -s tests -v\u001b[0m\n2026-12-20T10:00:02.0000000Z test_fast (test_example.ExampleTest.test_fast) ... ok\n2026-12-20T10:00:03.0000000Z test_slow_check (test_example.ExampleTest.test_slow_check) ... FAIL\n2026-12-20T10:00:04.0000000Z ======================================================================\n2026-12-20T10:00:04.0000000Z FAIL: test_slow_check (test_example.ExampleTest.test_slow_check) (label='customer')\n2026-12-20T10:00:04.0000000Z ----------------------------------------------------------------------\n2026-12-20T10:00:04.0000000Z Traceback (most recent call last):\n2026-12-20T10:00:04.0000000Z   File \"tests/test_example.py\", line 12, in test_slow_check\n2026-12-20T10:00:04.0000000Z     self.assertEqual(1, 2)\n2026-12-20T10:00:04.0000000Z AssertionError: 1 != 2\n2026-12-20T10:00:04.0000000Z ----------------------------------------------------------------------\n2026-12-20T10:00:04.0000000Z Ran 2 tests in 0.010s\n2026-12-20T10:00:04.0000000Z FAILED (failures=1)\n",
+    "9005": "2026-12-20T10:00:01.0000000Z \u001b[36;1mpython3 -m unittest discover -s tests -v\u001b[0m\n2026-12-20T10:00:02.0000000Z test_fast (test_example.ExampleTest.test_fast) ... ok\n2026-12-20T10:00:03.0000000Z test_slow_check (test_example.ExampleTest.test_slow_check) ... FAIL\n2026-12-20T10:00:04.0000000Z ======================================================================\n2026-12-20T10:00:04.0000000Z FAIL: test_slow_check (test_example.ExampleTest.test_slow_check) (label='customer')\n2026-12-20T10:00:04.0000000Z ----------------------------------------------------------------------\n2026-12-20T10:00:04.0000000Z Traceback (most recent call last):\n2026-12-20T10:00:04.0000000Z   File \"tests/test_example.py\", line 12, in test_slow_check\n2026-12-20T10:00:04.0000000Z     self.assertEqual(1, 2)\n2026-12-20T10:00:04.0000000Z AssertionError: 1 != 2\n2026-12-20T10:00:04.0000000Z ----------------------------------------------------------------------\n2026-12-20T10:00:04.0000000Z Ran 2 tests in 0.010s\n2026-12-20T10:00:04.0000000Z FAILED (failures=1)\n"
+  },
+  "issues": []
+}
