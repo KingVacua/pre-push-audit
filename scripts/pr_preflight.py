@@ -16,7 +16,9 @@ and are applied to a fresh clone of main. A patch conflict is reported, not
 treated as clean. Only paths the canonical checker reads (workflows, config,
 shared files, scripts, tests and hooks) are applied when a pull request touches
 workflow or config files; a pull request with no workflow or config change is
-reported as no workflow or config change and adds no finding.
+reported as no workflow or config change and adds no finding. Schedule clashes
+are checked directly with `schedule_map.scan_local_repo`, the shared cron
+expansion and clash code that rule P60 uses.
 
 The all-repositories mode keeps one issue in this repository, titled
 `Open pull request preflight findings`, updated in place. Each open pull request
@@ -57,6 +59,7 @@ sys.path.insert(0, HERE)
 import ecosystem_report  # noqa: E402
 import open_repeat_issues  # noqa: E402
 import report_safety as safety  # noqa: E402
+import schedule_map  # noqa: E402
 
 DEFAULT_CONTRACT = os.path.join(CANONICAL_ROOT, "contract", "contract.json")
 DEFAULT_ISSUE_REPO = "KingVacua/pre-push-audit"
@@ -601,6 +604,68 @@ def new_findings(baseline, scratch):
     return out
 
 
+def schedule_key(clash):
+    """Return the stable identity of one schedule clash."""
+    return (
+        clash["minute"],
+        clash["file_a"],
+        clash["file_b"],
+        tuple(clash["crons_a"]),
+        tuple(clash["crons_b"]),
+    )
+
+
+def new_schedule_findings(before, after, repo, number):
+    """Return plain P60 lines for schedule problems this PR adds or moves.
+
+    Both scans come from `schedule_map.scan_local_repo()`, the shared cron
+    expansion and clash code used by rule P60. A clash already on fresh main
+    is not new; a PR that removes a clash adds no line; a PR that touches no
+    cron adds no line.
+    """
+    prefix = "%s#%s: P60 " % (repo, number)
+    base_errors = {
+        (error.get("file"), error.get("message"))
+        for error in before.get("parse_errors") or []
+    }
+    base_clashes = {
+        schedule_key(clash) for clash in before.get("clashes") or []
+    }
+    lines = []
+    for error in after.get("parse_errors") or []:
+        key = (error.get("file"), error.get("message"))
+        if key in base_errors:
+            continue
+        lines.append(
+            "%s%s cannot parse workflow schedule: %s"
+            % (prefix, error.get("file"), error.get("message"))
+        )
+    for clash in after.get("clashes") or []:
+        if schedule_key(clash) in base_clashes:
+            continue
+        crons_a = "; ".join(clash["crons_a"]) or "(none)"
+        crons_b = "; ".join(clash["crons_b"]) or "(none)"
+        lines.append(
+            "%s%s (cron: %s) and %s (cron: %s) clash at %s UTC"
+            % (
+                prefix,
+                clash["file_a"],
+                crons_a,
+                clash["file_b"],
+                crons_b,
+                clash["minute"],
+            )
+        )
+    unique = []
+    seen = set()
+    for line in lines:
+        if line in seen:
+            continue
+        seen.add(line)
+        unique.append(line)
+    return unique
+
+
 # --------------------------------------------------------------------------- #
 # Preflight one PR and scan
 # --------------------------------------------------------------------------- #
@@ -628,7 +693,12 @@ def preflight_pr(read_client, repo, pr, workspace, token="", clone_root=None, ca
         os.makedirs(os.path.dirname(base), exist_ok=True)
         clone_repository(repo, base, token=token, clone_root=clone_root)
         baseline = run_canonical(base, repo)
-        entry = {"root": base, "baseline": baseline}
+        schedule_baseline = schedule_map.scan_local_repo(base, repo)
+        entry = {
+            "root": base,
+            "baseline": baseline,
+            "schedule_baseline": schedule_baseline,
+        }
         if cache is not None:
             cache[repo] = entry
     scratch = tempfile.mkdtemp(prefix="pr-%s-" % number, dir=workspace)
@@ -637,9 +707,20 @@ def preflight_pr(read_client, repo, pr, workspace, token="", clone_root=None, ca
         shutil.copytree(entry["root"], scratch, symlinks=True)
         applied = apply_pr_changes(scratch, files, repo=repo, number=number)
         scratch_findings = run_canonical(scratch, repo)
+        schedule_scratch = schedule_map.scan_local_repo(scratch, repo)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
-    findings = [format_finding(item) for item in new_findings(entry["baseline"], scratch_findings)]
+    canonical_new = [
+        item
+        for item in new_findings(entry["baseline"], scratch_findings)
+        if item[2] != schedule_map.RULE
+    ]
+    findings = [format_finding(item) for item in canonical_new]
+    findings.extend(
+        new_schedule_findings(
+            entry["schedule_baseline"], schedule_scratch, repo, number
+        )
+    )
     return {
         "repo": repo,
         "number": number,
@@ -922,10 +1003,9 @@ def main(
                 rows.append(row)
         rows.sort(key=lambda item: (item["repo"], int(item["number"])))
         for row in rows:
+            prefix = "%s#%s: " % (row["repo"], row["number"])
             for finding in row.get("findings") or []:
-                print(
-                    "%s#%s: %s" % (row["repo"], row["number"], finding)
-                )
+                print(finding if finding.startswith(prefix) else prefix + finding)
         for error in errors:
             print("Scan error: %s" % error.get("message"))
         if not args.no_issue:

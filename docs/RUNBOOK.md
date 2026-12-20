@@ -66,7 +66,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: ecosystem schedule minute map missing before a pull request.
 - Check first: 1) Run `python3 scripts/schedule_map.py`. 2) Check `scripts/check_all.py`, `scripts/knowledge_check.py`.
 - Fix in GitHub web page: A workflow with a different day field still shares an `(hour, minute)` pair, so move it off every `:17`-style heartbeat minute too.
-- Fix in repo: `scripts/schedule_map.py`, `scripts/check_all.py`, `scripts/knowledge_check.py`, `docs/SCHEDULE-MAP.md` and 3 more in the entry
+- Fix in repo: `scripts/schedule_map.py`, `scripts/check_all.py`, `scripts/knowledge_check.py`, `docs/SCHEDULE-MAP.md` and 4 more in the entry
 - Can it wait: ask Buffy
 
 ## Fixes that need a code change

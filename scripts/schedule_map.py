@@ -21,6 +21,8 @@ checks one local checkout without an API call; `scripts/check_all.py` uses
 
 P17 stays as it is. P17 checks scheduled workflows in a checkout, including
 the day fields; P60 adds the ecosystem-wide minute map and the before-PR view.
+`scripts/pr_preflight.py` calls `scan_local_repo()` from this file, so P60 and
+the preflight share the one `scan_repo()` cron expansion and clash function.
 
 Usage:
     python3 scripts/schedule_map.py [--contract contract/contract.json] [--json]
@@ -169,7 +171,11 @@ def schedules_from_doc(doc):
 
 
 def scan_repo(repo, files, read_errors=None):
-    """Build the schedule map for one repository from path -> bytes."""
+    """Build the schedule map for one repository from path -> bytes.
+
+    This is the one shared scan function: P60 and `scripts/pr_preflight.py`
+    both call it through `scan_local_repo()` (the API path calls it directly).
+    """
     parse_errors = list(read_errors or [])
     workflows = []
     for rel in sorted(files):

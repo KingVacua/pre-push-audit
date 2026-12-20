@@ -178,14 +178,79 @@ class PrPreflightTest(unittest.TestCase):
         self.assertIn("starts at the same minute", line)
         self.assertTrue(
             any(
-                "KingVacua/Fixture/.github/workflows/live-watch.yml:7: P60 " in line
-                and "audit-poll.yml" in line
+                line.startswith("KingVacua/Fixture#17: P60 ")
+                and ".github/workflows/audit-poll.yml" in line
+                and ".github/workflows/live-watch.yml" in line
                 and "07:30 UTC" in line
-                and "shared cron: */15 * * * *" in line
+                and "(cron: */15 * * * *) and" in line
+                and line.count("*/15 * * * *") == 2
                 for line in p60
             ),
             out,
         )
+
+    def test_pr_adds_one_schedule_clash_reports_repo_pr_files_minute_and_both_crons(self):
+        clone_root = self.make_clone_root("adds_schedule_clash")
+        code, out, err, _client = self.run_main(
+            [REPO, "22"], "adds_schedule_clash", clone_root=clone_root
+        )
+        self.assertEqual(code, 1, out + err)
+        lines = [line for line in out.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, out)
+        line = lines[0]
+        self.assertTrue(line.startswith("KingVacua/Fixture#22: P60 "), line)
+        self.assertIn(".github/workflows/live-watch.yml", line)
+        self.assertIn(".github/workflows/poll-report.yml", line)
+        self.assertIn("06:17 UTC", line)
+        self.assertIn("cron: 17 6 1 * *", line)
+        self.assertIn("cron: 17 6 15 * *", line)
+        self.assertIn("clash", line)
+        self.assertNotIn("Traceback", out + err)
+
+    def test_pr_fixes_schedule_clash_is_not_finding(self):
+        clone_root = self.make_clone_root("fixes_schedule_clash")
+        code, out, err, _client = self.run_main(
+            [REPO, "23"], "fixes_schedule_clash", clone_root=clone_root
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("no pull request finding", out)
+        self.assertNotIn("P60", out)
+        self.assertNotIn("clash", out)
+
+    def test_pr_moves_cron_to_free_minute_is_not_finding(self):
+        clone_root = self.make_clone_root("moves_cron_free")
+        code, out, err, _client = self.run_main(
+            [REPO, "24"], "moves_cron_free", clone_root=clone_root
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("no pull request finding", out)
+        self.assertNotIn("P60", out)
+        self.assertNotIn("clash", out)
+
+    def test_pr_touches_workflow_without_cron_is_unchanged(self):
+        clone_root = self.make_clone_root("touches_workflow_no_cron")
+        code, out, err, _client = self.run_main(
+            [REPO, "25"], "touches_workflow_no_cron", clone_root=clone_root
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("no pull request finding", out)
+        self.assertNotIn("P60", out)
+        self.assertNotIn("clash", out)
+
+    def test_pr_unparsable_cron_is_plain_line_without_crash(self):
+        clone_root = self.make_clone_root("unparsable_cron")
+        code, out, err, _client = self.run_main(
+            [REPO, "26"], "unparsable_cron", clone_root=clone_root
+        )
+        self.assertEqual(code, 1, out + err)
+        lines = [line for line in out.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, out)
+        line = lines[0]
+        self.assertTrue(line.startswith("KingVacua/Fixture#26: P60 "), line)
+        self.assertIn(".github/workflows/live-watch.yml", line)
+        self.assertIn("cannot parse workflow schedule", line)
+        self.assertIn("bad step '0' in minute field", line)
+        self.assertNotIn("Traceback", out + err)
 
     def test_clean_pr_exits_zero_and_reports_no_finding(self):
         clone_root = self.make_clone_root("clean_pr")
