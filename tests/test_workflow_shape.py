@@ -1,4 +1,4 @@
-"""Tests for rules P54 and P55: workflow path shape and repeated job commands."""
+"""Tests for rules P54, P55 and P64: workflow shape and self-check concurrency."""
 
 import contextlib
 import io
@@ -145,6 +145,67 @@ class WorkflowShapeTest(unittest.TestCase):
             self.repo, "KingVacua/Fixture", include_state=False, include_freshness=False
         )
         self.assertIn("P55", [finding[2] for finding in findings])
+
+    def self_check_text(self, cancel="false", keepalive_if="github.event.schedule == '7 4 1 * *'", keepalive_group="status-writers-main"):
+        return (
+            "name: self-check\n"
+            "on:\n"
+            "  schedule:\n"
+            "    - cron: '9,24,39,54 * * * *'\n"
+            "    - cron: '7 4 1 * *'\n"
+            "  workflow_dispatch:\n"
+            "permissions: {}\n"
+            "concurrency:\n"
+            "  group: self-check-${{ github.event.schedule || 'manual' }}\n"
+            "  cancel-in-progress: %s\n"
+            "jobs:\n"
+            "  check:\n"
+            "    if: github.event.schedule == '9,24,39,54 * * * *' || github.event_name == 'workflow_dispatch'\n"
+            "    runs-on: ubuntu-latest\n"
+            "    timeout-minutes: 5\n"
+            "    concurrency:\n"
+            "      group: status-writers-main\n"
+            "      cancel-in-progress: false\n"
+            "    steps:\n"
+            "      - run: echo ok\n"
+            "  keepalive:\n"
+            "    if: %s\n"
+            "    runs-on: ubuntu-latest\n"
+            "    timeout-minutes: 5\n"
+            "    concurrency:\n"
+            "      group: %s\n"
+            "      cancel-in-progress: false\n"
+            "    steps:\n"
+            "      - run: echo ok\n" % (cancel, keepalive_if, keepalive_group)
+        )
+
+    def test_self_check_cancel_in_progress_true_fails_p64(self):
+        self.write(".github/workflows/self-check.yml", self.self_check_text(cancel="true"))
+        findings = self.findings()
+        self.assertEqual(len(findings), 1)
+        label, _line, rule, message = findings[0]
+        self.assertEqual(label, "KingVacua/Fixture/.github/workflows/self-check.yml")
+        self.assertEqual(rule, "P64")
+        self.assertIn("cancel-in-progress", message)
+        self.assertIn("K-83", message)
+
+    def test_self_check_shared_job_group_on_dispatch_fails_p64(self):
+        self.write(
+            ".github/workflows/self-check.yml",
+            self.self_check_text(
+                keepalive_if="github.event.schedule == '7 4 1 * *' || github.event_name == 'workflow_dispatch'"
+            ),
+        )
+        findings = self.findings()
+        self.assertTrue(any(item[2] == "P64" for item in findings), findings)
+        self.assertTrue(
+            any("workflow_dispatch" in item[3] for item in findings), findings
+        )
+        self.assertTrue(any("K-83" in item[3] for item in findings), findings)
+
+    def test_self_check_clean_concurrency_passes_p64(self):
+        self.write(".github/workflows/self-check.yml", self.self_check_text())
+        self.assertEqual(self.findings(), [])
 
     def test_cli_exits_one_and_names_file_line_job(self):
         self.write_fixture("duplicate_command_bad.yml")

@@ -44,7 +44,9 @@ import workflow_text as check_workflows
 
 RULE_PATH = "P54"
 RULE_DUPLICATE = "P55"
+RULE_SELF_CHECK = "P64"
 CAUSE = "K-71"
+CAUSE_SELF_CHECK = "K-83"
 CONTRACT = os.path.join("contract", "contract.json")
 CODE_SUFFIXES = (
     ".py",
@@ -115,7 +117,7 @@ def label_of(rel, repo_name):
     return "%s/%s" % (repo_name, clean) if repo_name else clean
 
 
-def finding_tuple(rel, line, rule, message, repo_name):
+def finding_tuple(rel, line, rule, message, repo_name, cause=CAUSE):
     text = str(message).rstrip()
     if text.endswith("."):
         text = text[:-1]
@@ -123,12 +125,12 @@ def finding_tuple(rel, line, rule, message, repo_name):
         label_of(rel, repo_name),
         int(line),
         rule,
-        "%s (%s)." % (text, CAUSE),
+        "%s (%s)." % (text, cause),
     )
 
 
-def finding(rel, line, rule, message, repo_name):
-    label, number, rule_name, text = finding_tuple(rel, line, rule, message, repo_name)
+def finding(rel, line, rule, message, repo_name, cause=CAUSE):
+    label, number, rule_name, text = finding_tuple(rel, line, rule, message, repo_name, cause)
     return "%s:%d: %s %s" % (label, number, rule_name, text)
 
 
@@ -545,6 +547,89 @@ def _p55_findings(doc, rel, repo_name):
     return findings
 
 
+def _is_self_check_workflow(rel):
+    clean = rel.replace("\\", "/")
+    return clean == ".github/workflows/self-check.yml" or clean.endswith("/.github/workflows/self-check.yml")
+
+
+def _job_runs_on_dispatch(job):
+    raw = job.get("if")
+    if raw is None or not str(raw).strip():
+        return True
+    if _never_runs(raw):
+        return False
+    text = str(raw)
+    if "workflow_dispatch" in text:
+        if re.search(r"!=\s*['\"]workflow_dispatch['\"]", text) and "==" not in text:
+            return False
+        return True
+    if "github.event.schedule" in text:
+        return False
+    return True
+
+
+def _p64_findings(doc, rel, repo_name):
+    if not _is_self_check_workflow(rel):
+        return []
+    data = doc.data if isinstance(doc.data, dict) else {}
+    findings = []
+
+    def check_concurrency(block, path, owner):
+        if not isinstance(block, dict):
+            return
+        cancel = block.get("cancel-in-progress")
+        if cancel is not None and not _never_runs(cancel):
+            findings.append(
+                finding_tuple(
+                    rel,
+                    doc.line(tuple(path) + ("cancel-in-progress",)),
+                    RULE_SELF_CHECK,
+                    "self-check.yml concurrency on %s sets cancel-in-progress to %r; "
+                    "a cancelling concurrency setting can cancel a healer dispatch. "
+                    "Set cancel-in-progress: false" % (owner, cancel),
+                    repo_name,
+                    CAUSE_SELF_CHECK,
+                )
+            )
+
+    check_concurrency(data.get("concurrency"), ("concurrency",), "workflow")
+    jobs = data.get("jobs") if isinstance(data.get("jobs"), dict) else {}
+    groups = {}
+    for job_name, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
+        block = job.get("concurrency")
+        check_concurrency(block, ("jobs", job_name, "concurrency"), "job '%s'" % job_name)
+        if isinstance(block, dict) and block.get("group") is not None:
+            group = str(block.get("group")).strip()
+            groups.setdefault(group, []).append(
+                (
+                    job_name,
+                    _job_runs_on_dispatch(job),
+                    doc.line(("jobs", job_name, "concurrency", "group")),
+                )
+            )
+    for group, entries in groups.items():
+        dispatch_jobs = [entry for entry in entries if entry[1]]
+        if len(dispatch_jobs) < 2:
+            continue
+        names = ", ".join("'%s'" % entry[0] for entry in dispatch_jobs)
+        findings.append(
+            finding_tuple(
+                rel,
+                dispatch_jobs[1][2],
+                RULE_SELF_CHECK,
+                "jobs %s share concurrency group '%s' and both can run on "
+                "workflow_dispatch; GitHub cancels one pending job and marks the run "
+                "cancelled. Gate all but one job to its schedule event or use a "
+                "separate group" % (names, group),
+                repo_name,
+                CAUSE_SELF_CHECK,
+            )
+        )
+    return findings
+
+
 def _workflow_findings(root, repo_name):
     root = os.path.abspath(root)
     findings = []
@@ -560,6 +645,7 @@ def _workflow_findings(root, repo_name):
         try:
             findings.extend(_p54_findings(doc, rel, repo_name, has_code))
             findings.extend(_p55_findings(doc, rel, repo_name))
+            findings.extend(_p64_findings(doc, rel, repo_name))
         except Exception as error:  # noqa: BLE001 - one bad file must not stop the rest
             findings.append(
                 finding_tuple(
@@ -575,7 +661,7 @@ def _workflow_findings(root, repo_name):
 
 
 def check_findings(root, repo_name=""):
-    """Return every P54 and P55 finding in one checkout as tuples."""
+    """Return every P54, P55 and P64 finding in one checkout as tuples."""
     root = os.path.abspath(root)
     findings = _workflow_findings(root, repo_name)
     unique, seen = [], set()
@@ -625,7 +711,7 @@ def find_clone(clones, repo_name):
 
 def main(argv=None):
     parser = check_workflows.PlainArgumentParser(
-        description="Check workflow path filters and repeated commands (P54, P55)."
+        description="Check workflow path filters, repeated commands and self-check concurrency (P54, P55, P64)."
     )
     parser.add_argument("root", nargs="?", default=".", help="root of the repository to check")
     parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")

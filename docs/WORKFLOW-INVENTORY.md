@@ -135,10 +135,15 @@ and `.github/self-check/heal_missed_schedules.py` copy from
 `config/shared-files.json`. The workflow runs at :01 and :31 UTC, minutes that no
 other scheduled workflow uses in the seven self-check repositories, and calls
 `heal_missed_schedules.py --own-repo`. It heals only its own repository, never
-dispatches itself, skips jobs inside their expected gap, keeps the 60-minute
-cooldown in `status/heal.json`, supports `workflow_dispatch` with `dry_run`, and
-updates one `Missed schedule healing` issue in place. Rule P63 fails a repository
-that carries `self-check.yml` without `heal-schedules.yml`, or whose healer cron
-shares a UTC minute with any other workflow in that repository. The old
+dispatches itself, skips jobs inside their expected gap, skips a workflow whose
+newest main run is `queued`, `in_progress` or another active status, keeps the
+60-minute cooldown in `status/heal.json`, supports `workflow_dispatch` with
+`dry_run`, and updates one `Missed schedule healing` issue in place. Rule P63
+fails a repository that carries `self-check.yml` without `heal-schedules.yml`,
+or whose healer cron shares a UTC minute with any other workflow in that
+repository. Rule P64 fails a self-check workflow with a cancelling
+`cancel-in-progress` value or two jobs that can both run on `workflow_dispatch`
+sharing a job concurrency group; the `keepalive` job runs only on its monthly
+schedule so a healer dispatch runs only `check`. The old
 cross-repo self-check mode of `heal_missed_schedules.py` stays in place for the
 step inside `self-check.yml`.
