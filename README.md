@@ -152,6 +152,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/make_runbook.py` | Generates `docs/RUNBOOK.md` from `plans/knowledge/ci-causes.md` |
 | `scripts/runbook_check.py` | Runbook drift guard: every K entry covered, no stale entries, no blank lines |
 | `docs/RUNBOOK.md` | Generated one-page response guide; do not edit by hand |
+| `docs/audits/secrets-and-permissions.md` | Secrets and permissions audit across all 18 repos on 2026-12-21: history secret-shape matches, workflow permissions, read-only settings and tracked files |
 | `scripts/contract.py` | Repo contract: what each repo needs, when to write it, who writes it |
 | `contract/contract.json` | The one list of needs per repo, and the templates for each file |
 | `contract/templates/` | The exact text of each file a tool may write |
