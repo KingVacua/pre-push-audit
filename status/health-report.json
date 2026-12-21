@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-21T16:03:37Z",
+  "changed_at": "2026-12-21T20:13:41Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -19,18 +19,27 @@
     {
       "repo": "KingVacua/Orca",
       "state": "ok",
-      "checked_at": "2026-12-21T07:27:05Z",
+      "checked_at": "2026-12-21T17:11:56Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "ffabbed",
+        "sha": "40e65b1",
         "conclusion": "in_progress",
-        "started_at": "2026-12-21T07:26:55Z"
+        "started_at": "2026-12-21T17:11:45Z"
       },
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": []
+      "skipped": [
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        }
+      ]
     },
     {
       "repo": "KingVacua/StepOne",
@@ -40,69 +49,48 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2026-12-21T11:43:33Z",
+      "checked_at": "2026-12-21T16:47:25Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "00ba978",
+        "sha": "9810bb4",
         "conclusion": "in_progress",
-        "started_at": "2026-12-21T11:43:23Z"
+        "started_at": "2026-12-21T16:47:13Z"
       },
       "failed": [],
-      "late": [
-        {
-          "workflow": "heal missed schedules",
-          "file": "heal-schedules.yml",
-          "last": "2026-12-21T06:59:20Z",
-          "reason": "quiet for 284 minutes"
-        }
-      ],
+      "late": [],
       "healed": [],
       "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval",
       "state": "ok",
-      "checked_at": "2026-12-21T07:32:40Z",
+      "checked_at": "2026-12-21T17:10:51Z",
       "maintenance": false,
       "newest": {
-        "workflow": "BOOK-VACUA adaptive operations",
-        "sha": "0fbc85c",
+        "workflow": "self-check",
+        "sha": "6fea82a",
         "conclusion": "in_progress",
-        "started_at": "2026-12-21T07:32:29Z"
+        "started_at": "2026-12-21T17:10:39Z"
       },
       "failed": [],
-      "late": [
-        {
-          "workflow": "CI incident reporting",
-          "file": "ci-response-events.yml",
-          "last": "2026-12-21T06:58:29Z",
-          "reason": "quiet for 34 minutes"
-        }
-      ],
+      "late": [],
       "healed": [],
       "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-21T16:03:11Z",
+      "checked_at": "2026-12-21T16:37:11Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "8576c66",
+        "sha": "68e9229",
         "conclusion": "in_progress",
-        "started_at": "2026-12-21T16:02:58Z"
+        "started_at": "2026-12-21T16:36:54Z"
       },
       "failed": [],
-      "late": [
-        {
-          "workflow": "heal missed schedules",
-          "file": "heal-schedules.yml",
-          "last": "2026-12-21T06:51:02Z",
-          "reason": "quiet for 552 minutes"
-        }
-      ],
+      "late": [],
       "healed": [],
       "skipped": [
         {
@@ -129,18 +117,23 @@
     {
       "repo": "KingVacua/automations",
       "state": "ok",
-      "checked_at": "2026-12-21T07:37:42Z",
+      "checked_at": "2026-12-21T17:13:49Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "42e3879",
+        "sha": "1adb41b",
         "conclusion": "in_progress",
-        "started_at": "2026-12-21T07:37:30Z"
+        "started_at": "2026-12-21T17:13:40Z"
       },
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": []
+      "skipped": [
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        }
+      ]
     },
     {
       "repo": "KingVacua/db-hygiene-audit",
@@ -155,13 +148,13 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-21T16:03:13Z",
+      "checked_at": "2026-12-21T16:47:57Z",
       "maintenance": false,
       "newest": {
-        "workflow": "live breaks",
-        "sha": "bc71bca",
-        "conclusion": "queued",
-        "started_at": "2026-12-21T16:03:08Z"
+        "workflow": "self-check",
+        "sha": "98cc236",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-21T16:47:43Z"
       },
       "failed": [],
       "late": [
@@ -188,6 +181,12 @@
           "file": "flake-ledger.yml",
           "last": null,
           "reason": "no run on main"
+        },
+        {
+          "workflow": "uptime",
+          "file": "heartbeat.yml",
+          "last": "2026-12-21T16:03:05Z",
+          "reason": "quiet for 44 minutes"
         },
         {
           "workflow": "learn-causes",
@@ -244,25 +243,30 @@
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-21T09:39:07Z",
+      "checked_at": "2026-12-21T19:28:13Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "bdf941e",
+        "sha": "8ba2e06",
         "conclusion": "in_progress",
-        "started_at": "2026-12-21T09:38:58Z"
+        "started_at": "2026-12-21T19:27:51Z"
       },
       "failed": [],
       "late": [
         {
           "workflow": "heal missed schedules",
           "file": "heal-schedules.yml",
-          "last": "2026-12-21T06:42:58Z",
-          "reason": "quiet for 176 minutes"
+          "last": "2026-12-21T16:29:50Z",
+          "reason": "quiet for 178 minutes"
         }
       ],
       "healed": [],
-      "skipped": []
+      "skipped": [
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        }
+      ]
     },
     {
       "repo": "KingVacua/vacua-inbox",
