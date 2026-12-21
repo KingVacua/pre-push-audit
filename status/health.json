@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-21T16:03:13Z",
+  "changed_at": "2026-12-21T16:47:57Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "live breaks",
-        "sha": "bc71bca",
-        "conclusion": "queued",
-        "started_at": "2026-12-21T16:03:08Z"
+        "workflow": "self-check",
+        "sha": "98cc236",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-21T16:47:43Z"
       },
       "late": [
         {
@@ -39,6 +39,12 @@
           "file": "flake-ledger.yml",
           "last": null,
           "reason": "no run on main"
+        },
+        {
+          "workflow": "uptime",
+          "file": "heartbeat.yml",
+          "last": "2026-12-21T16:03:05Z",
+          "reason": "quiet for 44 minutes"
         },
         {
           "workflow": "learn-causes",
@@ -92,7 +98,7 @@
       "failed": [],
       "healed": [],
       "skipped": [],
-      "checked_at": "2026-12-21T16:03:13Z",
+      "checked_at": "2026-12-21T16:47:57Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
