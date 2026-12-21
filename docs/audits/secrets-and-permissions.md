@@ -141,4 +141,4 @@ Cause: permissions and ignore rules were left to template drift, so generated st
 2. Settings: decide whether to enable Dependabot alerts (disabled on all 18) and code scanning (never run on all 18).
 3. Branch protection: decide whether `main` should require reviews/checks (currently `protected=false`, rules `[]` on all 18).
 4. Fork PRs: confirm `first_time_contributors` approval is wanted; no `pull_request_target` workflows exist.
-5. Tracked state: decide whether the 23 tracked status/state/ledger files (and two VI ledgers) should stay in git or be untracked/moved; no deletions were made.
+5. Tracked state: decide whether the 23 tracked status/state/ledger files (21 status/state files plus 2 VacuaInterval ledgers) should stay in git or be untracked/moved; no deletions were made.
