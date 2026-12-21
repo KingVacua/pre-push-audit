@@ -228,7 +228,7 @@ class SharedDriftTest(unittest.TestCase):
             "pre-push-hook": (18, "hooks/pre-push-audit.sh"),
             "installer": (18, "install.sh"),
             "config-example": (18, ".pre-push-audit.conf.example"),
-            "workflow-checker": (2, "scripts/check_workflows.py"),
+            "workflow-checker": (4, "scripts/check_workflows.py"),
             "template-checker": (4, ".github/self-check/check_template.py"),
             "self-check-script": (7, "scripts/self_check.py"),
             "heal-script": (7, "scripts/heal_missed_schedules.py"),

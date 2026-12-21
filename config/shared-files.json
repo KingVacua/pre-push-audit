@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "about": "Shared files that are copies of a canonical file in KingVacua/pre-push-audit. Every repo in repos must carry copy byte for byte, or render it from template when compare is render. Rule P57 checks this table; P10, P21 and P22 keep their own checks.",
+  "about": "Shared files that are copies of a canonical file in KingVacua/pre-push-audit. Every repo in repos must carry copy byte for byte, or render it from template when compare is render. Rule P57 checks this table; P65 also reads this table; P10, P21 and P22 keep their own checks.",
   "canonical_repo": "KingVacua/pre-push-audit",
   "files": [
     {
@@ -92,7 +92,9 @@
       "compare": "exact",
       "repos": [
         "KingVacua/StepOne",
-        "KingVacua/pre-push-audit"
+        "KingVacua/my-device",
+        "KingVacua/pre-push-audit",
+        "KingVacua/vacua-inbox"
       ]
     },
     {

@@ -1,11 +1,22 @@
 #!/usr/bin/env python3
-"""Compare every repository with the shared-files table (rule P57).
+"""Compare every repository with the shared-files table (rules P57 and P65).
 
 Usage:
     python3 scripts/check_shared_drift.py <repo-root> [--repo-name owner/name]
         [--table PATH] [--canonical-dir DIR] [--contract PATH]
     python3 scripts/check_shared_drift.py <canonical-root> --clones clones
         [--table PATH] [--canonical-dir DIR] [--contract PATH]
+    python3 scripts/check_shared_drift.py <canonical-root> --clones clones --p65
+        [--repo-name owner/name] [--table PATH] [--canonical-dir DIR] [--contract PATH]
+
+Rule P65 checks every contract repository that has a file at every path in
+`config/shared-files.json`, not only the repositories listed under that entry.
+It compares bytes exactly with canonical `KingVacua/pre-push-audit` main, or
+renders the templated `.github/workflows/self-check.yml`, fails with repository,
+path and byte difference when a copy differs, and fails when a repository has an
+existing copy at a shared path but is not listed under that entry. It reports
+only, never edits another repository, and prints one summary line, for example
+`ok (18 repos, 94 copies, 0 drift)`.
 
 The rule is P57. The table `config/shared-files.json` lists every file that is
 shared between repositories, its canonical path in KingVacua/pre-push-audit,
@@ -53,6 +64,8 @@ import check_workflows
 
 RULE = "P57"
 CAUSE = "K-73"
+RULE_P65 = "P65"
+CAUSE_P65 = "K-84"
 TABLE = os.path.join("config", "shared-files.json")
 CONTRACT = os.path.join("contract", "contract.json")
 MAX_TABLE_BYTES = 256 * 1024
@@ -80,9 +93,11 @@ def label_of(rel, repo_name):
     return "%s/%s" % (repo_name, clean) if repo_name else clean
 
 
-def finding_tuple(rel, line, message, repo_name):
+def finding_tuple(rel, line, message, repo_name, rule=None, cause=None):
     text = " ".join(str(message).split())
-    return (label_of(rel, repo_name), int(line), RULE, "%s (%s)." % (text.rstrip("."), CAUSE))
+    rule = RULE if rule is None else rule
+    cause = CAUSE if cause is None else cause
+    return (label_of(rel, repo_name), int(line), rule, "%s (%s)." % (text.rstrip("."), cause))
 
 
 def finding(rel, line, message, repo_name):
@@ -499,6 +514,182 @@ def _check_unlisted(root, repo_name, entries, canonical_repo, canonical_hashes, 
     return findings
 
 
+def _p65_finding_tuple(rel, line, message, repo_name):
+    return finding_tuple(rel, line, message, repo_name, rule=RULE_P65, cause=CAUSE_P65)
+
+
+def failed_p65(error):
+    return (
+        "checker:1: %s the check itself failed (%s: %s). A run that fails is not a "
+        "clean run. Read the log and fix scripts/check_shared_drift.py (%s)."
+        % (RULE_P65, type(error).__name__, check_workflows.clean_text(error, 200), CAUSE_P65)
+    )
+
+
+def _as_p65_finding(item):
+    rel, line, _rule, message = item
+    return (rel, line, RULE_P65, message.replace("(%s)" % CAUSE, "(%s)" % CAUSE_P65))
+
+
+def _p65_compare_entry_repo(entry, root, repo_name, canonical_dir, canonical_cache, render_cache):
+    """Check one existing file at a table path in one repository (rule P65).
+
+    Returns (finding tuple or None, exists). A missing file is left to P57 and is
+    not a P65 failure: P65 checks every repository that has a file at the path.
+    """
+    rel = entry["copy"]
+    path = os.path.join(root, *rel.split("/"))
+    if not os.path.lexists(path):
+        return None, False
+    try:
+        mine = _read_bytes(path, root=root)
+    except FileNotFoundError:
+        return None, False
+    except ValueError as error:
+        message = "%s %s cannot be read (%s); P65 cannot compare the copy" % (
+            repo_name or "this repo", rel, error
+        )
+        return _p65_finding_tuple(rel, 1, message, repo_name), True
+    parts = []
+    line = 1
+    if entry["compare"] == "exact":
+        theirs, problem = _check_canonical(entry, canonical_dir, canonical_cache)
+        if problem:
+            parts.append(
+                "cannot be compared with canonical %s (%s)" % (entry["canonical"], problem)
+            )
+        elif mine != theirs:
+            line = first_different_line(mine, theirs)
+            difference = abs(len(mine) - len(theirs))
+            parts.append(
+                "differs from canonical KingVacua/pre-push-audit main %s by %d bytes "
+                "(%d bytes here, %d bytes there)"
+                % (entry["canonical"], difference, len(mine), len(theirs))
+            )
+    else:
+        template = entry.get("template", "scripts/self_check.py")
+        if template not in render_cache:
+            try:
+                render_cache[template] = (None, _render_template(template, canonical_dir))
+            except Exception as error:  # noqa: BLE001 - a bad template is a finding
+                render_cache[template] = (error, None)
+        problem, render = render_cache[template]
+        if problem is not None:
+            parts.append("cannot be rendered from %s (%s)" % (template, problem))
+        else:
+            try:
+                committed = mine.decode("utf-8")
+            except UnicodeDecodeError:
+                parts.append(
+                    "is not valid UTF-8 text; the render from %s cannot be checked" % template
+                )
+            else:
+                crons = CRON_RE.findall(committed)
+                if len(crons) != 2:
+                    parts.append(
+                        "must hold two cron lines, one for the self-check and one for the keepalive, "
+                        "and it holds %d; it must render from %s" % (len(crons), template)
+                    )
+                else:
+                    try:
+                        rendered = render(crons[0], crons[1])
+                    except Exception as error:  # noqa: BLE001 - a template crash is a finding
+                        parts.append(
+                            "cannot be rendered from %s (%s: %s)"
+                            % (template, type(error).__name__, error)
+                        )
+                    else:
+                        if not isinstance(rendered, str):
+                            parts.append(
+                                "render from %s returned %s, not text"
+                                % (template, type(rendered).__name__)
+                            )
+                        elif rendered != committed:
+                            rendered_bytes = rendered.encode("utf-8")
+                            line = first_different_line(committed, rendered)
+                            difference = abs(len(mine) - len(rendered_bytes))
+                            parts.append(
+                                "does not match the render from %s by %d bytes "
+                                "(%d bytes here, %d bytes rendered)"
+                                % (template, difference, len(mine), len(rendered_bytes))
+                            )
+    if repo_name not in entry["repos"]:
+        parts.append(
+            "exists in %s at shared-file path %s, but config/shared-files.json does not list %s under that entry"
+            % (repo_name or "this repo", rel, repo_name or "this repo")
+        )
+    if not parts:
+        return None, True
+    message = (
+        "%s %s %s. Sync through a PR after scripts/check_all.py <repo> "
+        "--repo-name KingVacua/<name> --skip-p26 passes"
+        % (repo_name or "this repo", rel, " and ".join(parts))
+    )
+    return _p65_finding_tuple(rel, line, message, repo_name), True
+
+
+def check_p65_clones(root, replicas, repo_name="", table_path=None, canonical_dir=None, contract_path=None):
+    """Return (findings, repos_checked, copies_checked) for rule P65."""
+    clones = os.path.abspath(replicas)
+    context, findings = _load_context(table_path, canonical_dir, contract_path)
+    findings = [_as_p65_finding(item) for item in findings]
+    if context is None:
+        return _dedupe(findings), 0, 0
+    entries, canonical_repo, table_abs, canonical_abs, contract_repos, canonical_hashes, canonical_paths = context
+    if contract_repos is None:
+        explicit = contract_path or os.path.join(canonical_abs, CONTRACT)
+        try:
+            contract_repos = set(contract_repos_from_file(explicit))
+        except SharedTableError as error:
+            findings.append(
+                _p65_finding_tuple(os.path.basename(explicit), 1, str(error), "")
+            )
+            return _dedupe(findings), 0, 0
+    if not os.path.isdir(clones):
+        findings.append(
+            _p65_finding_tuple(
+                os.path.basename(clones) or "clones",
+                1,
+                "clones folder %s does not exist; P65 must check every contract repository" % clones,
+                "",
+            )
+        )
+        return _dedupe(findings), 0, 0
+    targets = []
+    seen = set()
+    for listed in sorted(contract_repos):
+        clone = find_clone(clones, listed)
+        if clone is None:
+            findings.append(
+                _p65_finding_tuple(
+                    "clones",
+                    1,
+                    "%s has no checkout in %s; P65 checks every contract repository that has a file at a shared path"
+                    % (listed, clones),
+                    "",
+                )
+            )
+            continue
+        real = os.path.realpath(clone)
+        if real in seen:
+            continue
+        seen.add(real)
+        targets.append((clone, listed))
+    copies = 0
+    canonical_cache = {}
+    render_cache = {}
+    for target_root, target_name in targets:
+        for entry in entries:
+            finding, existed = _p65_compare_entry_repo(
+                entry, target_root, target_name, canonical_abs, canonical_cache, render_cache
+            )
+            if existed:
+                copies += 1
+            if finding is not None:
+                findings.append(finding)
+    return _dedupe(findings), len(targets), copies
+
+
 def _dedupe(findings):
     unique, seen = [], set()
     for item in findings:
@@ -635,6 +826,11 @@ def main(argv=None):
     parser.add_argument("--canonical-dir", default=None, help="path to the canonical repository root")
     parser.add_argument("--contract", default=None, help="path to contract.json (default <canonical-dir>/contract/contract.json)")
     parser.add_argument("--clones", default=None, help="also check every contract repo that has a checkout in this folder")
+    parser.add_argument(
+        "--p65",
+        action="store_true",
+        help="run rule P65 on every contract checkout in --clones and print one summary line",
+    )
     try:
         args = parser.parse_args(argv)
     except ValueError as error:
@@ -645,6 +841,34 @@ def main(argv=None):
         print("Error: %s: is not a directory" % args.root, file=sys.stderr)
         return 1
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
+    if args.p65:
+        if not args.clones:
+            print("Error: --p65 needs --clones DIR", file=sys.stderr)
+            return 2
+        try:
+            findings, repo_count, copy_count = check_p65_clones(
+                root, args.clones, repo_name=args.repo_name, table_path=args.table,
+                canonical_dir=args.canonical_dir, contract_path=args.contract,
+            )
+        except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
+            traceback.print_exc()
+            print(failed_p65(error))
+            print("drift")
+            return 1
+        for item in findings:
+            print(_format(item))
+        print(
+            "%s (%d %s, %d %s, %d drift)"
+            % (
+                "ok" if not findings else "drift",
+                repo_count,
+                "repo" if repo_count == 1 else "repos",
+                copy_count,
+                "copy" if copy_count == 1 else "copies",
+                len(findings),
+            )
+        )
+        return 1 if findings else 0
     try:
         if args.clones:
             findings = check_clones(

@@ -1,4 +1,4 @@
-# Purpose: Run the pre-push audit gates on every push and pull request.
+# Purpose: Run the pre-push audit gates on every push and pull request, and check shared-file drift P65 weekly and by hand.
 # State: live
 # Server-side copy of the pre-push audit — hardened workflow security
 # posture (SHA-pinned action, least-privilege token, bounded runtime,
@@ -8,6 +8,11 @@ name: pre-push audit
 on:
   push:
   pull_request:
+  schedule:
+    # Wednesday, 10:33 UTC. The minute 33 is unused in this repository, and the
+    # weekly shared-drift check clones the contract repositories read-only.
+    - cron: '33 10 * * 3'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -31,3 +36,32 @@ jobs:
 
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
+
+  shared-drift:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Clone the contract repositories
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/repo_list.py --contract contract/contract.json > repos.txt
+          mkdir -p clones
+          while read -r repo; do
+            [ -n "$repo" ] || continue
+            target="clones/${repo#*/}"
+            if ! git clone --depth 1 --quiet "https://github.com/${repo}.git" "$target"; then
+              echo "Clone failed for ${repo}. Every contract repository must be checked." >&2
+              exit 1
+            fi
+          done < repos.txt
+          echo "Repositories cloned: $(wc -l < repos.txt)"
+
+      - name: Check shared-file drift (P65)
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/check_shared_drift.py . --repo-name KingVacua/pre-push-audit --clones clones --table config/shared-files.json --canonical-dir . --contract contract/contract.json --p65
