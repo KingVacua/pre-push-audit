@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-21T22:55:55Z",
+  "changed_at": "2026-12-21T23:29:50Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "live breaks",
-        "sha": "825716c",
-        "conclusion": "queued",
-        "started_at": "2026-12-21T22:55:50Z"
+        "workflow": "self-check",
+        "sha": "6d43c4d",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-21T23:29:33Z"
       },
       "late": [
         {
@@ -39,6 +39,12 @@
           "file": "flake-ledger.yml",
           "last": null,
           "reason": "no run on main"
+        },
+        {
+          "workflow": "uptime",
+          "file": "heartbeat.yml",
+          "last": "2026-12-21T22:55:48Z",
+          "reason": "quiet for 34 minutes"
         },
         {
           "workflow": "learn-causes",
@@ -84,20 +90,14 @@
           "conclusion": "failure"
         }
       ],
-      "healed": [
-        {
-          "workflow": "schedule health",
-          "action": "rerun",
-          "run_id": 50907220009
-        }
-      ],
+      "healed": [],
       "skipped": [
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-21T22:55:55Z",
+      "checked_at": "2026-12-21T23:29:50Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
