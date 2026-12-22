@@ -1,154 +1,92 @@
 # Ecosystem report
 
-Generated: 2026-12-20 01:59 UTC
+Generated: 2026-12-22 17:42 UTC
 Repositories: 18 (read: 18, not read: 0)
-
-## KingVacua/pre-push-audit
-- Newest main run: success; commit 5af0dad; 2026-12-20 01:58 UTC; workflow money watchdog.
-- Failed runs on main in the last 7 days: 68 (.github/workflows/check-workflows.yml (1), pre-push audit (2), site payload drift (2), uptime (2), weekly-audit (1), workflow checker (60)).
-- API quota failures skipped on main in the last 7 days: 0.
-- P24 findings: 0.
-- P25 findings: 0.
-- Open Dependabot pull requests: 0.
-- Scheduled workflows running late: uptime (2026-12-20 01:15 UTC).
-
-## KingVacua/VacuaInterval-Canon
-- Newest main run: success; commit cc43348; 2026-12-20 01:58 UTC; workflow self-check.
-- Failed runs on main in the last 7 days: 1 (ci (1)).
-- API quota failures skipped on main in the last 7 days: 0.
-- P24 findings: 0.
-- P25 findings: 0.
-- Open Dependabot pull requests: 0.
-- Scheduled workflows running late: none.
-
-## KingVacua/automations
-- Newest main run: success; commit 50ae34f; 2026-12-20 01:45 UTC; workflow schedule.
-- Failed runs on main in the last 7 days: 6 (events (3), probe (1), schedule (2)).
-- API quota failures skipped on main in the last 7 days: 0.
-- P24 findings: 0.
-- P25 findings: 0.
-- Open Dependabot pull requests: 0.
-- Scheduled workflows running late: self-check (2026-12-19 23:32 UTC).
+- Flakes in the last 30 days: 2; repeats: 0; worst test: KingVacua/pre-push-audit test_rehearsal_hardening.RehearsalHardeningTest.test_child_timeout_fails_named_step_and_cleanup_runs (1).
 
 ## KingVacua/vacua-site
-- Newest main run: failure; commit a5064ca; 2026-12-20 01:17 UTC; workflow live watch.
-- Failed runs on main in the last 7 days: 5 (live watch (5)).
+- Newest main run: failure; commit 061cb7a; 2026-12-22 17:36 UTC; workflow store backup.
+- Failed runs on main in the last 7 days: 13 (live watch (10), store backup (3)).
 - API quota failures skipped on main in the last 7 days: 0.
 - P24 findings: 0.
 - P25 findings: 0.
 - Open Dependabot pull requests: 2.
-- Scheduled workflows running late: live watch (2026-12-20 01:17 UTC).
+- Scheduled workflows running late: audit poll (2026-12-22 15:48 UTC).
+
+## KingVacua/pre-push-audit
+- Newest main run: success; commit 539ebd9; 2026-12-22 17:27 UTC; workflow flake ledger.
+- Failed runs on main in the last 7 days: 54 (pr preflight (1), schedule health (8), self-check (2), site payload drift (2), weekly-audit (1), workflow checker (40)).
+- API quota failures skipped on main in the last 7 days: 0.
+- P24 findings: 0.
+- P25 findings: 0.
+- Open Dependabot pull requests: 0.
+- Scheduled workflows running late: heal missed schedules (2026-12-22 11:58 UTC), uptime (2026-12-22 16:26 UTC), live breaks (2026-12-22 14:54 UTC).
 
 ## KingVacua/Stocks-Financial
-- Newest main run: success; commit cfa36ce; 2026-12-20 00:53 UTC; workflow self-check.
-- Failed runs on main in the last 7 days: 3 (CI (3)).
+- Newest main run: success; commit e11852a; 2026-12-22 17:14 UTC; workflow heal missed schedules.
+- Failed runs on main in the last 7 days: 0.
 - API quota failures skipped on main in the last 7 days: 0.
 - P24 findings: 0.
 - P25 findings: 0.
 - Open Dependabot pull requests: 1.
-- Scheduled workflows running late: self-check (2026-12-20 00:53 UTC).
-
-## KingVacua/vacua-bridge
-- Newest main run: success; commit cda1677; 2026-12-20 00:11 UTC; workflow self-check.
-- Failed runs on main in the last 7 days: 7 (bridge-tests (7)).
-- API quota failures skipped on main in the last 7 days: 0.
-- P24 findings: 0.
-- P25 findings: 0.
-- Open Dependabot pull requests: 0.
-- Scheduled workflows running late: self-check (2026-12-20 00:11 UTC).
+- Scheduled workflows running late: heal missed schedules (2026-12-22 11:58 UTC).
 
 ## KingVacua/VacuaInterval
-- Newest main run: success; commit 85cdb1d; 2026-12-19 23:59 UTC; workflow Read-Write Governance Observer.
-- Failed runs on main in the last 7 days: 56 (Apollyon OPEN world writing batch (1), Apollyon read-only observer (2), BOOK-VACUA acceptance evidence (2), BOOK-VACUA adaptive operations (2), BOOK-VACUA canon gate (10), BOOK-VACUA coordinated CI (1), BOOK-VACUA ecosystem lint (7), BOOK-VACUA repair regression (1), BOOK-VACUA state drift (3), BOOK-VACUA visual asset audit (2), CI response package checks (7), Read-Write Governance Observer (2), pre-push audit (13), self-check (3)).
+- Newest main run: success; commit 3ad7539; 2026-12-22 16:39 UTC; workflow Read-Write Governance Observer.
+- Failed runs on main in the last 7 days: 0.
 - API quota failures skipped on main in the last 7 days: 0.
 - P24 findings: 0.
 - P25 findings: 0.
 - Open Dependabot pull requests: 0.
-- Scheduled workflows running late: BOOK-VACUA adaptive operations (2026-12-19 23:25 UTC), CI incident reporting (2026-12-19 23:24 UTC), Read-Write Governance Observer (2026-12-19 23:59 UTC), self-check (2026-12-19 23:30 UTC).
+- Scheduled workflows running late: BOOK-VACUA adaptive operations (2026-12-22 11:53 UTC), CI incident reporting (2026-12-22 11:59 UTC), heal missed schedules (2026-12-22 11:57 UTC), Read-Write Governance Observer (2026-12-22 16:39 UTC), self-check (2026-12-22 12:01 UTC).
 
-## KingVacua/Orca
-- Newest main run: success; commit e18c1fc; 2026-12-19 23:13 UTC; workflow self-check.
-- Failed runs on main in the last 7 days: 16 (Apollyon heartbeat (3), CI (4), pre-push audit (4), proof-fail (1), self-check (4)).
+## KingVacua/automations
+- Newest main run: success; commit 3808e6d; 2026-12-22 15:51 UTC; workflow self-check template.
+- Failed runs on main in the last 7 days: 2 (schedule (2)).
 - API quota failures skipped on main in the last 7 days: 0.
 - P24 findings: 0.
 - P25 findings: 0.
 - Open Dependabot pull requests: 0.
-- Scheduled workflows running late: self-check (2026-12-19 23:13 UTC).
+- Scheduled workflows running late: heal missed schedules (2026-12-22 11:58 UTC), schedule (2026-12-22 15:05 UTC), self-check (2026-12-22 12:03 UTC).
 
-## KingVacua/VacuaInterval-RiftWardens
-- Newest main run: success; commit 0919a3e; 2026-12-19 20:32 UTC; workflow godot.
-- Failed runs on main in the last 7 days: 13 (audit (3), godot (7), pre-push audit (3)).
+## KingVacua/vacua-bridge
+- Newest main run: success; commit ddf6dfb; 2026-12-22 15:48 UTC; workflow heal missed schedules.
+- Failed runs on main in the last 7 days: 0.
 - API quota failures skipped on main in the last 7 days: 0.
 - P24 findings: 0.
 - P25 findings: 0.
-- Open Dependabot pull requests: 1.
-- Scheduled workflows running late: none.
+- Open Dependabot pull requests: 0.
+- Scheduled workflows running late: heal missed schedules (2026-12-22 11:54 UTC), self-check (2026-12-22 15:48 UTC).
 
 ## KingVacua/VacuaInterval-GraphicNovel
-- Newest main run: success; commit 7077772; 2026-12-19 20:01 UTC; workflow status.
-- Failed runs on main in the last 7 days: 1 (ci (1)).
+- Newest main run: success; commit 6b9ae38; 2026-12-22 14:49 UTC; workflow book backup.
+- Failed runs on main in the last 7 days: 2 (ci (1), ready-digest (1)).
 - API quota failures skipped on main in the last 7 days: 0.
 - P24 findings: 0.
 - P25 findings: 0.
 - Open Dependabot pull requests: 0.
 - Scheduled workflows running late: none.
 
-## KingVacua/ApollyonCore
-- Newest main run: success; commit 25c4599; 2026-12-19 19:57 UTC; workflow github_actions in / for actions/checkout, actions/setup-python, actions/upload-artifact - Update #1803201943.
+## KingVacua/Orca
+- Newest main run: success; commit 2860d7a; 2026-12-22 13:53 UTC; workflow Apollyon heartbeat.
 - Failed runs on main in the last 7 days: 0.
 - API quota failures skipped on main in the last 7 days: 0.
 - P24 findings: 0.
 - P25 findings: 0.
-- Open Dependabot pull requests: 1.
-- Scheduled workflows running late: none.
+- Open Dependabot pull requests: 0.
+- Scheduled workflows running late: heal missed schedules (2026-12-22 11:57 UTC), self-check (2026-12-22 12:03 UTC).
 
-## KingVacua/vacua-prompt-library
-- Newest main run: success; commit 4e67142; 2026-12-19 18:48 UTC; workflow github_actions in / for actions/checkout, actions/setup-python, actions/upload-artifact, actions/github-script - Upda....
-- Failed runs on main in the last 7 days: 0.
+## KingVacua/VacuaInterval-Canon
+- Newest main run: success; commit 1915de9; 2026-12-22 11:56 UTC; workflow self-check.
+- Failed runs on main in the last 7 days: 1 (self-check (1)).
 - API quota failures skipped on main in the last 7 days: 0.
 - P24 findings: 0.
 - P25 findings: 0.
-- Open Dependabot pull requests: 1.
-- Scheduled workflows running late: none.
+- Open Dependabot pull requests: 0.
+- Scheduled workflows running late: heal missed schedules (2026-12-22 11:56 UTC), self-check (2026-12-22 10:51 UTC).
 
-## KingVacua/StepOne
-- Newest main run: success; commit d4f192a; 2026-12-19 18:10 UTC; workflow workflow-check.
-- Failed runs on main in the last 7 days: 0.
-- API quota failures skipped on main in the last 7 days: 0.
-- P24 findings: 0.
-- P25 findings: 0.
-- Open Dependabot pull requests: 1.
-- Scheduled workflows running late: none.
-
-## KingVacua/db-hygiene-audit
-- Newest main run: success; commit 951e617; 2026-12-19 17:50 UTC; workflow pre-push audit.
-- Failed runs on main in the last 7 days: 0.
-- API quota failures skipped on main in the last 7 days: 0.
-- P24 findings: 0.
-- P25 findings: 0.
-- Open Dependabot pull requests: 1.
-- Scheduled workflows running late: none.
-
-## KingVacua/my-device
-- Newest main run: success; commit 836b112; 2026-12-19 17:50 UTC; workflow workflow-check.
-- Failed runs on main in the last 7 days: 0.
-- API quota failures skipped on main in the last 7 days: 0.
-- P24 findings: 0.
-- P25 findings: 0.
-- Open Dependabot pull requests: 1.
-- Scheduled workflows running late: none.
-
-## KingVacua/vacua-inbox
-- Newest main run: success; commit 3fac648; 2026-12-19 17:50 UTC; workflow workflow-check.
-- Failed runs on main in the last 7 days: 0.
-- API quota failures skipped on main in the last 7 days: 0.
-- P24 findings: 0.
-- P25 findings: 0.
-- Open Dependabot pull requests: 1.
-- Scheduled workflows running late: none.
-
-## KingVacua/Helios
-- Newest main run: success; commit 4ec65bf; 2026-12-19 17:50 UTC; workflow pre-push audit.
+## KingVacua/VacuaInterval-RiftWardens
+- Newest main run: success; commit bfa169d; 2026-12-22 08:12 UTC; workflow audit.
 - Failed runs on main in the last 7 days: 0.
 - API quota failures skipped on main in the last 7 days: 0.
 - P24 findings: 0.
@@ -157,12 +95,75 @@ Repositories: 18 (read: 18, not read: 0)
 - Scheduled workflows running late: none.
 
 ## KingVacua/apollyon-core
-- Newest main run: success; commit 4da4647; 2026-12-19 15:18 UTC; workflow ci.
-- Failed runs on main in the last 7 days: 1 (github_actions in /. - Update #1790354463 (1)).
+- Newest main run: success; commit f90c91a; 2026-12-22 06:10 UTC; workflow ci.
+- Failed runs on main in the last 7 days: 0.
 - API quota failures skipped on main in the last 7 days: 0.
 - P24 findings: 0.
 - P25 findings: 0.
-- Open Dependabot pull requests: 0.
+- Open Dependabot pull requests: 1.
+- Scheduled workflows running late: none.
+
+## KingVacua/vacua-prompt-library
+- Newest main run: success; commit 2ef19e2; 2026-12-21 23:07 UTC; workflow github_actions in / for actions/checkout, actions/setup-python, actions/upload-artifact, actions/github-script - Upda....
+- Failed runs on main in the last 7 days: 0.
+- API quota failures skipped on main in the last 7 days: 0.
+- P24 findings: 0.
+- P25 findings: 0.
+- Open Dependabot pull requests: 1.
+- Scheduled workflows running late: none.
+
+## KingVacua/StepOne
+- Newest main run: success; commit 4197d50; 2026-12-21 19:07 UTC; workflow github_actions in / for actions/checkout - Update #1808792171.
+- Failed runs on main in the last 7 days: 0.
+- API quota failures skipped on main in the last 7 days: 0.
+- P24 findings: 0.
+- P25 findings: 0.
+- Open Dependabot pull requests: 1.
+- Scheduled workflows running late: none.
+
+## KingVacua/my-device
+- Newest main run: success; commit a02ce29; 2026-12-21 13:29 UTC; workflow workflow-check.
+- Failed runs on main in the last 7 days: 0.
+- API quota failures skipped on main in the last 7 days: 0.
+- P24 findings: 0.
+- P25 findings: 0.
+- Open Dependabot pull requests: 1.
+- Scheduled workflows running late: none.
+
+## KingVacua/vacua-inbox
+- Newest main run: success; commit 61c28a4; 2026-12-21 13:29 UTC; workflow workflow-check.
+- Failed runs on main in the last 7 days: 0.
+- API quota failures skipped on main in the last 7 days: 0.
+- P24 findings: 0.
+- P25 findings: 0.
+- Open Dependabot pull requests: 1.
+- Scheduled workflows running late: none.
+
+## KingVacua/Helios
+- Newest main run: success; commit f6778f9; 2026-12-21 10:45 UTC; workflow github_actions in / for actions/checkout, actions/setup-python - Update #1807167294.
+- Failed runs on main in the last 7 days: 0.
+- API quota failures skipped on main in the last 7 days: 0.
+- P24 findings: 0.
+- P25 findings: 0.
+- Open Dependabot pull requests: 1.
+- Scheduled workflows running late: none.
+
+## KingVacua/ApollyonCore
+- Newest main run: success; commit 64dbbf9; 2026-12-21 09:06 UTC; workflow pre-push audit.
+- Failed runs on main in the last 7 days: 0.
+- API quota failures skipped on main in the last 7 days: 0.
+- P24 findings: 0.
+- P25 findings: 0.
+- Open Dependabot pull requests: 1.
+- Scheduled workflows running late: none.
+
+## KingVacua/db-hygiene-audit
+- Newest main run: success; commit 5d0d101; 2026-12-21 07:51 UTC; workflow github_actions in / for actions/checkout - Update #1806521237.
+- Failed runs on main in the last 7 days: 0.
+- API quota failures skipped on main in the last 7 days: 0.
+- P24 findings: 0.
+- P25 findings: 0.
+- Open Dependabot pull requests: 1.
 - Scheduled workflows running late: none.
 
 ## Schedules
@@ -171,18 +172,18 @@ Last 30 days. Verdict: reliable >= 90%, late 50-90%, dropped < 50%, no data = no
 
 | Repo | Workflow | Expected | Actual | Percent | Longest gap (min) | Newest gap (min) | Verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| KingVacua/Orca | self-check | 2881 | 18 | 1% | 1280 | 179 | dropped |
-| KingVacua/Stocks-Financial | self-check | 2881 | 17 | 1% | 437 | 169 | dropped |
-| KingVacua/VacuaInterval | self-check | 2881 | 19 | 1% | 943 | 173 | dropped |
-| KingVacua/VacuaInterval-Canon | self-check | 2881 | 18 | 1% | 427 | 167 | dropped |
-| KingVacua/automations | self-check | 2881 | 19 | 1% | 948 | 175 | dropped |
-| KingVacua/pre-push-audit | live breaks | 1440 | 14 | 1% | 420 | 172 | dropped |
-| KingVacua/pre-push-audit | self-check | 2881 | 20 | 1% | 949 | 168 | dropped |
-| KingVacua/pre-push-audit | uptime | 2880 | 20 | 1% | 1015 | 170 | dropped |
-| KingVacua/vacua-bridge | self-check | 2881 | 17 | 1% | 439 | 145 | dropped |
-| KingVacua/vacua-site | live watch | 2880 | 15 | 1% | 391 | 171 | dropped |
+| KingVacua/Orca | heal missed schedules | 1440 | 7 | 0% | 585 | 472 | dropped |
+| KingVacua/Stocks-Financial | heal missed schedules | 1440 | 7 | 0% | 588 | 472 | dropped |
+| KingVacua/VacuaInterval | heal missed schedules | 1440 | 7 | 0% | 588 | 472 | dropped |
+| KingVacua/VacuaInterval-Canon | heal missed schedules | 1440 | 7 | 0% | 586 | 473 | dropped |
+| KingVacua/automations | heal missed schedules | 1440 | 7 | 0% | 588 | 472 | dropped |
+| KingVacua/pre-push-audit | heal missed schedules | 1440 | 7 | 0% | 588 | 472 | dropped |
+| KingVacua/vacua-bridge | heal missed schedules | 1440 | 7 | 0% | 587 | 473 | dropped |
+| KingVacua/vacua-site | audit poll | 2880 | 8 | 0% | 585 | 465 | dropped |
+| KingVacua/Orca | self-check | 2881 | 29 | 1% | 1280 | 451 | dropped |
+| KingVacua/Stocks-Financial | self-check | 2881 | 28 | 1% | 532 | 461 | dropped |
 
-Total: expected 36009, actual 714, 2% across 36 workflow(s).
+Total: expected 49378, actual 937, 2% across 53 workflow(s).
 
 ## Customers
 - KingVacua-pre-push-audit: start 2026-12-16, fixes 0, last report 2026-12-16
