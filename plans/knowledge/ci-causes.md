@@ -1277,9 +1277,9 @@ Fixed by: `scripts/red_runs.py` matches the gdlint failure count, lint rule line
 
 Did not work: running the headless check alone did not fix the style job; both jobs run in `godot.yml`.
 
-Guard: manual - the branch owner runs `gdformat` and `gdlint` (or the repository's GDScript style gate) before pushing; keep the workflow's existing gdtoolkit steps unchanged.
+Guard: P72 - `scripts/check_gdscript_gate.py` runs in `scripts/check_all.py` on any checkout that carries `.github/workflows/godot.yml`. The branch owner still runs `gdformat` and `gdlint` (or the repository's GDScript style gate) before pushing; the workflow's existing gdtoolkit steps stay unchanged.
 
-Prevention (K-65): run the repository's `gdformat` and `gdlint` checks on changed GDScript before pushing, fix line length, file length, definition order and return-count findings, and add any new Godot test script named by the workflow in the same change (K-55).
+Prevention (K-65): run the repository's `gdformat` and `gdlint` checks on changed GDScript before pushing, fix line length, file length, definition order and return-count findings, and add any new Godot test script named by the workflow in the same change (K-55). P72 (`python3 scripts/check_gdscript_gate.py <repo-root> --repo-name owner/name`) checks that the `godot.yml` `gdscript` job keeps `gdparse` blocking, keeps the pinned `gdtoolkit==X.Y.Z` install and the `gdlint game` and `gdformat --check game` steps, and that every `res://...gd` script named by the workflow exists and is not empty.
 
 ## 2026-12-18 - pre-push hook copies drifted from the canonical hook (K-66) - pre-push-audit, 16 repos, VacuaInterval-RiftWardens
 

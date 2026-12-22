@@ -451,9 +451,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-65 - GDScript lint or format check failed
 - What you see: GDScript lint or format check failed.
-- Check first: 1) Open run 50304083661. 2) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`.
+- Check first: 1) Open run 50304083661. 2) Run `python3 scripts/check_gdscript_gate.py <repo-root> --repo-name owner/name`. 3) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`
+- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`, `scripts/check_gdscript_gate.py`, `godot.yml`
 - Can it wait: ask Buffy
 
 ### K-66 - pre-push hook copies drifted from the canonical hook
