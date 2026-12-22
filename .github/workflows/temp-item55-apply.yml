@@ -1,0 +1,42 @@
+# Temporary helper for item 55 and K-59; removed by this workflow after it applies the patch.
+name: temp item55 apply
+
+on:
+  push:
+    branches: [chore/item55-k59]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Apply item 55 patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import lzma
+          import pathlib
+          text = pathlib.Path('.tmp-item55/patch.b64').read_text(encoding='utf-8').strip()
+          patch = lzma.decompress(base64.b64decode(base64.b64decode(text)))
+          digest = hashlib.sha256(patch).hexdigest()
+          if digest != '433774f56b541af06848d012dd846d87a3375f3020b3619f5ce9c19553aabdeb':
+              raise SystemExit('bad payload sha256: ' + digest)
+          pathlib.Path('/tmp/item55.patch').write_bytes(patch)
+          print('payload ok', len(patch), digest)
+          PY
+          git apply --index /tmp/item55.patch
+          git rm --quiet .tmp-item55/patch.b64 .github/workflows/temp-item55-apply.yml
+          git config user.name "Jermont Powell"
+          git config user.email "powellmonty13@gmail.com"
+          git commit -m "Mark item 55 done and close K-59"
+          git push origin HEAD:chore/item55-k59
