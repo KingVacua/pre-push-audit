@@ -16,7 +16,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          cat .tmp-p71/chunk-[0-9][0-9] | base64 -d | xz -d > /tmp/p71.patch
+          { cat .tmp-p71/chunk-00; head -c 4200 .tmp-p71/chunk-01; cat .tmp-p71/chunk-02 .tmp-p71/chunk-03 .tmp-p71/chunk-04; } | base64 -d | xz -d > /tmp/p71.patch
           git apply --index /tmp/p71.patch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
