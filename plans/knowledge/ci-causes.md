@@ -1497,9 +1497,9 @@ Fixed by: added `scripts/flake_ledger.py` to read the newest main runs for one r
 
 Did not work: treating a green rerun on the same commit as a fix, or reading an old red run on an older commit as a live break, hid the real cause and gave two wrong answers about one commit.
 
-Guard: manual - `scripts/flake_ledger.py` and its four recorded-fixture break tests in `tests/test_flake_ledger.py` guard the ledger; no numbered P rule was added.
+Guard: P68
 
-Prevention (K-76): a red run followed by a success of the same workflow on the same commit is a flake; the code did not change, so never report it as a break and never close it as a fix. Record it in `plans/knowledge/flakes.json` with one row per commit and workflow, and close an open row only after 20 runs on a later commit without the same test flaking again. Run `python3 scripts/flake_ledger.py --all-repos --contract contract/contract.json` and `python3 -m unittest tests.test_flake_ledger -v` after changing the ledger, and keep the weekly ecosystem report line current.
+Prevention (K-76): a red run followed by a success of the same workflow on the same commit is a flake; the code did not change, so never report it as a break and never close it as a fix. Record it in `plans/knowledge/flakes.json` with one row per commit and workflow, and close an open row only after 20 runs on a later commit without the same test flaking again. Run `python3 scripts/flake_ledger.py --all-repos --contract contract/contract.json` and `python3 -m unittest tests.test_flake_ledger -v` after changing the ledger, and keep the weekly ecosystem report line current. P68 keeps the flake script, ledger and scheduled workflow wired in a checkout with `contract/contract.json`; run `python3 scripts/check_flake_guard.py . --repo-name KingVacua/pre-push-audit` after changing any of them.
 
 ## 2026-12-20 - test waited on real time inside a tight or shared step timeout (K-77) - pre-push-audit, all repos
 

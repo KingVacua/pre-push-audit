@@ -16,7 +16,7 @@ P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_unittest_discover.py`, P53 in `check_workflow_paths.py`, P54, P55 and P64 in
 `check_workflow_shape.py`, P56 in `check_workflow_names.py`, P60 in
 `schedule_map.py`, P61 in `schedule_health.py`, P62 in `heal_missed_schedules.py`, P63 in
-`check_heal_workflow.py`, P66 in `check_gate_timeout.py`, and P67 in `check_preflight_guard.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
+`check_heal_workflow.py`, P66 in `check_gate_timeout.py`, P67 in `check_preflight_guard.py`, and P68 in `check_flake_guard.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
 a checkout that carries the intake files, so a broken payload key fails the
 run. This file runs all of them and prints one
 list.
@@ -94,6 +94,7 @@ RULE_SCRIPTS = (
     ("P63", "check_heal_workflow.py"),
     ("P66", "check_gate_timeout.py"),
     ("P67", "check_preflight_guard.py"),
+    ("P68", "check_flake_guard.py"),
 )
 
 _IMPORT_ERRORS = {}
@@ -293,6 +294,12 @@ try:
 except (Exception, SystemExit) as error:
     check_preflight_guard = _import_failed(
         "check_preflight_guard", "P67", "check_preflight_guard.py", error
+    )
+try:
+    import check_flake_guard
+except (Exception, SystemExit) as error:
+    check_flake_guard = _import_failed(
+        "check_flake_guard", "P68", "check_flake_guard.py", error
     )
 
 INTAKE_REHEARSAL_FILES = (
@@ -1047,6 +1054,15 @@ def check_repo(
         "check_findings",
         "P67",
         "check_preflight_guard.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_flake_guard",
+        check_flake_guard,
+        "check_findings",
+        "P68",
+        "check_flake_guard.py",
         (root, repo_name),
         timeout=timeout,
     )
