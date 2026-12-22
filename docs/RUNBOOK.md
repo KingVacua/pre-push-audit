@@ -465,9 +465,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-67 - site payload fixture was stale after a public intake change
 - What you see: site payload fixture was stale after a public intake change.
-- Check first: 1) Open run 50331035241 (workflow `site-payload-drift.yml`). 2) Run `python3 scripts/check_site_payload.py --live`. 3) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`.
+- Check first: 1) Open run 50331035241 (workflow `site-payload-drift.yml`). 2) Run `python3 scripts/check_site_payload.py --live` and `python3 scripts/check_site_payload_guard.py . --repo-name KingVacua/pre-push-audit`. 3) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`, `tests/fixtures/site_payload/app_intake.py`, `scripts/check_site_payload.py`
+- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_followup`, `tests/fixtures/site_payload/app_intake.py`, `scripts/check_site_payload.py` and 2 more in the entry
 - Can it wait: ask Buffy
 
 ### K-68 - keeper scripts trusted bad inputs and could look clean on empty data
