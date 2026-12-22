@@ -1317,9 +1317,9 @@ Fixed by: `scripts/red_runs.py` matches the stale fixture line and names K-67; f
 
 Did not work: keeping the old pinned fixture made the live check fail on every push that reached it.
 
-Guard: manual - the live `site-payload-drift` workflow runs `scripts/check_site_payload.py --live` on each push to `main` and daily; the owner must refresh the pinned fixture with the `docs/SERVICE-RUNBOOK.md` steps.
+Guard: P71 - `scripts/check_site_payload_guard.py` runs in `scripts/check_all.py` on a checkout that carries `contract/contract.json`. The live `site-payload-drift` workflow still runs `scripts/check_site_payload.py --live` on each push to `main` and daily; the owner must refresh the pinned fixture with the `docs/SERVICE-RUNBOOK.md` steps.
 
-Prevention (K-67): after a public change to `KingVacua/vacua-site` `app/intake.py`, refresh the pinned fixture and `config/site_payload.json` commit/blob pin in the same change, then run `python3 scripts/check_site_payload.py --live`; never weaken the live check to hide drift.
+Prevention (K-67): after a public change to `KingVacua/vacua-site` `app/intake.py`, refresh the pinned fixture and `config/site_payload.json` commit/blob pin in the same change, then run `python3 scripts/check_site_payload.py --live`; never weaken the live check to hide drift. P71 (`python3 scripts/check_site_payload_guard.py . --repo-name KingVacua/pre-push-audit`) checks that the manifest pins match the fixture header and body blob, the live check script and its stale-fixture break tests stay, and `site-payload-drift.yml` keeps its push and schedule triggers and runs `--live`.
 
 ## 2026-12-19 - keeper scripts trusted bad inputs and could look clean on empty data (K-68) - pre-push-audit
 
