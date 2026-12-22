@@ -16,7 +16,7 @@ P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_unittest_discover.py`, P53 in `check_workflow_paths.py`, P54, P55 and P64 in
 `check_workflow_shape.py`, P56 in `check_workflow_names.py`, P60 in
 `schedule_map.py`, P61 in `schedule_health.py`, P62 in `heal_missed_schedules.py`, P63 in
-`check_heal_workflow.py`, P66 in `check_gate_timeout.py`, P67 in `check_preflight_guard.py`, P68 in `check_flake_guard.py`, P69 in `check_rehearsal_guard.py`, P70 in `check_report_guard.py`, and P71 in `check_site_payload_guard.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
+`check_heal_workflow.py`, P66 in `check_gate_timeout.py`, P67 in `check_preflight_guard.py`, P68 in `check_flake_guard.py`, P69 in `check_rehearsal_guard.py`, P70 in `check_report_guard.py`, P71 in `check_site_payload_guard.py`, and P72 in `check_gdscript_gate.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
 a checkout that carries the intake files, so a broken payload key fails the
 run. This file runs all of them and prints one
 list.
@@ -98,6 +98,7 @@ RULE_SCRIPTS = (
     ("P69", "check_rehearsal_guard.py"),
     ("P70", "check_report_guard.py"),
     ("P71", "check_site_payload_guard.py"),
+    ("P72", "check_gdscript_gate.py"),
 )
 
 _IMPORT_ERRORS = {}
@@ -321,6 +322,12 @@ try:
 except (Exception, SystemExit) as error:
     check_site_payload_guard = _import_failed(
         "check_site_payload_guard", "P71", "check_site_payload_guard.py", error
+    )
+try:
+    import check_gdscript_gate
+except (Exception, SystemExit) as error:
+    check_gdscript_gate = _import_failed(
+        "check_gdscript_gate", "P72", "check_gdscript_gate.py", error
     )
 
 INTAKE_REHEARSAL_FILES = (
@@ -1111,6 +1118,15 @@ def check_repo(
         "check_findings",
         "P71",
         "check_site_payload_guard.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_gdscript_gate",
+        check_gdscript_gate,
+        "check_findings",
+        "P72",
+        "check_gdscript_gate.py",
         (root, repo_name),
         timeout=timeout,
     )

@@ -110,6 +110,7 @@ RULE_SCRIPT_DEFAULTS = {
     69: "check_rehearsal_guard",
     70: "check_report_guard",
     71: "check_site_payload_guard",
+    72: "check_gdscript_gate",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.
