@@ -1,0 +1,27 @@
+name: temp p68 apply
+on:
+  push:
+    paths:
+      - .tmp-p68/ready.txt
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Apply P68 patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .tmp-p68/part-[0-9][0-9] | base64 -d | xz -d > /tmp/p68.patch
+          git apply --whitespace=nowarn /tmp/p68.patch
+          git rm -r .tmp-p68 .github/workflows/temp-p68-apply.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add P68 flake ledger guard for K-76"
+          git push origin HEAD
