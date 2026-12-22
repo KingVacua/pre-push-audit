@@ -1357,9 +1357,9 @@ Fixed by: added shared `scripts/report_safety.py` with bounded strict UTF-8 read
 
 Did not work: tolerating wrong-type or oversized input as empty could hide a break; trusting raw issue data as markdown leaked tokens and private paths; stock argparse printed a usage dump instead of one plain error.
 
-Guard: manual - report and issue scripts are covered by fake-transport hardening tests in `tests/test_report_scripts_hardening.py`; the owner must decide whether a dedicated P rule is needed.
+Guard: P70
 
-Prevention (K-69): report and issue scripts read every input with a bounded strict UTF-8 reader, validate dates and ids before building paths or URLs, select one deterministic issue and never duplicate or lightly reopen one, redact tokens, emails, mentions, private paths, HTML and markdown links from issue text, keep writes atomic inside the requested paths, and keep fake-transport tests for hostile inputs. Run `python3 -m unittest tests.test_report_scripts_hardening -v`, the full unittest suite, `check_all.py` and `check_doc_commands.py` after changing a report or issue script; never weaken these checks to hide a bad input or an unsafe issue body.
+Prevention (K-69): report and issue scripts read every input with a bounded strict UTF-8 reader, validate dates and ids before building paths or URLs, select one deterministic issue and never duplicate or lightly reopen one, redact tokens, emails, mentions, private paths, HTML and markdown links from issue text, keep writes atomic inside the requested paths, and keep fake-transport tests for hostile inputs. Run `python3 -m unittest tests.test_report_scripts_hardening -v`, the full unittest suite, `check_all.py` and `check_doc_commands.py` after changing a report or issue script; never weaken these checks to hide a bad input or an unsafe issue body. P70 keeps the shared report safety helper, the five guarded scripts and the fake-transport hardening tests wired in a checkout with `contract/contract.json`; run `python3 scripts/check_report_guard.py . --repo-name KingVacua/pre-push-audit` after changing any of them.
 
 ## 2026-12-19 - rehearsal scripts trusted bad inputs and could pass with a changed store or host clock (K-70) - pre-push-audit
 

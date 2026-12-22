@@ -479,9 +479,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-69 - report and issue scripts trusted bad inputs and unsafe issue text
 - What you see: report and issue scripts trusted bad inputs and unsafe issue text.
-- Check first: 1) Check `tests/test_report_scripts_hardening.py`. 2) Run `python3 -m unittest tests.test_report_scripts_hardening -v`. 3) Check `scripts/report_safety.py`, `quota_failure.py`.
+- Check first: 1) Check `tests/test_report_scripts_hardening.py`. 2) Run `python3 -m unittest tests.test_report_scripts_hardening -v` and `python3 scripts/check_report_guard.py . --repo-name KingVacua/pre-push-audit`. 3) Check `scripts/report_safety.py`, `quota_failure.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/report_safety.py`, `quota_failure.py`, `customer_status.py`, `add_customer_from_request.py` and 9 more in the entry
+- Fix in repo: `scripts/report_safety.py`, `quota_failure.py`, `customer_status.py`, `add_customer_from_request.py` and 11 more in the entry
 - Can it wait: ask Buffy
 
 ### K-70 - rehearsal scripts trusted bad inputs and could pass with a changed store or host clock
