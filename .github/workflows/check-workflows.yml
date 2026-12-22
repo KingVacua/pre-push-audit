@@ -185,11 +185,11 @@ jobs:
             if [ "${GITHUB_EVENT_NAME:-}" != "schedule" ]; then
               p_all_args+=(--skip-p26)
             fi
-            # P73 is staged on pre-push-audit first. The other repos' open
-            # findings are listed in docs/audits/job-permissions.md for the
-            # owner to fix, so they are skipped here until their fixes land;
-            # every repo can still run P73 by hand.
-            if [ "$repo" != "KingVacua/pre-push-audit" ]; then
+            # P73 runs for pre-push-audit and every repository fixed in P74.
+            # KingVacua/vacua-site stays staged with --skip-p73 until its 7
+            # findings are fixed by the site owner chat; every repo can still
+            # run P73 by hand.
+            if [ "$repo" = "KingVacua/vacua-site" ]; then
               p_all_args+=(--skip-p73)
             fi
             p_all_report="$(mktemp)"
@@ -343,8 +343,8 @@ jobs:
             # owner and will be enabled after their state lines land, so the
             # nightly run stays green while they wait. It fails this run when
             # a state is missing or not backed up, and it prints a finding
-            # when the check itself cannot run: a run that stops with an
-            # error is not a clean run.
+            # when the check itself cannot run: a run that stops with an error
+            # is not a clean run.
             if [ "$repo" = "KingVacua/pre-push-audit" ]; then
               # BEGIN P25 STEP
               p25_report="$(mktemp)"
