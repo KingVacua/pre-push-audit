@@ -1147,19 +1147,19 @@ Seen: 2026-12-18
 
 Symptom: the nightly workflow checker failed with one finding: `README.md:10: P42 path `docs/scope.md` does not exist.`
 
-Status: open.
+Status: closed.
 
-Cause (K-59): one of the 18 checked repositories has a README link to `docs/scope.md` but that path is absent from the clone. Possible causes checked: (1) the README link is stale after a rename/removal; (2) the doc was never added when the README merged; (3) P42 checked the wrong repository or path. Evidence picks (1)/(2): the P42 finding names `README.md:10` and the missing path, all other P checks in the run returned 0 findings, and the checker cloned and scanned all 18 repositories without a clone error; a wrong clone path would have failed the repository checkout/check run. The owning repository still needs the README link or doc fixed.
+Cause (K-59): `KingVacua/apollyon-core` `README.md` described the work in `KingVacua/ApollyonCore` and named `docs/scope.md` as a bare path. That scope document exists only in `KingVacua/ApollyonCore`; `KingVacua/apollyon-core` has no `docs/` folder. The line looked like a link to a file in the placeholder repository, where no such file exists. Possible causes checked: (1) a stale link after a rename or removal; (2) a doc never added; (3) a wrong repository or path. Evidence picks the cross-repository wording: the scope document exists in `KingVacua/ApollyonCore`, the placeholder repository has no docs folder, and the P42 finding named the missing path in the placeholder README.
 
-Evidence: run 50004738187, workflow `workflow checker`, job `check`, step `Check every repository`, commit on `main`, log lines `README.md:10: P42 path `docs/scope.md` does not exist.`, `1 findings`, `P1-P20 exit code: 1`, and `- Repositories checked: 18`.
+Evidence: run 50004738187, workflow `workflow checker`, job `check`, step `Check every repository`, commit on `main`, log lines `README.md:10: P42 path `docs/scope.md` does not exist.`, `1 findings`, `P1-P20 exit code: 1`, and `- Repositories checked: 18`. Fixed clone check: `python3 scripts/check_all.py apollyon-core --repo-name KingVacua/apollyon-core --skip-p26` printed `0 findings`.
 
-Fixed by: `scripts/red_runs.py` matches the P42 path finding line and names K-59; fixture `tests/fixtures/red_runs/causes_closeout` covers it. No pre-push-audit check was weakened; the owning repo still needs the README/doc fix.
+Fixed by: rewording `KingVacua/apollyon-core` `README.md` to say `Its scope document lists what is implemented, what is proposed and what is deferred.` (`KingVacua/apollyon-core` PR #11, commit `f90c91a`). No file was added and no other file moved. `scripts/red_runs.py` still matches the P42 path finding line and names K-59; fixture `tests/fixtures/red_runs/causes_closeout` covers it. No pre-push-audit check was weakened.
 
-Did not work: rerunning the checker did not change the README path or add the missing doc.
+Did not work: rerunning the checker did not change the README wording or add the missing doc.
 
-Guard: manual - the workflow checker already runs P42 across all contract repositories; the owning repository must update its README or add `docs/scope.md`.
+Guard: manual - the workflow checker already runs P42 across all contract repositories; `KingVacua/apollyon-core` now describes the scope document in `KingVacua/ApollyonCore` without a bare path that points at the placeholder repository.
 
-Prevention (K-59): before linking a repository file from README, add the file in the same change; run the workflow checker or P42 after moving or renaming docs.
+Prevention (K-59): in a README that points to another repository, name the other repository with the file or describe it without a bare repository-relative path; before linking a repository file from README, add the file in the same change, and run `python3 scripts/check_all.py <repo> --repo-name KingVacua/<name> --skip-p26` or `python3 scripts/check_doc_commands.py . --repo-name KingVacua/<name>` after moving, renaming or rewording docs.
 
 ## 2026-12-18 - Dependabot updater failed with dependency_file_not_found (K-60) - apollyon-core
 
