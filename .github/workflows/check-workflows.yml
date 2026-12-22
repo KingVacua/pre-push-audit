@@ -15,8 +15,8 @@
 # P49 from check_roles_bot.py, P50 from check_playwright_runner.py, P51
 # from check_dependabot_manifest.py, P52 from check_unittest_discover.py, P53
 # from check_workflow_paths.py, P54 and P55 from check_workflow_shape.py, and P56
-# from check_workflow_names.py, P60 from schedule_map.py and P62 from
-# heal_own_schedules.py on the nightly schedule.
+# from check_workflow_names.py, P60 from schedule_map.py, P62 from
+# heal-own-schedules.py, P66-P73 from their guard checks on the nightly schedule.
 # Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
@@ -49,6 +49,8 @@ concurrency:
 
 jobs:
   check:
+    permissions:
+      contents: read   # check the repository and read-only clone the contract repos
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -182,6 +184,13 @@ jobs:
             p_all_args=(--repo-name "$repo" --skip-p25)
             if [ "${GITHUB_EVENT_NAME:-}" != "schedule" ]; then
               p_all_args+=(--skip-p26)
+            fi
+            # P73 is staged on pre-push-audit first. The other repos' open
+            # findings are listed in docs/audits/job-permissions.md for the
+            # owner to fix, so they are skipped here until their fixes land;
+            # every repo can still run P73 by hand.
+            if [ "$repo" != "KingVacua/pre-push-audit" ]; then
+              p_all_args+=(--skip-p73)
             fi
             p_all_report="$(mktemp)"
             p_all_code=0
