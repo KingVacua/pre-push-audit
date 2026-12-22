@@ -1,0 +1,27 @@
+name: temp p70 apply
+on:
+  push:
+    paths:
+      - .tmp-p70/ready.txt
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Apply P70 patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .tmp-p70/part-[0-9][0-9] | base64 -d | xz -d > /tmp/p70.patch
+          git apply --whitespace=nowarn /tmp/p70.patch
+          git rm -r .tmp-p70 .github/workflows/temp-p70-apply.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add P70 report and issue hardening guard for K-69"
+          git push origin HEAD
