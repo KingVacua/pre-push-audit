@@ -32,6 +32,9 @@ concurrency:
 jobs:
   health:
     name: Check scheduled workflow health in every contract repo
+    permissions:
+      contents: read   # read the contract and checkout
+      actions: read    # read scheduled workflow runs from every contract repo
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
