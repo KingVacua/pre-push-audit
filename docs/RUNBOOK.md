@@ -542,9 +542,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-78 - cross-repo schedule clash found only after both merges turned main red
 - What you see: cross-repo schedule clash found only after both merges turned main red.
-- Check first: 1) Check `.github/workflows/check-workflows.yml`. 2) Run `python3 scripts/pr_preflight.py <owner>/<repo> <pr-number>`. 3) Check `tests/test_pr_preflight.py`, `.github/workflows/pr-preflight.yml`.
+- Check first: 1) Check `.github/workflows/check-workflows.yml`. 2) Run `python3 scripts/pr_preflight.py <owner>/<repo> <pr-number>` and `python3 scripts/check_preflight_guard.py . --repo-name KingVacua/pre-push-audit`. 3) Check `tests/test_pr_preflight.py`, `.github/workflows/pr-preflight.yml`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/pr_preflight.py`, `tests/test_pr_preflight.py`, `.github/workflows/pr-preflight.yml`, `README.md` and 6 more in the entry
+- Fix in repo: `scripts/pr_preflight.py`, `tests/test_pr_preflight.py`, `.github/workflows/pr-preflight.yml`, `README.md` and 7 more in the entry
 - Can it wait: ask Buffy
 
 ### K-80 - dead or always-failing scheduled workflow stayed silent
