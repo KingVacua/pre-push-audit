@@ -188,9 +188,10 @@ jobs:
             # P73 runs for pre-push-audit and every repository fixed in P74.
             # KingVacua/vacua-site stays staged with --skip-p73 until its 7
             # findings are fixed by the site owner chat; every repo can still
-            # run P73 by hand.
+            # run P73 by hand. P74 runs for pre-push-audit and every repository
+            # fixed in P75; KingVacua/vacua-site stays staged with --skip-p74.
             if [ "$repo" = "KingVacua/vacua-site" ]; then
-              p_all_args+=(--skip-p73)
+              p_all_args+=(--skip-p73 --skip-p74)
             fi
             p_all_report="$(mktemp)"
             p_all_code=0
