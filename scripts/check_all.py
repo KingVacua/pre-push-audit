@@ -15,8 +15,8 @@ P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_playwright_runner.py`, P51 in `check_dependabot_manifest.py`, P52 in
 `check_unittest_discover.py`, P53 in `check_workflow_paths.py`, P54, P55 and P64 in
 `check_workflow_shape.py`, P56 in `check_workflow_names.py`, P60 in
-`schedule_map.py`, P61 in `schedule_health.py`, P62 in `heal_missed_schedules.py`, and P63 in
-`check_heal_workflow.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
+`schedule_map.py`, P61 in `schedule_health.py`, P62 in `heal_missed_schedules.py`, P63 in
+`check_heal_workflow.py`, and P66 in `check_gate_timeout.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
 a checkout that carries the intake files, so a broken payload key fails the
 run. This file runs all of them and prints one
 list.
@@ -92,6 +92,7 @@ RULE_SCRIPTS = (
     ("P61", "schedule_health.py"),
     ("P62", "heal_missed_schedules.py"),
     ("P63", "check_heal_workflow.py"),
+    ("P66", "check_gate_timeout.py"),
 )
 
 _IMPORT_ERRORS = {}
@@ -279,6 +280,12 @@ try:
 except (Exception, SystemExit) as error:
     check_heal_workflow = _import_failed(
         "check_heal_workflow", "P63", "check_heal_workflow.py", error
+    )
+try:
+    import check_gate_timeout
+except (Exception, SystemExit) as error:
+    check_gate_timeout = _import_failed(
+        "check_gate_timeout", "P66", "check_gate_timeout.py", error
     )
 
 INTAKE_REHEARSAL_FILES = (
@@ -1015,6 +1022,15 @@ def check_repo(
         "check_findings",
         "P63",
         "check_heal_workflow.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_gate_timeout",
+        check_gate_timeout,
+        "check_findings",
+        "P66",
+        "check_gate_timeout.py",
         (root, repo_name),
         timeout=timeout,
     )
