@@ -105,6 +105,7 @@ RULE_SCRIPT_DEFAULTS = {
     64: "check_workflow_shape",
     65: "check_shared_drift",
     66: "check_gate_timeout",
+    67: "check_preflight_guard",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.
