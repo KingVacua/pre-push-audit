@@ -2,7 +2,7 @@
 
 One entry per live break. Each entry names the cause, the evidence, and the rule that stops it coming back. The numbers (K-1, K-2, ...) are the same in every KingVacua repository that keeps this file. K-7 is the workflow-only gap in rule P9; the rest are listed in the repositories that met them.
 
-Reserved K numbers: K-5, K-6.
+Reserved K numbers: K-5, K-6, K-84, K-85.
 
 ## 2026-12-14 - start check used exact content text (K-1) - VacuaInterval-RiftWardens
 
@@ -1641,3 +1641,23 @@ Did not work: relying on `cancel-in-progress: false` alone; treating green sched
 Guard: P64
 
 Prevention (K-83): keep the `keepalive` job gated to `github.event.schedule == '7 4 1 * *'` (or its repository cron) only, never `workflow_dispatch`; a manual or healer dispatch must run only `check`. Keep `cancel-in-progress: false` on the top-level and both job-level concurrency blocks, and never let two jobs that can run on the same event share the job concurrency group `status-writers-main`. Run `python3 scripts/check_workflow_shape.py <repo-root> --repo-name KingVacua/<repo>` and `python3 scripts/check_all.py <repo-root> --repo-name KingVacua/<repo> --skip-p25 --skip-p26` after changing `self-check.yml` or its template, and keep `python3 .github/self-check/check_template.py` and P22/P57 sync in place. In the healer, read recent runs without `status=completed` and skip a workflow whose newest run is `queued`, `in_progress` or another active status before the gap check; keep P62 and P64 enabled, keep the six safety tests, never dispatch while a run is active, and after any healer change run `--own-repo --dry-run` and check a real dispatch run reaches `success`.
+
+## 2026-12-21 - full gate jobs ran past their 10-minute timeout and a nested end-to-end test reran the full suite (K-86) - VacuaInterval-GraphicNovel, pre-push-audit
+
+Seen: 2026-12-21, on `KingVacua/VacuaInterval-GraphicNovel` `main` and pull request runs during work on PR #79 and PR #80.
+
+Status: closed.
+
+Symptom: the `status` job stopped as `cancelled` with step `Write docs/STATUS.md` still running at about 10 minutes, and the `pre-push audit` job could be killed at its 10-minute job timeout while `Run audit gates` was still running. A green change could look red, and a real failure could be hidden behind the killed job.
+
+Cause (K-86): the full gate job timeout was 10 minutes, but the full gate can run longer: `scripts/check_all.py` allows 900 seconds (15 minutes) for one rule, and the end-to-end first-issue test ran `scripts/check_all.py` nested without skipping the test step, so the inner run repeated the full test suite inside the gate.
+
+Evidence: GraphicNovel `status` run `50833909355` (push on `main` at `a1c53a9b45`, 2026-12-21T15:26:44Z) attempt 1 job `status` was `cancelled` at 15:37:06 after 10m15s, and attempt 2 was `cancelled` at 15:48:12 after 10m15s while `Write docs/STATUS.md` ran. Run `50803471700` attempt 1 was `cancelled` at 12:55:06 after 10m16s, while attempt 2 succeeded at 13:06:12 after 9m57s. Commit `6ba5c875db` raised `timeout-minutes` from 10 to 20 in `.github/workflows/pre-push-audit.yml` and `.github/workflows/status.yml`; commit `4727dfe043` added `CHECK_ALL_SKIP_TESTS=1` to `scripts/check_all.py`; commit `6d7a5f6012` set the marker in `tests/test_first_issue_end_to_end.py`; PR #80 merged at `9b02fce37c1565b93ddab10d455dd458b77b7d2f`. The audit `docs/audits/check-runner-hardening.md` records `Prevention rule: CI-GATE-TIMEOUT-AND-NESTED-E2E`.
+
+Fixed by: GraphicNovel PR #80 gave both full-gate jobs 20 minutes and made the nested end-to-end test pass `CHECK_ALL_SKIP_TESTS=1` so `scripts/check_all.py` skips only the inner `tests` step; the check list stays at 15 checks and a normal run still prints `OK: all 15 checks passed`. `KingVacua/pre-push-audit` added rule P66 (`CI-GATE-TIMEOUT-AND-NESTED-E2E`) in `scripts/check_gate_timeout.py`, wired it into `scripts/check_all.py` and `scripts/knowledge_check.py`, added tests in `tests/test_gate_timeout.py`, and added the break-test row in `reports/guard-breaks-2026-12-17.md`. P66 fails a full-gate job with `timeout-minutes` below 20 or not strictly greater than the gate rule timeout, and fails an end-to-end test that runs `scripts/check_all.py` nested without `CHECK_ALL_SKIP_TESTS=1`; repositories without `scripts/check_all.py` are skipped.
+
+Did not work: raising only the job timeout without stopping the nested full suite rerun leaves slow recursive tests in the gate; a job timeout shorter than the gate rule timeout lets GitHub kill the job before the gate reports a failure; checking only workflow YAML would miss the nested call inside the end-to-end test.
+
+Guard: P66
+
+Prevention (K-86): a CI job that runs the full gate must give itself at least 20 minutes and strictly more than the gate's own rule timeout, and an end-to-end test that runs `scripts/check_all.py` nested must set `CHECK_ALL_SKIP_TESTS=1` so the inner test step is skipped. Run `python3 scripts/check_gate_timeout.py <repo-root> --repo-name KingVacua/<repo>` or `python3 scripts/check_gate_timeout.py <repo-root> --repo-name KingVacua/<repo> --clones clones` after changing a gate workflow or an end-to-end test.
