@@ -23,6 +23,8 @@ concurrency:
 
 jobs:
   audit:
+    permissions:
+      contents: read   # check out the repository and run the audit gates
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -39,6 +41,8 @@ jobs:
 
   shared-drift:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read   # clone the contract repositories read-only
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

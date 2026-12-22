@@ -27,7 +27,6 @@ jobs:
     permissions:
       actions: read    # read failing runs, jobs and logs
       contents: read   # read contracts and workflow metadata
-      issues: read     # read issue metadata used by the report path
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

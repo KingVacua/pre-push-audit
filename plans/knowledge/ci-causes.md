@@ -1661,3 +1661,44 @@ Did not work: raising only the job timeout without stopping the nested full suit
 Guard: P66
 
 Prevention (K-86): a CI job that runs the full gate must give itself at least 20 minutes and strictly more than the gate's own rule timeout, and an end-to-end test that runs `scripts/check_all.py` nested must set `CHECK_ALL_SKIP_TESTS=1` so the inner test step is skipped. Run `python3 scripts/check_gate_timeout.py <repo-root> --repo-name KingVacua/<repo>` or `python3 scripts/check_gate_timeout.py <repo-root> --repo-name KingVacua/<repo> --clones clones` after changing a gate workflow or an end-to-end test.
+
+
+## 2026-12-22 - launch-gated scheduled workflows ran or failed red before launch values were set (K-87) - vacua-site
+
+Seen: 2026-12-22, in `KingVacua/vacua-site` before PR #115.
+
+Status: closed.
+
+Symptom: scheduled workflows that need launch values could fail red or reach network work before those values were set, and a missing value was not named in one plain skip line. The run noise hid real breaks.
+
+Cause (K-87): a scheduled workflow that needs a launch value had no shared front skip gate that names every missing value in one skip line and the step summary, exits 0 with no network call, and guards every later step on its ready output.
+
+Evidence: `KingVacua/vacua-site` PR #115 (squash `3bed92b`) added `scripts/launch_gate.py` with the catalog of seven launch-gated workflows (`audit poll`, `domain cutover`, `launch readiness`, `live watch`, `retention`, `store backup`, `store integrity`), `scripts/launch_gate_check.py` with five refusals, and `tests/test_launch_gate.py` with one clean check and one break test per refusal. `docs/audits/launch-gated-workflows.md` lists each workflow and its exact values.
+
+Fixed by: added the shared `scripts/launch_gate.py` front gate, wired it as the first step after checkout in all seven gated workflows, guarded every later step and dependent job on `steps.launch_gate.outputs.ready == 'true'`, added `scripts/launch_gate_check.py` and its break tests, and documented the catalog in `docs/audits/launch-gated-workflows.md`.
+
+Did not work: no gate, one gate per workflow, a gate after network work, a skip when every value is set, a skip that returns a pass to a dependent step, a missing value not named in the skip line or step summary, or a gated workflow with no skip step.
+
+Guard: manual - `scripts/launch_gate_check.py`, `scripts/launch_gate.py` and `tests/test_launch_gate.py` live in `KingVacua/vacua-site`, not in this repository; run the check there after changing any gated workflow.
+
+Prevention (K-87): a scheduled workflow that needs a launch value must start with one shared skip gate that prints one `SKIP <workflow>: needs <names>.` line, names every missing value in the step summary, exits 0 with no network call, and guards every later step on its ready output; a missing value not named, network work before the gate, a skip while every value is set, an unguarded dependent step, or a gated workflow with no skip step must fail. Run `python3 scripts/launch_gate_check.py` and its five break tests in `tests/test_launch_gate.py` after changing any gated workflow.
+
+## 2026-12-22 - digest job inherited top-level contents: read and lost issues read (K-88) - automations
+
+Seen: 2026-12-21, on `KingVacua/automations` `main` before PR #44.
+
+Status: closed.
+
+Symptom: the daily digest run failed and wrote the repository as an error row. The failure message named a missing `GH_TOKEN` warning, which was not the cause, so the real permissions break was hard to see.
+
+Cause (K-88): `.github/workflows/scheduled-job.yml` had top-level `permissions: contents: read`. The `digest` job had no `permissions:` block of its own, so it inherited that list and every scope not listed became `none`. `jobs/github.mjs` `readRepo()` calls `GET /repos/{repo}/issues`; the request returned 403, the repository became an error row, and `runDigest()` exited 1. The same workflow's `check` job read issues fine because its own block granted `issues: write`.
+
+Evidence: pre-fix `KingVacua/automations` `.github/workflows/scheduled-job.yml` top-level `permissions: contents: read`, `digest` job with no `permissions:` block, `jobs/github.mjs` `readRepo()` GET `/repos/{repo}/issues` returning 403, and `runDigest()` exiting 1. Fixed in `KingVacua/automations` PR #44, squash `3808e6d`: `digest` has its own `permissions:` block with `contents: read` and `issues: read`; `check` keeps `issues: write`. Fixtures `tests/fixtures/job_permissions/automations-eb8fc017` (fails, names `digest`) and `tests/fixtures/job_permissions/automations-3808e6d` (passes). `tests/test_job_permissions.py` has a break test for each refusal and the real-code pair. The sweep of the other 17 repositories is in `docs/audits/job-permissions.md`.
+
+Fixed by: added `scripts/check_job_permissions.py` for P73, wired it into `scripts/check_all.py` and `scripts/knowledge_check.py`, added the two small fixtures and break tests, removed unused `issues: read` grants and added explicit job blocks in this repository's own workflows, staged `--skip-p73` for the other 17 repositories in `.github/workflows/check-workflows.yml` until their fixes land (the same staged pattern as P25), and listed what the sweep found in `docs/audits/job-permissions.md` without editing any other repository.
+
+Did not work: assuming a top-level list grants every scope; checking only that a token exists; reporting every workflow with no `permissions:` anywhere and no API step; reporting a missing scope for a step that only reads files, runs tests or builds; editing other repositories' workflows or weakening P57 to fix the shared `self-check-template.yml`.
+
+Guard: P73 - `scripts/check_job_permissions.py` runs in `scripts/check_all.py` for `pre-push-audit`, and the other 17 repositories are staged with `--skip-p73` until their findings are fixed. It reads every workflow and the local steps and scripts each job runs, compares what the job needs with the token from the top-level and job blocks (unlisted = `none`), and prints one plain line per fault: reads issues with no `issues` grant, needs a write scope it lacks, no job `permissions:` block under a top-level list, `write-all`, or an excess grant. Findings name the file, line, job and K-88.
+
+Prevention (K-88): give every job an explicit `permissions:` block that grants only the scopes its steps and the scripts they call use; never rely on inheriting a top-level list, and never use `write-all`. If a job reads issues, it needs `issues: read`; if it writes issues, comments on pull requests, writes a release or uploads a package, it needs that write scope in its own block. Run `python3 scripts/check_job_permissions.py <repo-root> --repo-name KingVacua/<repo>` and the break tests in `tests/test_job_permissions.py` after changing any workflow, API step or permissions block, and run `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit` before pushing.
