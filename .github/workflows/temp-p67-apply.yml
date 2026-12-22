@@ -1,0 +1,36 @@
+# Purpose: Temporary helper to apply the P67 patch to its feature branch.
+# State: live
+name: temp p67 apply
+on:
+  push:
+    branches: [feat/p67-preflight-guard]
+    paths:
+      - '.tmp-p67/ready.txt'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Apply patch and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -f .tmp-p67/ready.txt
+          cat .tmp-p67/part-* > /tmp/p67.b64
+          base64 -d /tmp/p67.b64 > /tmp/p67.xz
+          xz -dc /tmp/p67.xz > /tmp/p67.patch
+          git apply --binary /tmp/p67.patch
+          git rm -r .tmp-p67 .github/workflows/temp-p67-apply.yml
+          git config user.name 'Jermont Powell'
+          git config user.email 'powellmonty13@gmail.com'
+          git add -A
+          git commit -m 'Add P67 pre-merge preflight guard for K-78'
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/KingVacua/pre-push-audit.git"
+          git push origin HEAD:feat/p67-preflight-guard
