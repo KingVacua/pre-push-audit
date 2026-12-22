@@ -530,7 +530,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: red run then green on the same commit was not recorded as a flake.
 - Check first: 1) Open run 50612978553 (workflow `workflow checker`). 2) Run `python3 scripts/flake_ledger.py --all-repos --contract contract/contract.json` and `python3 -m unittest tests.test_flake_ledger -v`. 3) Check `plans/knowledge/flakes.json`, `tests/test_flake_ledger.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/flake_ledger.py`, `contract/contract.json`, `plans/knowledge/flakes.json`, `tests/test_flake_ledger.py` and 2 more in the entry
+- Fix in repo: `scripts/flake_ledger.py`, `contract/contract.json`, `plans/knowledge/flakes.json`, `tests/test_flake_ledger.py` and 3 more in the entry
 - Can it wait: ask Buffy
 
 ### K-77 - test waited on real time inside a tight or shared step timeout
