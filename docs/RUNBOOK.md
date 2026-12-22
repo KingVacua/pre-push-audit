@@ -486,9 +486,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-70 - rehearsal scripts trusted bad inputs and could pass with a changed store or host clock
 - What you see: rehearsal scripts trusted bad inputs and could pass with a changed store or host clock.
-- Check first: 1) Check `tests/test_rehearsal_hardening.py`. 2) Run `python3 -m unittest tests.test_rehearsal_hardening -v`. 3) Check `scripts/rehearsal_safety.py`, `cancel_customer.py`.
+- Check first: 1) Check `tests/test_rehearsal_hardening.py`. 2) Run `python3 -m unittest tests.test_rehearsal_hardening -v` and `python3 scripts/check_rehearsal_guard.py . --repo-name KingVacua/pre-push-audit`. 3) Check `scripts/rehearsal_safety.py`, `cancel_customer.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/rehearsal_safety.py`, `cancel_customer.py`, `check_all.py`, `docs/SERVICE-RUNBOOK.md` and 7 more in the entry
+- Fix in repo: `scripts/rehearsal_safety.py`, `cancel_customer.py`, `check_all.py`, `docs/SERVICE-RUNBOOK.md` and 9 more in the entry
 - Can it wait: ask Buffy
 
 ### K-71 - workflow shape repeated three old failures: workflow-only path filters, duplicate job commands and broad write permissions
