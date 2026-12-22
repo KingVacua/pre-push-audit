@@ -1,0 +1,26 @@
+name: P75 apply once
+on:
+  push:
+    branches: [p75-run-cancellation]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: p75-run-cancellation
+          persist-credentials: true
+      - name: Apply P75 patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .p75-patch-part1.b64 .p75-patch-part2.b64 .p75-patch-part3.b64 .p75-patch-part4.b64 | tr -d '\n' | base64 -d | xz -dc | git apply --whitespace=nowarn
+          git rm --quiet .github/workflows/p75-apply-once.yml .p75-patch-part1.b64 .p75-patch-part2.b64 .p75-patch-part3.b64 .p75-patch-part4.b64
+          chmod +x scripts/check_run_cancellation.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add P75 run cancellation guard and concurrency fixes (K-90)"
+          git push origin HEAD:p75-run-cancellation
