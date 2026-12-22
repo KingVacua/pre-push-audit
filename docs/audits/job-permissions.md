@@ -12,6 +12,8 @@ python3 scripts/check_job_permissions.py <clone> --repo-name KingVacua/<repo>
 
 Totals for the other 17 repositories: **79 findings** in 17 repositories: **1 real break**, **77 missing explicit job blocks**, **1 unused grant**. This repository (`KingVacua/pre-push-audit`) passes with 0 findings after its own fixes below.
 
+**P74 update (2026-12-22):** 72 findings in 16 repositories are cleared, including the real break in `automations` `.github/workflows/complexity.yml` job `measure`. The `self-check-template.yml` `render` job block is added to the canonical template and synced to Orca, VacuaInterval and automations. `check-workflows.yml` now enforces P73 for `pre-push-audit` and the 16 fixed repositories, keeping `--skip-p73` only for `KingVacua/vacua-site`. The 7 findings left are all in `KingVacua/vacua-site`, which is left for the site owner chat. The table below records the original P73 sweep.
+
 ## Real breaks (most serious first)
 
 ### `KingVacua/automations`
@@ -134,12 +136,10 @@ P73 reports 0 findings. Changes made here so the rule can run in the nightly gat
 
 - Removed unused `issues: read` from `learn-causes.yml` job `learn` and `schedule-reliability.yml` job `report`.
 - Added explicit `permissions: contents: read` blocks to `check-workflows.yml` job `check`, `pre-push-audit.yml` jobs `audit` and `shared-drift`, and `permissions: contents: read` plus `actions: read` to `schedule-health.yml` job `health`.
-- Left the shared canonical `.github/workflows/self-check-template.yml` unchanged. Adding a job block only here would fail P57 shared-file drift against the copies in Orca, VacuaInterval and automations. Its `render` job is read-only and covered by the inherited `contents: read`; P73 allows that covered shared template in the canonical repo. The other repositories still report it in this audit until all four copies change together.
-- In `check-workflows.yml`, P73 runs for `pre-push-audit` and is skipped with `--skip-p73` for the other 17 repositories until their fixes land (the same staged pattern as P25). This keeps the main run green without editing other repositories. Each repository can run the rule by hand now.
+- P74 added the `permissions: contents: read` job block to the shared canonical `.github/workflows/self-check-template.yml` and synced it to Orca, VacuaInterval and automations so all four copies match. The template sets a top-level `permissions:` list, so its `render` job needs the explicit block.
+- P74 changed `check-workflows.yml` so P73 runs for `pre-push-audit` and the 16 fixed repositories, keeping `--skip-p73` only for `KingVacua/vacua-site` until the site owner chat fixes its 7 findings. Each repository can still run the rule by hand.
 
 ## For Jermont to decide
 
-- Fix the real break in `KingVacua/automations` `.github/workflows/complexity.yml` job `measure` by adding an explicit job block with `actions: read`, `contents: read`, `issues: write`, `pull-requests: read` (or confirm `GH_TOKEN` is a fine-grained PAT with issues write and the workflow token is not used).
-- Remove the unused `contents: read` grant in `KingVacua/vacua-site` `.github/workflows/site-self-check.yml` job `report`.
-- Fix the 77 missing job blocks in the 17 repositories, then remove `--skip-p73` for those repositories in `check-workflows.yml` so P73 guards all 18 clones.
-- Decide whether to add an explicit job `permissions:` block to the shared `self-check-template.yml` in all four repositories in one change (pre-push-audit, Orca, VacuaInterval, automations); until then P73 allows the covered read-only template in this repository.
+- Send `KingVacua/vacua-site` when the site owner chat releases it: fix its 7 findings (6 missing job blocks and the unused `contents: read` grant in `.github/workflows/site-self-check.yml` job `report`), then remove the last `--skip-p73` so P73 guards all 18 clones.
+- K-87 stays a manual guard in `KingVacua/vacua-site`; run `python3 scripts/launch_gate_check.py` and `tests/test_launch_gate.py` there after changing a gated workflow.
