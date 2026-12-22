@@ -409,9 +409,9 @@ This page lists every known failure, what you see, what to check first, and what
 
 ### K-59 - contract P42 reported a README path that does not exist
 - What you see: contract P42 reported a README path that does not exist.
-- Check first: 1) Open run 50004738187 (workflow `workflow checker`, step `Check every repository`). 2) Check `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`.
+- Check first: 1) Open run 50004738187 (workflow `workflow checker`, step `Check every repository`). 2) Run `python3 scripts/check_all.py <repo> --repo-name KingVacua/<name> --skip-p26` and `python3 scripts/check_doc_commands.py . --repo-name KingVacua/<name>`. 3) Check `README.md`, `scripts/red_runs.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`, `docs/scope.md`, `README.md`
+- Fix in repo: `README.md`, `scripts/red_runs.py`, `tests/fixtures/red_runs/causes_closeout`, `scripts/check_all.py` and 2 more in the entry
 - Can it wait: ask Buffy
 
 ### K-60 - Dependabot updater failed with dependency_file_not_found
