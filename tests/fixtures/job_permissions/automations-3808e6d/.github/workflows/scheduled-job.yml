@@ -1,0 +1,85 @@
+# Purpose: Run scheduled checks and a digest.
+# State: live
+# Runs on a timer.
+# GitHub runs this on its own servers. Nothing here needs to stay online.
+name: schedule
+
+on:
+  schedule:
+    # Every hour at minute 7, UTC. The shortest allowed gap is 5 minutes.
+    # Minute 7, not minute 0: the hour start is the busiest minute on GitHub.
+    - cron: "7 * * * *"
+    # Once a day at 07:20 UTC. 07:20, not 07:00, so it does not start with the hourly run.
+    - cron: "20 7 * * *"
+  # Gives a "Run workflow" button in the Actions tab, for a test run.
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Which task to run
+        type: choice
+        options: [check, digest]
+        default: check
+
+# One run at a time. A second run waits and does not start at the same time.
+concurrency:
+  group: schedule
+  cancel-in-progress: false
+
+# The hourly check saves the list of failures it already reported in an issue.
+# Only that job writes, so only that job gets issues: write.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # The hourly timer, or a manual run of "check".
+    if: >
+      github.event.schedule == '7 * * * *' ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'check')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 20
+      - name: Run the hourly check
+        env:
+          # Read every repo when the GH_TOKEN secret is set.
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node jobs/scheduled-job.mjs check
+
+  digest:
+    # The daily timer, or a manual run of "digest".
+    if: >
+      github.event.schedule == '20 7 * * *' ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'digest')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read   # checkout and read repository data
+      issues: read     # GET /repos/{repo}/issues in jobs/github.mjs readRepo()
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 20
+      - name: Run the daily digest
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node jobs/scheduled-job.mjs digest
+
+      - name: Save the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: digest
+          path: reports/digest.md

@@ -30,6 +30,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   t:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -55,6 +57,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   t:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

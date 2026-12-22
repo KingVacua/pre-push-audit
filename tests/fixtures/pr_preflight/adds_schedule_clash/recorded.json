@@ -18,7 +18,7 @@
       "filename": ".github/workflows/poll-report.yml",
       "status": "added",
       "changes": 25,
-      "patch": "@@ -0,0 +1,25 @@\n+# Purpose: Fixture workflow for a clash on another day field.\n+# State: live\n+name: poll report\n+\n+on:\n+  schedule:\n+    - cron: \"17 6 15 * *\"\n+  workflow_dispatch:\n+\n+permissions:\n+  contents: read\n+\n+concurrency:\n+  group: poll-report\n+  cancel-in-progress: false\n+\n+jobs:\n+  report:\n+    runs-on: ubuntu-latest\n+    timeout-minutes: 5\n+    steps:\n+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1\n+        with:\n+          persist-credentials: false\n+      - run: echo poll"
+      "patch": "@@ -0,0 +1,27 @@\n+# Purpose: Fixture workflow for a clash on another day field.\n+# State: live\n+name: poll report\n+\n+on:\n+  schedule:\n+    - cron: \"17 6 15 * *\"\n+  workflow_dispatch:\n+\n+permissions:\n+  contents: read\n+\n+concurrency:\n+  group: poll-report\n+  cancel-in-progress: false\n+\n+jobs:\n+  report:\n+    permissions:\n+      contents: read\n+    runs-on: ubuntu-latest\n+    timeout-minutes: 5\n+    steps:\n+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1\n+        with:\n+          persist-credentials: false\n+      - run: echo poll"
     }
   ]
 }

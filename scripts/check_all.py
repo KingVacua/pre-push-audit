@@ -23,7 +23,7 @@ list.
 
 Usage:
     python3 scripts/check_all.py <repo-checkout> [--repo-name owner/name]
-        [--skip-p25] [--skip-p26] [--skip P25|P26]
+        [--skip-p25] [--skip-p26] [--skip-p73] [--skip P25|P26|P73]
         [--scripts-dir DIR]
 
 Output: one line per finding, `repo/file.yml:line: P<n> what is wrong and how to
@@ -99,6 +99,7 @@ RULE_SCRIPTS = (
     ("P70", "check_report_guard.py"),
     ("P71", "check_site_payload_guard.py"),
     ("P72", "check_gdscript_gate.py"),
+    ("P73", "check_job_permissions.py"),
 )
 
 _IMPORT_ERRORS = {}
@@ -328,6 +329,12 @@ try:
 except (Exception, SystemExit) as error:
     check_gdscript_gate = _import_failed(
         "check_gdscript_gate", "P72", "check_gdscript_gate.py", error
+    )
+try:
+    import check_job_permissions
+except (Exception, SystemExit) as error:
+    check_job_permissions = _import_failed(
+        "check_job_permissions", "P73", "check_job_permissions.py", error
     )
 
 INTAKE_REHEARSAL_FILES = (
@@ -778,6 +785,7 @@ def check_repo(
     repo_name,
     include_state=True,
     include_freshness=True,
+    include_job_permissions=True,
     now=None,
     token=None,
     client=None,
@@ -798,6 +806,8 @@ def check_repo(
             skipped.add("p25")
         if not include_freshness:
             skipped.add("p26")
+        if not include_job_permissions:
+            skipped.add("p73")
         findings = run_rule_scripts(
             RULE_SCRIPTS,
             scripts_dir,
@@ -1130,6 +1140,16 @@ def check_repo(
         (root, repo_name),
         timeout=timeout,
     )
+    if include_job_permissions and "p73" not in skipped:
+        findings += _call_checker(
+            "check_job_permissions",
+            check_job_permissions,
+            "check_findings",
+            "P73",
+            "check_job_permissions.py",
+            (root, repo_name),
+            timeout=timeout,
+        )
     findings += check_intake_rehearsal(root, repo_name)
     if include_state and "p25" not in skipped:
         findings += _call_checker(
@@ -1255,14 +1275,14 @@ def main(argv=None):
         if arg == "--skip":
             if index + 1 >= len(raw) or raw[index + 1].startswith("-"):
                 print(
-                    "check_all.py: --skip needs a rule name; only P25 and P26 are supported.",
+                    "check_all.py: --skip needs a rule name; only P25, P26 and P73 are supported.",
                     file=sys.stderr,
                 )
                 return 2
             continue
-        if arg.startswith("--skip-") and arg not in ("--skip-p25", "--skip-p26"):
+        if arg.startswith("--skip-") and arg not in ("--skip-p25", "--skip-p26", "--skip-p73"):
             print(
-                "check_all.py: unknown skip rule %s; only --skip-p25 and --skip-p26 are supported."
+                "check_all.py: unknown skip rule %s; only --skip-p25, --skip-p26 and --skip-p73 are supported."
                 % arg,
                 file=sys.stderr,
             )
@@ -1281,11 +1301,16 @@ def main(argv=None):
         help="skip P26 schedule freshness check",
     )
     parser.add_argument(
+        "--skip-p73",
+        action="store_true",
+        help="skip P73 job permissions when the caller stages it for other repos",
+    )
+    parser.add_argument(
         "--skip",
         action="append",
         default=[],
-        metavar="P25|P26",
-        help="skip one rule by name (P25 or P26)",
+        metavar="P25|P26|P73",
+        help="skip one rule by name (P25, P26 or P73)",
     )
     parser.add_argument(
         "--scripts-dir",
@@ -1304,14 +1329,16 @@ def main(argv=None):
         name = value.strip().lower()
         if name.startswith("--skip-"):
             name = name[7:]
-        if name in ("p25", "p26"):
+        if name in ("p25", "p26", "p73"):
             if name == "p25":
                 args.skip_p25 = True
-            else:
+            elif name == "p26":
                 args.skip_p26 = True
+            else:
+                args.skip_p73 = True
         else:
             print(
-                "check_all.py: unknown skip rule %s; only --skip-p25 and --skip-p26 are supported."
+                "check_all.py: unknown skip rule %s; only --skip-p25, --skip-p26 and --skip-p73 are supported."
                 % value,
                 file=sys.stderr,
             )
@@ -1333,6 +1360,7 @@ def main(argv=None):
             repo_name,
             include_state=not args.skip_p25,
             include_freshness=not args.skip_p26,
+            include_job_permissions=not args.skip_p73,
             notices=notices,
             scripts_dir=scripts_dir,
             rule_timeout=args.rule_timeout,
