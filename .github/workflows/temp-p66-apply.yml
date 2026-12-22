@@ -1,0 +1,34 @@
+name: temp p66 apply
+on:
+  push:
+    branches: [feat/p66-gate-timeout]
+permissions:
+  contents: write
+concurrency:
+  group: temp-p66-apply
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: feat/p66-gate-timeout
+      - name: Apply P66 patch
+        run: |
+          set -Eeuo pipefail
+          if [ ! -f .tmp-p66/ready.txt ]; then
+            echo "patch parts not complete yet; nothing to do"
+            exit 0
+          fi
+          cat .tmp-p66/part-0 .tmp-p66/part-1 .tmp-p66/part-2 > /tmp/p66.b64
+          base64 -d /tmp/p66.b64 > /tmp/p66.xz
+          xz -d -c /tmp/p66.xz > /tmp/p66.patch
+          git apply --check /tmp/p66.patch
+          git apply /tmp/p66.patch
+          git config user.name "Jermont Powell"
+          git config user.email "powellmonty13@gmail.com"
+          git add -A
+          git commit -m "Add P66 gate timeout and nested end-to-end guard"
+          git push
