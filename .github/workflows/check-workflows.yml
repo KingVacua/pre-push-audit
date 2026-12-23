@@ -452,3 +452,14 @@ jobs:
           python3 scripts/contract.py message --state status/contract-state.json >> "$GITHUB_STEP_SUMMARY"
           echo "Contract run exit code: ${code} (1 means a need is still open)."
           # END CONTRACT STEP
+
+      - name: Check for missing secrets and variables
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          # P81 checks every cloned repository against the names its GitHub
+          # API lists. A missing GH_TOKEN prints one skipped line and exits 0.
+          python3 scripts/check_missing_secrets.py . \
+            --repo-name KingVacua/pre-push-audit \
+            --clones clones
