@@ -1,0 +1,35 @@
+# Temporary P85 apply workflow. Deleted before the PR is opened.
+name: p85 apply ppa
+
+on:
+  push:
+    branches: [p85-heal-vacua-site]
+    paths: ['.github/workflows/__p85_apply.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: p85-heal-vacua-site
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Apply the patch
+        run: |
+          set -euo pipefail
+          cat .p85-upload/part-* > /tmp/p85.b64
+          echo "336efd5541fbc66f75138263f298b1f9ff933bc20f67e0ea873a14c11951405b  /tmp/p85.b64" | sha256sum -c -
+          base64 -d /tmp/p85.b64 | xz -dc > /tmp/p85.patch
+          git apply --check /tmp/p85.patch
+          git apply /tmp/p85.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add config/shared-files.json contract/schedule-health-allow.json docs/RUNBOOK.md plans/knowledge/ci-causes.md tests/test_schedule_health.py tests/test_shared_drift.py
+          git commit -m "P85: keep schedule health strict and add the vacua-site healer"
+          git push origin HEAD:p85-heal-vacua-site
