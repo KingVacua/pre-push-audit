@@ -15,7 +15,8 @@ The answer is cached per repository for one run, so a run over several
 repositories calls the API once for each repository.
 
 A finding is reported only when a name is used by a step that no `if:` and no
-`continue-on-error` protects, so a missing name would fail the run:
+`continue-on-error` protects, so a missing name would fail the run. A use in a
+step or job `if:` expression is itself a guard, so it is not a finding:
 
     <repo>/.github/workflows/<file>.yml:<line>: P81 <secrets|vars> NAME is used but the repo does not have it
 
@@ -348,13 +349,19 @@ def _workflow_uses(root, path, rel, repo_name):
         return [], findings
     steps = _step_ranges(doc, raw)
     job_ranges = _job_ranges(doc, raw)
+    data = doc.data if isinstance(doc.data, dict) else {}
     job_env = {}
+    job_if_lines = {}
     for job_name, (start, end) in job_ranges.items():
-        data = doc.data if isinstance(doc.data, dict) else {}
         job = (data.get("jobs") or {}).get(job_name)
         job_env[job_name] = isinstance(job, dict) and (
             "environment" in job and job.get("environment") not in (None, "")
         )
+        job_if_lines[job_name] = set()
+        if isinstance(job, dict) and "if" in job:
+            job_if_lines[job_name].add(doc.line(("jobs", job_name, "if"), 1))
+            if job.get("if") is None:
+                job_if_lines[job_name].add(doc.line(("jobs", job_name), 1))
 
     candidates = []
     for line, kind, name in uses:
@@ -372,10 +379,10 @@ def _workflow_uses(root, path, rel, repo_name):
                     protected = True
                 break
         else:
-            for step in steps:
-                if step["job"] == job_name and line in step["if_lines"] and not step["env_job"]:
-                    protected = True
-                    break
+            if job_name is not None and line in job_if_lines.get(job_name, ()):
+                # A job-level `if:` is a guard by itself, including on a
+                # reusable workflow call job that has no steps.
+                protected = True
         if protected:
             continue
         candidates.append((rel, line, kind, name))
