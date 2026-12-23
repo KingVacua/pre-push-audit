@@ -31,8 +31,11 @@ explicit write allowlist (`P79_WRITE_ALLOWLIST`), or no step uses that write.
 
 The evidence is the job's steps and the actions they call, using the P73 step
 and script model plus page deploy actions and `statuses` and `deployments`
-endpoints. A top-level write scope is judged against every step in the file; a
-job-level write scope is judged against that job's steps. The allowlist is a
+endpoints. A top-level write scope is judged against the steps of jobs that
+inherit the top-level block. A job that sets `jobs.<id>.permissions` replaces
+the top-level block, so the job level wins and that job's steps do not justify
+a top-level write. A job-level write scope is judged against that job's steps.
+The allowlist is a
 constant in this script, not a list in any workflow. It starts with the scopes
 the 18 contract repositories use or may need: actions, checks, contents,
 deployments, issues, pages, pull-requests and statuses. A write scope outside
@@ -455,23 +458,53 @@ def _p79_write_problem(scope, needs):
     return "unused"
 
 
-def _p79_problem_text(scope, problem):
+def _p79_problem_text(scope, problem, inherited=False):
     if problem == "allowlist":
         return (
             "`%s: write` is not in the P79 write allowlist; remove it or add `%s` "
             "to the script allowlist with step evidence" % (scope, scope)
         )
     if problem == "read-only":
+        if inherited:
+            return (
+                "steps in jobs that inherit the top-level block only read `%s`; change "
+                "`%s: write` to `%s: read` or remove it" % (scope, scope, scope)
+            )
         return "steps only read `%s`; change `%s: write` to `%s: read` or remove it" % (
             scope,
             scope,
             scope,
+        )
+    if inherited:
+        return (
+            "no step in a job that inherits the top-level block uses a `%s` write; "
+            "remove `%s: write` or change it to `%s: read`" % (scope, scope, scope)
         )
     return "no step uses a `%s` write; remove `%s: write` or change it to `%s: read`" % (
         scope,
         scope,
         scope,
     )
+
+
+def _p79_override_text(scope, overrides):
+    """Name the jobs whose job-level permissions replace a top-level scope."""
+    parts = []
+    for job_name, own in overrides:
+        if own == "read-all":
+            parts.append("job `%s` sets `permissions: read-all`" % job_name)
+            continue
+        if not isinstance(own, dict):
+            continue
+        access = own.get(scope)
+        if access is None:
+            parts.append(
+                "job `%s` sets its own `permissions:` block without `%s` (effective `%s: none`)"
+                % (job_name, scope, scope)
+            )
+        else:
+            parts.append("job `%s` sets `%s: %s`" % (job_name, scope, access))
+    return " and ".join(parts)
 
 
 def _p79_workflow_findings(root, doc, rel, text, cache, repo_name):
@@ -506,8 +539,17 @@ def _p79_workflow_findings(root, doc, rel, text, cache, repo_name):
             )
         elif isinstance(top, dict):
             file_needs = {}
-            for _name, job in sorted(jobs.items()):
+            overrides = []
+            for job_name, job in sorted(jobs.items()):
                 if not isinstance(job, dict):
+                    continue
+                own = (
+                    job_permissions.parse_permissions(job.get("permissions"))
+                    if "permissions" in job
+                    else None
+                )
+                if own is not None:
+                    overrides.append((job_name, own))
                     continue
                 for scope, access in _p79_job_needs(root, job, cache).items():
                     if file_needs.get(scope) != "write":
@@ -520,15 +562,17 @@ def _p79_workflow_findings(root, doc, rel, text, cache, repo_name):
                 if problem is None:
                     continue
                 line = _p79_scope_line(raw, top_line, scope)
-                findings.append(
-                    p79_finding_tuple(
-                        rel,
-                        line,
-                        "workflow grants `%s: write` but %s"
-                        % (scope, _p79_problem_text(scope, problem)),
-                        repo_name,
+                override_text = _p79_override_text(scope, overrides)
+                base_text = _p79_problem_text(scope, problem, inherited=bool(override_text))
+                if override_text:
+                    message = (
+                        "workflow grants `%s: write`; %s; job-level `permissions:` replaces "
+                        "the top-level block, so the job level wins; %s"
+                        % (scope, override_text, base_text)
                     )
-                )
+                else:
+                    message = "workflow grants `%s: write` but %s" % (scope, base_text)
+                findings.append(p79_finding_tuple(rel, line, message, repo_name))
     for job_name, job in sorted(jobs.items()):
         if not isinstance(job, dict) or "permissions" not in job:
             continue
