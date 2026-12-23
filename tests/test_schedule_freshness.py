@@ -30,6 +30,7 @@ def schedule_text(name, crons, dispatch=True):
     if dispatch:
         lines.append("  workflow_dispatch:")
     lines += [
+        "permissions: {}",
         "jobs:",
         "  j:",
         "    runs-on: ubuntu-latest",

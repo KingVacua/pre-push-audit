@@ -1784,3 +1784,23 @@ Guard: P78 - `scripts/check_scheduled_concurrency.py` runs in `scripts/check_all
 Prevention (K-92): every scheduled workflow that can run on another ref must key its concurrency group on a ref such as `${{ github.ref }}` (for example `group: <name>-${{ github.ref }}`), so a branch dispatch or push never shares a queue with the scheduled main run. Leave P29's `status-writers-main` and P64's self-check group as they are, and never use a bare fixed group for a scheduled workflow.
 
 Decision: the P78 series is closed, 18 of 18 repos clean at vacua-site main `b182860`.
+
+## 2026-12-23 - workflow-level permissions had no declared baseline or unused write scope (K-93) - pre-push-audit
+
+Seen: 2026-12-23
+
+Symptom: a workflow could leave out its top-level `permissions:` block and inherit the repository default token permissions for every job, and a write scope outside the six scopes P73 models was never checked for use.
+
+Status: closed.
+
+Cause (K-93): rule P37 failed only a workflow-level write scope that was written in the file, so a workflow with no top-level `permissions:` block passed. Rule P73 compared a job's needs with its token only for the six scopes it modeled (actions, checks, contents, issues, packages, pull-requests) and let a workflow with no `permissions:` anywhere and no API step pass. No rule required every workflow to declare a top-level `permissions:` block, so a file could leave token permissions to the repository default. A write scope such as `statuses`, `pages` or `deployments` was not checked as an unused grant at all.
+
+Evidence: a fresh sweep of all 18 contract repositories with the P79 checker on 2026-12-23 reported 0 findings: all 122 workflow files declared a top-level `permissions:` block with no write scope, and P37 and P73 also reported 0 findings on every repository. Before P79, `python3 scripts/check_workflow_permissions.py <root>` reported nothing for a workflow with no top-level `permissions:` block (a P37 passing form), and no checker failed a `statuses: write`, `pages: write` or `deployments: write` grant with no step using it.
+
+Fixed by: added rule P79 to `scripts/check_workflow_permissions.py`, wired it into `scripts/check_all.py` and `scripts/knowledge_check.py`, added `tests/test_workflow_permissions_p79.py`, updated `README.md`, `.github/workflows/check-workflows.yml` comments, `reports/guard-breaks-2026-12-17.md` and `docs/RUNBOOK.md`. No workflow was changed, and the sweep left 0 findings open.
+
+Did not work: relying on P37 (it passes a workflow with no top-level block) or on P73 (it passes a workflow with no `permissions:` anywhere and no API step, and models only six scopes); a per-workflow allowlist inside a workflow file, because an exemption in the file it guards can be widened without the script.
+
+Guard: P79 - `scripts/check_workflow_permissions.py --rule P79` runs in `scripts/check_all.py` for every checkout; it reports every workflow with no top-level `permissions:` block, every `permissions: write-all`, and every top-level or job-level write scope that is outside the script's allowlist (`actions`, `checks`, `contents`, `deployments`, `issues`, `pages`, `pull-requests`, `statuses`) or that no step uses, and names the repo, file, line and K-93.
+
+Prevention (K-93): every workflow declares a top-level `permissions:` block (`permissions: {}` or the read-only scopes it needs), never uses `permissions: write-all`, and grants a write scope only when the scope is in the script's explicit allowlist and a step uses that write. Add a new scope to the allowlist in `scripts/check_workflow_permissions.py` together with step evidence and a test, never as an exemption in a workflow.
