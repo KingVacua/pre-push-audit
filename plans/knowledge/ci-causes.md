@@ -1782,3 +1782,5 @@ Did not work: relying on P13 (it only required a concurrency block) or P74 (it o
 Guard: P78 - `scripts/check_scheduled_concurrency.py` runs in `scripts/check_all.py` for every checkout; it reports every workflow with a `schedule:` trigger whose workflow-level `concurrency` group has no ref key, except `status-writers-main` (P29) and `.github/workflows/self-check.yml` (P64/P22), and names the repo, file, line, `group:` line and K-92.
 
 Prevention (K-92): every scheduled workflow that can run on another ref must key its concurrency group on a ref such as `${{ github.ref }}` (for example `group: <name>-${{ github.ref }}`), so a branch dispatch or push never shares a queue with the scheduled main run. Leave P29's `status-writers-main` and P64's self-check group as they are, and never use a bare fixed group for a scheduled workflow.
+
+Decision: the P78 series is closed, 18 of 18 repos clean at vacua-site main `b182860`.
