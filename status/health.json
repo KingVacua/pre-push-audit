@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-23T19:30:12Z",
+  "changed_at": "2026-12-23T21:38:27Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "self-check",
-        "sha": "26a8a6f",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-23T19:29:57Z"
+        "workflow": "uptime",
+        "sha": "13b7bf1",
+        "conclusion": "pending",
+        "started_at": "2026-12-23T21:38:22Z"
       },
       "late": [
         {
@@ -65,14 +65,14 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "red runs audit",
-          "file": "red-runs.yml",
+          "workflow": "pr preflight",
+          "file": "pr-preflight.yml",
           "last": null,
           "reason": "no run on main"
         },
         {
-          "workflow": "schedule health",
-          "file": "schedule-health.yml",
+          "workflow": "red runs audit",
+          "file": "red-runs.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -89,10 +89,22 @@
           "reason": "no run on main"
         }
       ],
-      "failed": [],
-      "healed": [],
+      "failed": [
+        {
+          "workflow": "schedule health",
+          "run_id": 51421585305,
+          "conclusion": "failure"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "schedule health",
+          "action": "rerun",
+          "run_id": 51421585305
+        }
+      ],
       "skipped": [],
-      "checked_at": "2026-12-23T19:30:12Z",
+      "checked_at": "2026-12-23T21:38:27Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
