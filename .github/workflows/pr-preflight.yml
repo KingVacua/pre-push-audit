@@ -23,7 +23,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: pr-preflight
+  group: pr-preflight-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

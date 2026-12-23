@@ -16,7 +16,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: learn-causes
+  group: learn-causes-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
