@@ -36,7 +36,7 @@ jobs:
   audit:
     name: Audit red runs outside main
     runs-on: ubuntu-latest
-    timeout-minutes: 90  # a 30-day manual run reads more than 1,000 runs and logs
+    timeout-minutes: 60  # P83 cap; use a shorter days input when a manual run needs more time
     permissions:
       actions: read    # read workflow runs, jobs and logs
       contents: read   # read uptime/repos.txt and plans/knowledge/ci-causes.md
