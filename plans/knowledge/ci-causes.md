@@ -1742,3 +1742,23 @@ Did not work: leaving a ref-only key with `cancel-in-progress: true` and rerunni
 Guard: P74 - `scripts/check_run_cancellation.py` runs in `scripts/check_all.py` for `pre-push-audit` and the 16 fixed repositories; `KingVacua/vacua-site` is staged with `--skip-p74` until its 2 findings are fixed by the site owner chat. It reads every workflow, reports every workflow-level or job-level `concurrency` block whose `cancel-in-progress` is true and whose ref-keyed `group` has no commit id, and names the repo, file, line, job or workflow, the `group:` line and K-90.
 
 Prevention (K-90): when a `concurrency` block sets `cancel-in-progress: true`, include the commit id in the group key, for example `group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}`, so a new commit never cancels a run for an older commit and only a duplicate attempt for the same commit can replace the older attempt. Keep `cancel-in-progress: true` with the commit-id key where duplicate same-commit runs are safe, and never use a ref-only key with `cancel-in-progress: true` on a job a merge or the healer waits on or on a run that writes a report or backup. In a reusable workflow (`workflow_call`), keep its own unique prefix before `${{ github.workflow }}` because a called run sees the caller's workflow name; otherwise the caller and the called run can share a concurrency group and GitHub cancels both as a deadlock. Run `python3 scripts/check_run_cancellation.py <repo-root> --repo-name KingVacua/<repo>` and the break tests in `tests/test_run_cancellation.py` after changing any workflow concurrency block, and remove `--skip-p74` for a repository only after its findings are cleared.
+
+## 2026-12-23 - fixed vacua-site kept its temporary P73 skip (K-91) - KingVacua/vacua-site
+
+Seen: 2026-12-23, after `KingVacua/vacua-site` PR #120 fixed its last 7 P73 findings.
+
+Symptom: the workflow checker still passed `--skip-p73` for `KingVacua/vacua-site` after the repository passed P73, so a new P73 fault there would be hidden in silence.
+
+Status: closed.
+
+Cause (K-91): P73 was staged for `KingVacua/vacua-site` with `--skip-p73` in `.github/workflows/check-workflows.yml` while its 7 findings were open. PR #120 (merge `0f58180d`) fixed those findings and the site tests, signup e2e and pre-push audit went green on `main`, but the temporary skip stayed in the workflow. A skipped repository is never checked, so a skip that outlives its reason cannot report a new fault.
+
+Evidence: `.github/workflows/check-workflows.yml` line 194 passed `--skip-p73 --skip-p74` for `KingVacua/vacua-site`; `python3 scripts/check_job_permissions.py` on a fresh clone of `KingVacua/vacua-site` at `main` `0f58180d5bf51690c929315e181fa96fe4519763` reports 0 findings. The new break test in `tests/test_check_all.py::NightlyStepTest.test_nightly_workflow_does_not_skip_p73_for_any_repository` fails if `--skip-p73` or `--skip P73` appears in the workflow.
+
+Fixed by: removed `--skip-p73` for `KingVacua/vacua-site` from `.github/workflows/check-workflows.yml` so P73 runs for every repository like the others, kept `--skip-p74` for the 2 open P74 findings, added the break test, and updated `README.md`, `docs/OPERATIONS.md` and `docs/audits/job-permissions.md`. No check was weakened and no timeout was raised.
+
+Did not work: leaving the temporary skip in place after the repository passed; waiting for a red run to notice, because the skipped rule never runs.
+
+Guard: P73 - `scripts/check_job_permissions.py` checks every repository, including `KingVacua/vacua-site`, and the break test `tests/test_check_all.py::NightlyStepTest.test_nightly_workflow_does_not_skip_p73_for_any_repository` fails if a `--skip-p73` skip comes back into `.github/workflows/check-workflows.yml`.
+
+Prevention (K-91): a temporary skip must be removed as soon as the repository passes its checker with zero findings, because a skip that outlives the reason hides any new fault in silence. Remove the skip in the same change that records the passing count, and never weaken the checker or re-add the skip. The break test in `tests/test_check_all.py` reads `.github/workflows/check-workflows.yml` and fails if `--skip-p73` or `--skip P73` appears for any repository, so the skip cannot come back.
