@@ -131,10 +131,14 @@ def _list_names(repo_name, section, token, per_page, api_url):
         try:
             data = _get_json(url, token)
         except urllib.error.HTTPError as error:
-            if error.code in (403, 404):
-                raise ApiSkip(error.code)
+            # HTTPError is a file-like response in Python 3.14; close it before
+            # raising so its wrapper does not warn later during cleanup.
+            status = error.code
+            error.close()
+            if status in (403, 404):
+                raise ApiSkip(status)
             raise RuntimeError(
-                "GitHub API returned %d for %s %s" % (error.code, repo_name, section)
+                "GitHub API returned %d for %s %s" % (status, repo_name, section)
             )
         except (urllib.error.URLError, OSError, ValueError) as error:
             raise RuntimeError(

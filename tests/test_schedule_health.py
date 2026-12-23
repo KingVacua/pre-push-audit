@@ -196,6 +196,24 @@ class ScheduleHealthTest(unittest.TestCase):
         self.assertEqual(schedule_health.stale_grace_minutes(1440), 60)
         self.assertEqual(schedule_health.stale_threshold_minutes(1440), 2940)
 
+    def test_grace_window_constants_are_not_widened(self):
+        self.assertEqual(schedule_health.GRACE_MINUTES, 60)
+        self.assertEqual(schedule_health.SHORT_GAP_GRACE_MINUTES, 120)
+        self.assertEqual(schedule_health.SHORT_GAP_LIMIT_MINUTES, 60)
+        self.assertEqual(schedule_health.stale_grace_minutes(15), 120)
+        self.assertEqual(schedule_health.stale_grace_minutes(60), 120)
+        self.assertEqual(schedule_health.stale_grace_minutes(61), 60)
+        self.assertEqual(schedule_health.stale_threshold_minutes(15), 150)
+        self.assertEqual(schedule_health.stale_threshold_minutes(60), 240)
+        self.assertEqual(schedule_health.stale_threshold_minutes(61), 182)
+
+    def test_shipped_allowlist_exempts_no_workflow(self):
+        entries, errors = schedule_health.load_allowlist(
+            schedule_health.DEFAULT_ALLOWLIST
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(entries, [])
+
     def test_three_failures_in_a_row_fail(self):
         code, out, err, _client = self.run_main("failing")
         self.assertEqual(code, 1, out + err)

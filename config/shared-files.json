@@ -139,7 +139,8 @@
         "KingVacua/VacuaInterval-Canon",
         "KingVacua/automations",
         "KingVacua/pre-push-audit",
-        "KingVacua/vacua-bridge"
+        "KingVacua/vacua-bridge",
+        "KingVacua/vacua-site"
       ]
     },
     {
@@ -185,7 +186,8 @@
         "KingVacua/VacuaInterval-Canon",
         "KingVacua/automations",
         "KingVacua/pre-push-audit",
-        "KingVacua/vacua-bridge"
+        "KingVacua/vacua-bridge",
+        "KingVacua/vacua-site"
       ]
     }
   ]
