@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-23T09:12:56Z",
+  "changed_at": "2026-12-23T15:26:53Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -19,29 +19,24 @@
     {
       "repo": "KingVacua/Orca",
       "state": "ok",
-      "checked_at": "2026-12-23T05:52:28Z",
+      "checked_at": "2026-12-23T13:00:45Z",
       "maintenance": false,
       "newest": {
-        "workflow": "Apollyon heartbeat",
-        "sha": "8c6aea0",
-        "conclusion": "pending",
-        "started_at": "2026-12-23T05:52:17Z"
+        "workflow": "self-check",
+        "sha": "7c5ef4c",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-23T13:00:34Z"
       },
       "failed": [],
       "late": [
         {
           "workflow": "heal missed schedules",
           "file": "heal-schedules.yml",
-          "last": "2026-12-23T04:51:27Z",
+          "last": "2026-12-23T11:59:29Z",
           "reason": "quiet for 61 minutes"
         }
       ],
-      "healed": [
-        {
-          "workflow": "heal missed schedules",
-          "action": "dispatch"
-        }
-      ],
+      "healed": [],
       "skipped": []
     },
     {
@@ -52,88 +47,61 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2026-12-23T05:21:11Z",
+      "checked_at": "2026-12-23T12:36:14Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "a43b2a1",
+        "sha": "75d79ec",
         "conclusion": "in_progress",
-        "started_at": "2026-12-23T05:20:56Z"
+        "started_at": "2026-12-23T12:35:58Z"
       },
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": [
-        {
-          "workflow": "-",
-          "reason": "skipped a run with an unreadable workflow path"
-        },
-        {
-          "workflow": "-",
-          "reason": "skipped a run with an unreadable workflow path"
-        }
-      ]
+      "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval",
       "state": "ok",
-      "checked_at": "2026-12-23T05:08:26Z",
+      "checked_at": "2026-12-23T12:36:09Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "ca2c075",
+        "sha": "d9582c4",
         "conclusion": "in_progress",
-        "started_at": "2026-12-23T05:08:13Z"
+        "started_at": "2026-12-23T12:35:53Z"
       },
       "failed": [],
       "late": [
         {
-          "workflow": "Apollyon read-only observer",
-          "file": "apollyon-observer.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
           "workflow": "BOOK-VACUA adaptive operations",
           "file": "book-vacua-adaptive.yml",
-          "last": "2026-12-23T04:31:12Z",
-          "reason": "quiet for 37 minutes"
+          "last": "2026-12-23T11:48:10Z",
+          "reason": "quiet for 47 minutes"
         },
         {
           "workflow": "CI incident reporting",
           "file": "ci-response-events.yml",
-          "last": "2026-12-23T04:31:15Z",
-          "reason": "quiet for 37 minutes"
+          "last": "2026-12-23T11:48:13Z",
+          "reason": "quiet for 47 minutes"
         }
       ],
-      "healed": [
-        {
-          "workflow": "Apollyon read-only observer",
-          "action": "dispatch"
-        }
-      ],
+      "healed": [],
       "skipped": []
     },
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-23T09:12:43Z",
+      "checked_at": "2026-12-23T11:58:55Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "b15a137",
+        "sha": "474c386",
         "conclusion": "in_progress",
-        "started_at": "2026-12-23T09:12:24Z"
+        "started_at": "2026-12-23T11:58:42Z"
       },
       "failed": [],
-      "late": [
-        {
-          "workflow": "heal missed schedules",
-          "file": "heal-schedules.yml",
-          "last": "2026-12-23T04:43:53Z",
-          "reason": "quiet for 268 minutes"
-        }
-      ],
+      "late": [],
       "healed": [],
       "skipped": []
     },
@@ -155,13 +123,13 @@
     {
       "repo": "KingVacua/automations",
       "state": "ok",
-      "checked_at": "2026-12-23T05:52:12Z",
+      "checked_at": "2026-12-23T12:57:50Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "2fa0ad5",
+        "sha": "14921be",
         "conclusion": "in_progress",
-        "started_at": "2026-12-23T05:51:45Z"
+        "started_at": "2026-12-23T12:57:40Z"
       },
       "failed": [],
       "late": [],
@@ -181,13 +149,13 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-23T09:12:39Z",
+      "checked_at": "2026-12-23T12:36:31Z",
       "maintenance": false,
       "newest": {
-        "workflow": "live breaks",
-        "sha": "fe4860e",
-        "conclusion": "queued",
-        "started_at": "2026-12-23T09:12:34Z"
+        "workflow": "self-check",
+        "sha": "8419b7c",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-23T12:36:15Z"
       },
       "failed": [
         {
@@ -222,53 +190,45 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "schedule-reliability",
-          "file": "schedule-reliability.yml",
+          "workflow": "learn-causes",
+          "file": "learn-causes.yml",
           "last": null,
           "reason": "no run on main"
         },
         {
-          "workflow": "weekly-audit",
-          "file": "weekly-audit.yml",
+          "workflow": "money summary",
+          "file": "money-summary.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "money watchdog",
+          "file": "money-watchdog.yml",
           "last": null,
           "reason": "no run on main"
         }
       ],
-      "healed": [
-        {
-          "workflow": "schedule health",
-          "action": "rerun",
-          "run_id": 51255637684
-        },
-        {
-          "workflow": "schedule-reliability",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "weekly-audit",
-          "action": "dispatch"
-        }
-      ],
+      "healed": [],
       "skipped": []
     },
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-23T07:24:06Z",
+      "checked_at": "2026-12-23T15:01:59Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "10337ad",
+        "sha": "f08e990",
         "conclusion": "in_progress",
-        "started_at": "2026-12-23T07:23:57Z"
+        "started_at": "2026-12-23T15:01:49Z"
       },
       "failed": [],
       "late": [
         {
           "workflow": "heal missed schedules",
           "file": "heal-schedules.yml",
-          "last": "2026-12-23T04:19:26Z",
-          "reason": "quiet for 184 minutes"
+          "last": "2026-12-23T11:42:32Z",
+          "reason": "quiet for 199 minutes"
         }
       ],
       "healed": [],
