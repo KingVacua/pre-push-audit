@@ -231,8 +231,8 @@ class SharedDriftTest(unittest.TestCase):
             "workflow-checker": (4, "scripts/check_workflows.py"),
             "template-checker": (4, ".github/self-check/check_template.py"),
             "self-check-script": (7, "scripts/self_check.py"),
-            "heal-script": (7, "scripts/heal_missed_schedules.py"),
-            "heal-workflow": (7, ".github/workflows/heal-schedules.yml"),
+            "heal-script": (8, "scripts/heal_missed_schedules.py"),
+            "heal-workflow": (8, ".github/workflows/heal-schedules.yml"),
             "self-check-workflow": (7, ".github/workflows/self-check.yml"),
             "self-check-template-workflow": (4, ".github/workflows/self-check-template.yml"),
         }
