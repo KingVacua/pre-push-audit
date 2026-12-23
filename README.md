@@ -541,7 +541,7 @@ any code other than 1: 1 only means a need is still open.
 The Monday audit also runs the achievement calculator; a failure there stops the run before it
 updates the issue.
 
-Reserved P numbers: P75, P76, P77. Those task phases added no new rule; P80 is the next rule.
+Reserved P numbers: P75, P76, P77. Those task phases added no new rule; P80 was the hardening tests for P79 and added no new rule.
 
 | Rule | Check |
 | --- | --- |
@@ -621,6 +621,7 @@ Reserved P numbers: P75, P76, P77. Those task phases added no new rule; P80 is t
 | P74 | Every workflow-level or job-level `concurrency` block whose `cancel-in-progress` is true and whose `group` is keyed on `github.ref`, `github.ref_name`, `github.head_ref` or `github.base_ref` must include a commit id in the key; a key such as `${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}` passes, as does `cancel-in-progress: false` or a group with no ref key; findings name the repo, file, line, job or workflow, the `group:` line and K-90 (`check_run_cancellation.py`; `check_all.py` runs P74 on every checkout, and `check-workflows.yml` enforces it for every repository; `tests/test_check_all.py` fails if any skip for a repository comes back). |
 | P78 | Every workflow with a `schedule:` trigger must use a workflow-level `concurrency` group that includes a ref key (`github.ref`, `github.ref_name`, `github.head_ref` or `github.base_ref`), except the exact group `status-writers-main` that P29 requires and `.github/workflows/self-check.yml` whose group P64 and the P22 template set; a workflow with no `concurrency:` block is left to P13 and malformed YAML to P43; findings name the repo, file, line, the `group:` line and K-92 (`check_scheduled_concurrency.py`; `check_all.py` runs P78 on every checkout, and `check-workflows.yml` enforces it for every repository). |
 | P79 | Every workflow file in `.github/workflows/` must declare a top-level `permissions:` block; a file fails if it declares `permissions: write-all`, or if any top-level or job-level scope is `write` and the scope is not in the script's explicit write allowlist (`actions`, `checks`, `contents`, `deployments`, `issues`, `pages`, `pull-requests`, `statuses`) or no step uses that write; evidence is the job's steps and the actions they call, and malformed YAML is left to P43; findings name the repo, file, line and K-93 (`check_workflow_permissions.py`; `check_all.py` runs P79 on every checkout, and `check-workflows.yml` enforces it for every repository). |
+| P81 | Every workflow file in `.github/workflows/` must not use a repository secret or variable the repository does not have (`secrets.NAME`, `secrets[NAME]`, `vars.NAME`) in a step that no `if:` and no `continue-on-error` protects; names come from the GitHub API with `GH_TOKEN` and are cached per repository for one run, `GITHUB_TOKEN` and jobs with `environment:` are exempt, and a missing token or a 403/404 API answer skips the repository; findings are `<repo>/.github/workflows/<file>.yml:<line>: P81 <secrets|vars> NAME is used but the repo does not have it` and name K-94 (`scripts/check_missing_secrets.py`; `check-workflows.yml` runs it as its own step for every repository). |
 
 ## Payment ledger
 
