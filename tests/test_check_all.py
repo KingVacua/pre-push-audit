@@ -178,6 +178,13 @@ class NightlyStepTest(unittest.TestCase):
         self.assertIn("check_all.py", step)
         self.assertIn("P1-P20", step)
 
+    def test_nightly_workflow_does_not_skip_p73_for_any_repository(self):
+        with open(WORKFLOW, encoding="utf-8") as handle:
+            workflow = handle.read()
+        self.assertIn('p_all_args=(--repo-name "$repo" --skip-p25)', workflow)
+        self.assertNotIn("--skip-p73", workflow)
+        self.assertNotIn("--skip P73", workflow)
+
     def test_a_clean_run_writes_no_finding(self):
         self.use_real_checker()
         result = self.run_step()
