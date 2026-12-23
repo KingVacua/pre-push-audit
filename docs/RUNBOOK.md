@@ -524,7 +524,7 @@ The healer keeps one issue titled `Missed schedule healing` with marker `<!-- sc
 - What you see: shared-file drift check missed the installer, config template, checker script and self-check template workflow.
 - Check first: 1) Run `python3 scripts/check_shared_drift.py . --repo-name KingVacua/pre-push-audit --table config/shared-files.json --canonical-dir . --clones /tmp/all-repos-final`. 2) Check `tests/test_shared_drift.py`, `tests/fixtures/shared_files/`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/check_shared_drift.py`, `tests/test_shared_drift.py`, `tests/fixtures/shared_files/`, `.github/workflows/check-workflows.yml` and 6 more in the entry
+- Fix in repo: `scripts/check_shared_drift.py`, `tests/test_shared_drift.py`, `tests/fixtures/shared_files/`, `.github/workflows/check-workflows.yml` and 7 more in the entry
 - Can it wait: ask Buffy
 
 ### K-74 - canonical pre-push hook gained the Godot gate while 17 copies stayed old
