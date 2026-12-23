@@ -1,0 +1,35 @@
+# Temporary P86 apply workflow. Deleted before the PR is opened.
+name: p86 apply ppa
+
+on:
+  push:
+    branches: [p86-harden-healer]
+    paths: ['.github/workflows/__p86_apply.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: p86-harden-healer
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Apply the patch
+        run: |
+          set -Eeuo pipefail
+          cat .p86-upload/part-* > /tmp/p86.b64
+          echo "5a72085d9c40131e74688bf199141cb9f90206171a63ed493983d58868b418cb  /tmp/p86.b64" | sha256sum -c -
+          base64 -d /tmp/p86.b64 | xz -dc > /tmp/p86.patch
+          git apply --check /tmp/p86.patch
+          git apply /tmp/p86.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/self-check/heal_missed_schedules.py docs/RUNBOOK.md plans/knowledge/ci-causes.md scripts/heal_missed_schedules.py scripts/make_runbook.py tests/test_heal_missed_schedules.py tests/test_heal_own_schedules.py
+          git commit -m "P86: harden the missed-run healer"
+          git push origin HEAD:p86-harden-healer
