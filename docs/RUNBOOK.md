@@ -628,7 +628,7 @@ This page lists every known failure, what you see, what to check first, and what
 - What you see: workflow-level permissions had no declared baseline or unused write scope.
 - Check first: 1) Run `python3 scripts/check_workflow_permissions.py <root>`. 2) Check `scripts/check_all.py`, `scripts/knowledge_check.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/check_workflow_permissions.py`, `scripts/check_all.py`, `scripts/knowledge_check.py`, `tests/test_workflow_permissions_p79.py` and 4 more in the entry
+- Fix in repo: `scripts/check_workflow_permissions.py`, `scripts/check_all.py`, `scripts/knowledge_check.py`, `tests/test_workflow_permissions_p79.py` and 5 more in the entry
 - Can it wait: ask Buffy
 
 ## Secrets or settings only you can create
