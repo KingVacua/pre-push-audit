@@ -54,6 +54,31 @@ GROUPS = (
     ("owner", "Secrets or settings only you can create"),
 )
 
+HEALER_SECTION = (
+    "## Missed-run healer",
+    "",
+    "Every self-check repository carries `.github/workflows/heal-schedules.yml` and "
+    "`.github/self-check/heal_missed_schedules.py` (canonical "
+    "`scripts/heal_missed_schedules.py` in `KingVacua/pre-push-audit`). The healer "
+    "runs every 30 minutes at :01 and :31 UTC and by hand with `workflow_dispatch` "
+    "input `dry_run`, using only the repository's built-in `GITHUB_TOKEN`.",
+    "",
+    "Each run reads the local schedule map and recent `main` runs for every scheduled "
+    "workflow. It dispatches a workflow only when its newest completed run is older "
+    "than its expected cron gap and no dispatch happened in the last hour. It never "
+    "dispatches itself or another repository. It skips a workflow that already has a "
+    "queued or running run, a last run skipped or blocked by the runner quota or "
+    "billing, and a new workflow with no run history on `main`. A dispatch error such "
+    "as HTTP 403 or 422 prints one plain line and exits 0.",
+    "",
+    "The healer keeps one issue titled `Missed schedule healing` with marker "
+    "`<!-- schedule-heal-summary -->` assigned to the owner. Read its table for the "
+    "dispatched workflow, the last run age, expected gap and action. The body is "
+    "updated in place and one comment is added only when the facts change; a repeat "
+    "with no change does nothing, and no second issue is opened.",
+    "",
+)
+
 
 def clean(text):
     """Collapse whitespace in one piece of an entry."""
@@ -322,6 +347,7 @@ def render(entries):
         % (len(entries), ids, ASK),
         "",
     ]
+    lines.extend(HEALER_SECTION)
     for key, title in GROUPS:
         lines.append("## %s" % title)
         lines.append("")

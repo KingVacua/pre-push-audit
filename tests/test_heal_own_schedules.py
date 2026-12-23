@@ -18,6 +18,10 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import check_heal_workflow as p63  # noqa: E402
+import check_missing_secrets as p81  # noqa: E402
+import check_scheduled_concurrency as p78  # noqa: E402
+import check_workflow_permissions as p79  # noqa: E402
+import check_workflow_timeouts as p83  # noqa: E402
 import heal_missed_schedules as heal  # noqa: E402
 
 REPO = "KingVacua/Orca"
@@ -28,13 +32,16 @@ CRON = "9,24,39,54 * * * *"
 class FakeClient:
     """Answers the Actions and Issues API and records calls."""
 
-    def __init__(self, runs_by_file=None, issues=None):
+    def __init__(self, runs_by_file=None, issues=None, jobs_by_run=None, annotations_by_job=None):
         self.calls = []
         self.dispatches = []
         self.issue_posts = []
+        self.comments = []
         self.patches = []
         self.runs_by_file = runs_by_file or {}
         self.issues = list(issues or [])
+        self.jobs_by_run = jobs_by_run or {}
+        self.annotations_by_job = annotations_by_job or {}
         self._next = 500
 
     def get(self, path):
@@ -42,6 +49,12 @@ class FakeClient:
         if "/issues?" in path:
             return [dict(item) for item in self.issues if "pull_request" not in item]
         decoded = urllib.parse.unquote(path)
+        if "/actions/runs/" in decoded and "/jobs" in decoded:
+            run_id = decoded.split("/actions/runs/", 1)[1].split("/jobs", 1)[0]
+            return {"jobs": list(self.jobs_by_run.get(run_id, []))}
+        if "/check-runs/" in decoded and "/annotations" in decoded:
+            job_id = decoded.split("/check-runs/", 1)[1].split("/annotations", 1)[0]
+            return list(self.annotations_by_job.get(job_id, []))
         for filename, runs in self.runs_by_file.items():
             if "/actions/workflows/%s/runs" % filename in decoded:
                 return {"workflow_runs": runs}
@@ -52,6 +65,9 @@ class FakeClient:
         if path.endswith("/dispatches"):
             self.dispatches.append((path, data))
             return {}
+        if path.endswith("/comments"):
+            self.comments.append((path, data))
+            return {"id": len(self.comments), "body": data.get("body")}
         if "/issues" in path:
             self.issue_posts.append((path, data))
             issue = {
@@ -76,28 +92,28 @@ class FakeClient:
         raise AssertionError("no issue #%s to update" % number)
 
 
-def completed_run(minutes_ago, now=NOW):
+def completed_run(minutes_ago, now=NOW, conclusion="success", run_id=7):
     stamp = (now - dt.timedelta(minutes=minutes_ago)).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
     return [
         {
-            "id": 7,
+            "id": run_id,
             "status": "completed",
-            "conclusion": "success",
+            "conclusion": conclusion,
             "created_at": stamp,
             "updated_at": stamp,
         }
     ]
 
 
-def active_run(status, minutes_ago=40, now=NOW):
+def active_run(status, minutes_ago=40, now=NOW, run_id=8):
     stamp = (now - dt.timedelta(minutes=minutes_ago)).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
     return [
         {
-            "id": 8,
+            "id": run_id,
             "status": status,
             "conclusion": None,
             "created_at": stamp,
@@ -252,9 +268,62 @@ class HealOwnSchedulesTest(unittest.TestCase):
         self.assertEqual(len(client.patches), 1)
         self.assertIn("/repos/%s/issues/12" % REPO, client.patches[0][0])
         self.assertEqual(client.issue_posts, [])
+        self.assertEqual(len(client.comments), 1)
+        self.assertIn("/repos/%s/issues/12/comments" % REPO, client.comments[0][0])
+        self.assertIn("Schedule healing facts changed", client.comments[0][1]["body"])
         self.assertIn("updated", out)
         self.assertEqual(len(client.issues), 1)
         self.assertIn("heartbeat.yml", client.issues[0]["body"])
+
+    def test_issue_comment_only_when_facts_change(self):
+        healed = [
+            {
+                "file": "heartbeat.yml",
+                "name": "Apollyon heartbeat",
+                "age_minutes": 40,
+                "gap_minutes": 15,
+            }
+        ]
+        body = heal.render_summary(REPO, healed, NOW, checked=1, skipped=0)
+        existing = {
+            "number": 12,
+            "title": "Missed schedule healing",
+            "body": body,
+            "state": "open",
+        }
+        client = FakeClient(
+            {"heartbeat.yml": completed_run(minutes_ago=40)},
+            issues=[existing],
+        )
+        code, out, err = self.run_heal(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.dispatches), 1)
+        self.assertEqual(client.issue_posts, [])
+        self.assertEqual(client.patches, [])
+        self.assertEqual(client.comments, [])
+        self.assertIn("summary issue unchanged", out)
+        self.assertEqual(len(client.issues), 1)
+
+    def test_issue_never_duplicated_when_existing_issue_is_closed(self):
+        existing = {
+            "number": 12,
+            "title": "Old title with marker",
+            "body": "<!-- schedule-heal-summary -->\nold\n",
+            "state": "closed",
+        }
+        client = FakeClient(
+            {"heartbeat.yml": completed_run(minutes_ago=40)},
+            issues=[existing],
+        )
+        code, out, err = self.run_heal(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.issue_posts, [])
+        self.assertEqual(len(client.issues), 1)
+        self.assertEqual(len(client.patches), 1)
+        self.assertEqual(client.patches[0][0], "/repos/%s/issues/12" % REPO)
+        self.assertEqual(client.patches[0][1].get("state"), "open")
+        self.assertEqual(len(client.comments), 1)
+        self.assertIn("updated", out)
 
     def test_new_workflow_without_completed_run_is_skipped(self):
         client = FakeClient({"heartbeat.yml": []})
@@ -262,6 +331,15 @@ class HealOwnSchedulesTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(client.dispatches, [])
         self.assertIn("no completed run on main yet", out)
+
+    def test_new_workflow_with_no_run_history_is_left_alone(self):
+        client = FakeClient({"heartbeat.yml": []})
+        code, out, err = self.run_heal(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.dispatches, [])
+        self.assertEqual(client.issue_posts, [])
+        self.assertIn("no completed run on main yet; new workflows are left alone", out)
+        self.assertIn("checked 1 workflow(s); dispatched 0; skipped 1", out)
 
     def test_skips_workflow_whose_newest_run_is_queued(self):
         client = FakeClient({"heartbeat.yml": active_run("queued")})
@@ -284,6 +362,119 @@ class HealOwnSchedulesTest(unittest.TestCase):
         for method, path in client.calls:
             if method == "GET":
                 self.assertNotIn("status=completed", path)
+
+    def test_skips_workflow_with_any_active_run_even_when_newest_is_completed(self):
+        runs = completed_run(minutes_ago=40) + active_run(
+            "queued", minutes_ago=50, run_id=9
+        )
+        client = FakeClient({"heartbeat.yml": runs})
+        code, out, err = self.run_heal(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.dispatches, [])
+        self.assertIn("queued or in progress", out)
+        self.assertIn("dispatched 0; skipped 1", out)
+
+    def test_skips_run_skipped_by_quota_or_billing(self):
+        cases = (
+            (
+                "skipped",
+                completed_run(minutes_ago=400, conclusion="skipped"),
+                {},
+                {},
+            ),
+            (
+                "billing",
+                completed_run(minutes_ago=400, conclusion="failure", run_id=77),
+                {"77": [{"id": 99, "steps": []}]},
+                {
+                    "99": [
+                        {
+                            "message": "The job was not started because recent account "
+                            "payments have failed or your spending limit needs to be increased."
+                        }
+                    ]
+                },
+            ),
+        )
+        for label, runs, jobs, annotations in cases:
+            with self.subTest(label=label):
+                client = FakeClient(
+                    {"heartbeat.yml": runs},
+                    jobs_by_run=jobs,
+                    annotations_by_job=annotations,
+                )
+                code, out, err = self.run_heal(client)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(client.dispatches, [])
+                self.assertEqual(client.issue_posts, [])
+                self.assertIn(
+                    "last run was skipped by the runner quota or billing", out
+                )
+                self.assertIn("not counted as a missed schedule", out)
+                self.assertIn("dispatched 0; skipped 1", out)
+                self.assertFalse(os.path.exists(self.state))
+
+    def test_dispatch_403_and_422_print_one_line_and_do_not_duplicate_issue(self):
+        import urllib.error
+
+        class Response:
+            def __init__(self, data):
+                self.data = data
+
+            def read(self):
+                return self.data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        existing = {
+            "number": 12,
+            "title": "Missed schedule healing",
+            "body": "<!-- schedule-heal-summary -->\nold\n",
+            "state": "open",
+        }
+        for status in (403, 422):
+            with self.subTest(status=status):
+                requests = []
+                real = heal.Client("token")
+
+                def fake_urlopen(request, timeout=30):
+                    url = getattr(request, "full_url", request)
+                    method = getattr(request, "get_method", lambda: "GET")()
+                    requests.append((method, url))
+                    if method == "GET" and "/actions/workflows/" in url:
+                        return Response(b'{"workflow_runs": ' + json.dumps(
+                            completed_run(minutes_ago=40)
+                        ).encode() + b"}")
+                    if method == "GET" and "/issues?" in url:
+                        return Response(json.dumps([existing]).encode())
+                    if method == "GET" and "/jobs" in url:
+                        return Response(b'{"jobs": []}')
+                    if method == "POST" and url.endswith("/dispatches"):
+                        raise urllib.error.HTTPError(
+                            url, status, "Forbidden" if status == 403 else "Unprocessable", {}, None
+                        )
+                    raise AssertionError("unexpected request %s %s" % (method, url))
+
+                out = io.StringIO()
+                err = io.StringIO()
+                with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}, clear=False):
+                    with mock.patch("urllib.request.urlopen", fake_urlopen):
+                        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                            code = heal.run(self.args(), now=NOW, client=real)
+                lines = [line for line in out.getvalue().splitlines() if "dispatch failed" in line]
+                self.assertEqual(code, 0, err.getvalue())
+                self.assertEqual(err.getvalue(), "")
+                self.assertEqual(len(lines), 1, out.getvalue())
+                self.assertIn("dispatch failed for heartbeat.yml", lines[0])
+                self.assertIn("HTTP %d" % status, lines[0])
+                self.assertFalse(any(method == "PATCH" for method, _url in requests))
+                self.assertFalse(any(url.endswith("/comments") for _m, url in requests))
+                self.assertFalse(any(method == "POST" and "/issues" in url for method, url in requests))
+                self.assertFalse(os.path.exists(self.state))
 
     def test_workflow_without_dispatch_trigger_is_skipped(self):
         self.write_workflow("plain.yml", "Plain job", CRON, dispatch=False)
@@ -350,6 +541,11 @@ class HealOwnSchedulesCheckTest(unittest.TestCase):
                 "def test_refuses_repo_it_does_not_own():\n    pass\n"
                 "def test_skips_workflow_whose_newest_run_is_queued():\n    pass\n"
                 "def test_skips_workflow_whose_newest_run_is_in_progress():\n    pass\n"
+                "def test_skips_workflow_with_any_active_run_even_when_newest_is_completed():\n    pass\n"
+                "def test_skips_run_skipped_by_quota_or_billing():\n    pass\n"
+                "def test_new_workflow_with_no_run_history_is_left_alone():\n    pass\n"
+                "def test_dispatch_403_and_422_print_one_line_and_do_not_duplicate_issue():\n    pass\n"
+                "def test_issue_comment_only_when_facts_change():\n    pass\n"
             )
 
     def path(self, rel):
@@ -432,6 +628,165 @@ class HealOwnSchedulesCheckTest(unittest.TestCase):
         findings = self.findings()
         self.assertTrue(
             any("filter to completed runs" in item[3] and "K-83" in item[3] for item in findings),
+            findings,
+        )
+
+    def test_removing_active_run_scan_fails_p62(self):
+        self.replace(
+            "scripts/heal_missed_schedules.py",
+            "active = _active_run_status(payload)",
+            "active = ''",
+        )
+        findings = self.findings()
+        self.assertTrue(
+            any("check every recent run for an active status" in item[3] for item in findings),
+            findings,
+        )
+
+    def test_removing_skipped_run_skip_fails_p62(self):
+        self.replace(
+            "scripts/heal_missed_schedules.py",
+            "last run was skipped by the runner quota or billing",
+            "last run was ignored",
+        )
+        findings = self.findings()
+        self.assertTrue(
+            any("skipped or blocked by the runner quota or billing" in item[3] for item in findings),
+            findings,
+        )
+
+    def test_removing_no_history_rule_fails_p62(self):
+        self.replace(
+            "scripts/heal_missed_schedules.py",
+            "new workflows are left alone",
+            "new workflows are dispatched",
+        )
+        findings = self.findings()
+        self.assertTrue(
+            any("no run history on main" in item[3] for item in findings), findings
+        )
+
+    def test_removing_dispatch_error_line_fails_p62(self):
+        self.replace(
+            "scripts/heal_missed_schedules.py",
+            "dispatch failed for",
+            "dispatch error for",
+        )
+        findings = self.findings()
+        self.assertTrue(
+            any("failed dispatch" in item[3] and "403 or 422" in item[3] for item in findings),
+            findings,
+        )
+
+    def test_removing_issue_facts_compare_fails_p62(self):
+        self.replace(
+            "scripts/heal_missed_schedules.py",
+            "same_facts and was_open",
+            "False and was_open",
+        )
+        findings = self.findings()
+        self.assertTrue(
+            any("leave the summary issue alone" in item[3] for item in findings),
+            findings,
+        )
+
+    def test_removing_issue_comment_line_fails_p62(self):
+        self.replace(
+            "scripts/heal_missed_schedules.py",
+            "Schedule healing facts changed",
+            "Facts changed",
+        )
+        findings = self.findings()
+        self.assertTrue(
+            any("one comment when the issue facts change" in item[3] for item in findings),
+            findings,
+        )
+
+
+class HealWorkflowRulesTest(unittest.TestCase):
+    """The healer workflow is checked by P78, P83, P79 and P81 like every workflow."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+        folder = os.path.join(self.root, ".github", "workflows")
+        os.makedirs(folder, exist_ok=True)
+        shutil.copy(
+            os.path.join(ROOT, ".github", "workflows", "heal-schedules.yml"),
+            os.path.join(folder, "heal-schedules.yml"),
+        )
+        self_check = os.path.join(self.root, ".github", "self-check")
+        os.makedirs(self_check, exist_ok=True)
+        shutil.copy(
+            os.path.join(ROOT, ".github", "self-check", "heal_missed_schedules.py"),
+            os.path.join(self_check, "heal_missed_schedules.py"),
+        )
+        self.path = os.path.join(folder, "heal-schedules.yml")
+
+    def replace(self, old, new):
+        with open(self.path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn(old, text)
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(text.replace(old, new, 1))
+
+    def test_heal_workflow_passes_p78_p83_p79_p81(self):
+        self.assertEqual(p78.check_findings(self.root, REPO), [])
+        self.assertEqual(p83.check_findings(self.root, REPO), [])
+        self.assertEqual(p79.check_p79(self.root, REPO), [])
+        self.assertEqual(
+            p81.check_findings(
+                self.root, REPO, "token", lambda repo, token: ("ok", set(), set())
+            ),
+            [],
+        )
+
+    def test_p78_requires_ref_or_p29_group_for_healer(self):
+        self.replace("group: status-writers-main", "group: heal-schedules")
+        findings = p78.check_findings(self.root, REPO)
+        self.assertTrue(
+            any(item[2] == "P78" and "ref key" in item[3] for item in findings), findings
+        )
+
+    def test_p83_rejects_healer_timeout_above_60(self):
+        self.replace("timeout-minutes: 10", "timeout-minutes: 61")
+        findings = p83.check_findings(self.root, REPO)
+        self.assertTrue(
+            any(item[2] == "P83" and "timeout-minutes" in item[3] for item in findings),
+            findings,
+        )
+        self.replace("timeout-minutes: 61", "timeout-minutes: 60")
+        self.assertEqual(p83.check_findings(self.root, REPO), [])
+
+    def test_p79_rejects_unused_write_scope_on_healer(self):
+        self.replace(
+            "      issues: write    # create or update one summary issue in this repository\n",
+            "      issues: write    # create or update one summary issue in this repository\n"
+            "      packages: write\n",
+        )
+        findings = p79.check_p79(self.root, REPO)
+        self.assertTrue(
+            any("P79" in line and "packages" in line for line in findings),
+            findings,
+        )
+
+    def test_p81_rejects_missing_secret_in_healer(self):
+        self.replace(
+            "  HEAL_STATE: status/heal.json\n",
+            "  HEAL_STATE: status/heal.json\n"
+            "  MISSING_TOKEN: ${{ secrets.DOES_NOT_EXIST }}\n",
+        )
+        findings = p81.check_findings(
+            self.root, REPO, "token", lambda repo, token: ("ok", set(), set())
+        )
+        self.assertTrue(
+            any(
+                item[2] == "P81"
+                and "secrets DOES_NOT_EXIST" in item[3]
+                and item[0].endswith("heal-schedules.yml")
+                for item in findings
+            ),
             findings,
         )
 
