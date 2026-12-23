@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: audit-poll
+  group: audit-poll-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
