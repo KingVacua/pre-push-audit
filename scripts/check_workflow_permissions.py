@@ -20,23 +20,43 @@ Failing forms:
     permissions:
       contents: write
 
+Rule P79 (least privilege on workflow permissions, K-93) lives in this script
+too and runs as its own check in `check_all.py`. P79 reads every workflow file
+and reports one finding when:
+
+1. the workflow has no top-level `permissions:` block;
+2. the workflow or a job declares `permissions: write-all`; or
+3. a top-level or job-level scope is `write`, the scope is not in the script's
+explicit write allowlist (`P79_WRITE_ALLOWLIST`), or no step uses that write.
+
+The evidence is the job's steps and the actions they call, using the P73 step
+and script model plus page deploy actions and `statuses` and `deployments`
+endpoints. A top-level write scope is judged against every step in the file; a
+job-level write scope is judged against that job's steps. The allowlist is a
+constant in this script, not a list in any workflow. It starts with the scopes
+the 18 contract repositories use or may need: actions, checks, contents,
+deployments, issues, pages, pull-requests and statuses. A write scope outside
+that list fails until it is added here with step evidence.
+
 Usage:
     python3 scripts/check_workflow_permissions.py <repo-root> [--repo-name owner/name]
+    python3 scripts/check_workflow_permissions.py <repo-root> --rule P79
     python3 scripts/check_workflow_permissions.py <repo-root> --clones clones
 
 With `--clones DIR` the script also checks every repository in the repo
 contract (`contract/contract.json` by default) that has a checkout in DIR, so
 one run covers this repo and every listed repo it can read.
 
-Output: one line per finding, `repo/file.yml:line: P37 what is wrong and how to
-fix it`, then a count. Exit 1 when there are findings or the check itself
-fails, 0 when clean.
+Output: one line per finding, `repo/file.yml:line: P37 what to add`, then a
+count. `--rule P79` prints P79 findings instead, and `--rule all` prints both.
+Exit 1 when there are findings or the check itself fails, 0 when clean.
 
 Plain Python 3, no third-party packages.
 """
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import re
@@ -44,12 +64,36 @@ import sys
 
 import workflow_text as check_workflows
 
+# Loaded by name so the P73 script tracer does not walk into the P73 checker's
+# own pattern tables when it traces this file from a workflow step.
+job_permissions = importlib.import_module("check_job_permissions")
+
 RULE = "P37"
 CAUSE = "K-13"
 CONTRACT = os.path.join("contract", "contract.json")
 ROOT_PERMISSIONS = re.compile(
     r"""^(?:permissions|"permissions"|'permissions')\s*:\s*(.*?)\s*$"""
 )
+P79_RULE = "P79"
+P79_CAUSE = "K-93"
+# Write scopes P79 can justify from step evidence. A write grant on any other
+# scope fails until it is added here with step evidence, so no workflow needs
+# a local exemption or allowlist.
+P79_WRITE_ALLOWLIST = (
+    "actions",
+    "checks",
+    "contents",
+    "deployments",
+    "issues",
+    "pages",
+    "pull-requests",
+    "statuses",
+)
+PAGES_ACTION_RE = re.compile(
+    r"^actions/(?:configure-pages|deploy-pages|upload-pages-artifact)@", re.I
+)
+STATUSES_PATH_RE = re.compile(r"""[/"'`}]statuses(?:[/?"'`]|$)""")
+DEPLOYMENTS_PATH_RE = re.compile(r"""[/"'`}]deployments(?:[/?"'`]|$)""")
 
 
 def label_of(rel, repo_name):
@@ -343,6 +387,260 @@ def _permission_findings(rel, text, repo_name):
     return found
 
 
+def p79_finding_tuple(rel, line, message, repo_name):
+    """One P79 finding as the tuple that check_all.py uses."""
+    text = str(message).rstrip()
+    if text.endswith("."):
+        text = text[:-1]
+    return (label_of(rel, repo_name), int(line), P79_RULE, "%s (%s)." % (text, P79_CAUSE))
+
+
+def _p79_scope_line(raw, permissions_line, scope):
+    """Return the line of one scope under a `permissions:` line, else that line."""
+    start = max(0, int(permissions_line) - 1)
+    if start >= len(raw):
+        return int(permissions_line)
+    base_indent = len(raw[start]) - len(raw[start].lstrip(" "))
+    pattern = re.compile(r"^\s+%s\s*:" % re.escape(scope))
+    for index in range(start + 1, len(raw)):
+        line = raw[index]
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent <= base_indent:
+            break
+        if pattern.match(line):
+            return index + 1
+    return int(permissions_line)
+
+
+def _p79_job_needs(root, job, cache):
+    """Return the scopes one job's steps and actions need as write or read."""
+    needs = {}
+    try:
+        found = job_permissions._job_needs(root, job, cache)
+    except Exception:  # noqa: BLE001 - keep the grant check safe on odd steps
+        found = {}
+    for scope, access in found.items():
+        if scope == "_reasons":
+            continue
+        if needs.get(scope) != "write":
+            if access == "write" or scope not in needs:
+                needs[scope] = access
+    steps = job.get("steps") if isinstance(job.get("steps"), list) else []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        uses = str(step.get("uses") or "").strip()
+        if PAGES_ACTION_RE.match(uses):
+            needs["pages"] = "write"
+        run = check_workflows.run_text(step)
+        if not run:
+            continue
+        if STATUSES_PATH_RE.search(run) and job_permissions._has_write_marker(run):
+            needs["statuses"] = "write"
+        if DEPLOYMENTS_PATH_RE.search(run) and job_permissions._has_write_marker(run):
+            needs["deployments"] = "write"
+    return needs
+
+
+def _p79_write_problem(scope, needs):
+    """Return the reason a write grant fails, or None when evidence covers it."""
+    if scope not in P79_WRITE_ALLOWLIST:
+        return "allowlist"
+    if needs.get(scope) == "write":
+        return None
+    if needs.get(scope) == "read":
+        return "read-only"
+    return "unused"
+
+
+def _p79_problem_text(scope, problem):
+    if problem == "allowlist":
+        return (
+            "`%s: write` is not in the P79 write allowlist; remove it or add `%s` "
+            "to the script allowlist with step evidence" % (scope, scope)
+        )
+    if problem == "read-only":
+        return "steps only read `%s`; change `%s: write` to `%s: read` or remove it" % (
+            scope,
+            scope,
+            scope,
+        )
+    return "no step uses a `%s` write; remove `%s: write` or change it to `%s: read`" % (
+        scope,
+        scope,
+        scope,
+    )
+
+
+def _p79_workflow_findings(root, doc, rel, text, cache, repo_name):
+    """Return every P79 finding in one workflow file."""
+    data = doc.data if isinstance(doc.data, dict) else {}
+    raw = text.replace("\r\n", "\n").split("\n")
+    jobs = data.get("jobs") if isinstance(data.get("jobs"), dict) else {}
+    findings = []
+    if "permissions" not in data:
+        findings.append(
+            p79_finding_tuple(
+                rel,
+                1,
+                "workflow has no top-level `permissions:` block; add `permissions: {}` "
+                "or the read-only scopes it needs so every job starts with no write scope",
+                repo_name,
+            )
+        )
+    else:
+        top_line = doc.line(("permissions",), 1)
+        top = job_permissions.parse_permissions(data.get("permissions"))
+        if top == "write-all":
+            findings.append(
+                p79_finding_tuple(
+                    rel,
+                    top_line,
+                    "workflow declares `permissions: write-all`; replace it with "
+                    "`permissions: {}` and grant only the scopes each job uses under "
+                    "job `permissions:` blocks",
+                    repo_name,
+                )
+            )
+        elif isinstance(top, dict):
+            file_needs = {}
+            for _name, job in sorted(jobs.items()):
+                if not isinstance(job, dict):
+                    continue
+                for scope, access in _p79_job_needs(root, job, cache).items():
+                    if file_needs.get(scope) != "write":
+                        if access == "write" or scope not in file_needs:
+                            file_needs[scope] = access
+            for scope, access in sorted(top.items()):
+                if access != "write":
+                    continue
+                problem = _p79_write_problem(scope, file_needs)
+                if problem is None:
+                    continue
+                line = _p79_scope_line(raw, top_line, scope)
+                findings.append(
+                    p79_finding_tuple(
+                        rel,
+                        line,
+                        "workflow grants `%s: write` but %s"
+                        % (scope, _p79_problem_text(scope, problem)),
+                        repo_name,
+                    )
+                )
+    for job_name, job in sorted(jobs.items()):
+        if not isinstance(job, dict) or "permissions" not in job:
+            continue
+        job_line = doc.line(("jobs", job_name), 1)
+        own_line = doc.line(("jobs", job_name, "permissions"), job_line)
+        own = job_permissions.parse_permissions(job.get("permissions"))
+        if own == "write-all":
+            findings.append(
+                p79_finding_tuple(
+                    rel,
+                    own_line,
+                    "job `%s` declares `permissions: write-all`; grant only the scopes "
+                    "its steps use under the job `permissions:` block" % job_name,
+                    repo_name,
+                )
+            )
+            continue
+        if not isinstance(own, dict):
+            continue
+        needs = _p79_job_needs(root, job, cache)
+        for scope, access in sorted(own.items()):
+            if access != "write":
+                continue
+            problem = _p79_write_problem(scope, needs)
+            if problem is None:
+                continue
+            line = _p79_scope_line(raw, own_line, scope)
+            findings.append(
+                p79_finding_tuple(
+                    rel,
+                    line,
+                    "job `%s` grants `%s: write` but %s"
+                    % (job_name, scope, _p79_problem_text(scope, problem)),
+                    repo_name,
+                )
+            )
+    return findings
+
+
+def check_p79_findings(root, repo_name=""):
+    """Return every P79 finding in one checkout as tuples for check_all.py."""
+    root = os.path.abspath(root)
+    if not os.path.isdir(root):
+        raise ValueError("%s is not a directory." % root)
+    findings = []
+    paths, problems = check_workflows.workflow_scan(root)
+    for rel, problem in problems:
+        findings.append(
+            p79_finding_tuple(
+                rel, 1, "%s Workflow permissions cannot be checked" % problem, repo_name
+            )
+        )
+    cache = {}
+    for path in paths:
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
+        try:
+            text = check_workflows.read_workflow_file(path)
+        except check_workflows.WorkflowReadError as error:
+            findings.append(
+                p79_finding_tuple(
+                    rel,
+                    1,
+                    "workflow %s Workflow permissions cannot be checked" % error,
+                    repo_name,
+                )
+            )
+            continue
+        is_flow_root, flow_problem = check_workflows.flow_root_state(text)
+        if is_flow_root:
+            if flow_problem is not None:
+                findings.append(
+                    p79_finding_tuple(
+                        rel,
+                        1,
+                        "workflow cannot be parsed (%s). Workflow permissions cannot be checked"
+                        % flow_problem,
+                        repo_name,
+                    )
+                )
+            continue
+        try:
+            doc = check_workflows.load_yaml(text, strict=True)
+            findings.extend(_p79_workflow_findings(root, doc, rel, text, cache, repo_name))
+        except Exception as error:  # noqa: BLE001 - a bad workflow must fail loud
+            findings.append(
+                p79_finding_tuple(
+                    rel,
+                    1,
+                    "workflow cannot be parsed (%s). Workflow permissions cannot be checked"
+                    % check_workflows.short_text(error),
+                    repo_name,
+                )
+            )
+    unique, seen = [], set()
+    for item in findings:
+        if item in seen:
+            continue
+        seen.add(item)
+        unique.append(item)
+    unique.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+    return unique
+
+
+def check_p79(root, repo_name=""):
+    """Return P79 finding lines in the checker output format."""
+    return [
+        "%s:%d: %s %s" % (label, int(line), rule, message)
+        for label, line, rule, message in check_p79_findings(root, repo_name)
+        if rule == P79_RULE
+    ]
+
+
 def check_findings(root, repo_name=""):
     """Return every P37 finding in one checkout as tuples for check_all.py."""
     root = os.path.abspath(root)
@@ -471,6 +769,12 @@ def main(argv=None):
         default=None,
         help="path to contract.json (default <root>/contract/contract.json)",
     )
+    parser.add_argument(
+        "--rule",
+        choices=("P37", "P79", "all"),
+        default="P37",
+        help="findings to print: P37 (default), P79, or all",
+    )
     try:
         args = parser.parse_args(argv)
     except ValueError as error:
@@ -479,8 +783,16 @@ def main(argv=None):
 
     root = os.path.abspath(args.root)
     repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
+
+    def selected(target, name):
+        if args.rule == "P37":
+            return check_findings(target, name)
+        if args.rule == "P79":
+            return check_p79_findings(target, name)
+        return check_findings(target, name) + check_p79_findings(target, name)
+
     try:
-        findings = check_findings(root, repo_name)
+        findings = selected(root, repo_name)
         if args.clones:
             contract = args.contract or os.path.join(root, CONTRACT)
             clones = os.path.abspath(args.clones)
@@ -491,17 +803,23 @@ def main(argv=None):
                 clone = find_clone(clones, listed)
                 if clone is None or os.path.realpath(clone) == root_real:
                     continue
-                findings.extend(check_findings(clone, listed))
+                findings.extend(selected(clone, listed))
         findings.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     except Exception as error:  # noqa: BLE001 - a crash must fail the run, not pass it
+        rules = "P37 and P79" if args.rule == "all" else args.rule
+        causes = {
+            "P37": CAUSE,
+            "P79": P79_CAUSE,
+            "all": "%s and %s" % (CAUSE, P79_CAUSE),
+        }[args.rule]
         findings = [
             (
                 "checker",
                 1,
-                RULE,
+                rules,
                 "the check itself failed (%s: %s). A run that fails is not a clean run. "
-                "Read the log and fix scripts/check_workflow_permissions.py."
-                % (type(error).__name__, check_workflows.short_text(error)),
+                "Read the log and fix scripts/check_workflow_permissions.py (%s)."
+                % (type(error).__name__, check_workflows.short_text(error), causes),
             )
         ]
     for label, line, rule, message in findings:
