@@ -193,7 +193,18 @@ class HealTest(unittest.TestCase):
         code, output = self.run_heal(client)
         self.assertEqual(code, 0)
         self.assertEqual(client.dispatches, [])
-        self.assertEqual(output, "")
+        self.assertIn("no run history on main yet", output)
+        self.assertIn("new workflows are left alone", output)
+
+    def test_a_skipped_run_is_not_counted_as_a_missed_schedule(self):
+        runs = completed_run(minutes_ago=400)
+        runs[0]["conclusion"] = "skipped"
+        client = FakeClient({"heartbeat.yml": runs})
+        code, output = self.run_heal(client)
+        self.assertEqual(code, 0)
+        self.assertEqual(client.dispatches, [])
+        self.assertIn("skipped by the runner quota or billing", output)
+        self.assertIn("not counted as a missed schedule", output)
 
 
 class MainTest(unittest.TestCase):
