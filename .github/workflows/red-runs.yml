@@ -36,7 +36,7 @@ jobs:
   audit:
     name: Audit red runs outside main
     runs-on: ubuntu-latest
-    timeout-minutes: 90  # a 30-day manual run reads more than 1,000 runs and logs
+    timeout-minutes: 60  # P83 cap; use a shorter days input when a manual run needs more time
     permissions:
       actions: read    # read workflow runs, jobs and logs
       contents: read   # read uptime/repos.txt and plans/knowledge/ci-causes.md
@@ -65,7 +65,7 @@ jobs:
           cat audit-summary.txt
           cat audit-summary.txt >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the red-runs report
+      - name: Upload the red.runs report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: red-runs-audit
