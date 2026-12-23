@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-23T20:50:35Z",
+  "changed_at": "2026-12-23T21:38:40Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -72,16 +72,23 @@
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-23T18:50:01Z",
+      "checked_at": "2026-12-23T21:38:12Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "97aee9f",
-        "conclusion": "queued",
-        "started_at": "2026-12-23T18:49:47Z"
+        "sha": "78c36c8",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-23T21:38:03Z"
       },
       "failed": [],
-      "late": [],
+      "late": [
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": "2026-12-23T18:49:35Z",
+          "reason": "quiet for 168 minutes"
+        }
+      ],
       "healed": [],
       "skipped": []
     },
@@ -129,15 +136,21 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-23T19:30:12Z",
+      "checked_at": "2026-12-23T21:38:27Z",
       "maintenance": false,
       "newest": {
-        "workflow": "self-check",
-        "sha": "26a8a6f",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-23T19:29:57Z"
+        "workflow": "uptime",
+        "sha": "13b7bf1",
+        "conclusion": "pending",
+        "started_at": "2026-12-23T21:38:22Z"
       },
-      "failed": [],
+      "failed": [
+        {
+          "workflow": "schedule health",
+          "run_id": 51421585305,
+          "conclusion": "failure"
+        }
+      ],
       "late": [
         {
           "workflow": "customer-trial",
@@ -188,14 +201,14 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "red runs audit",
-          "file": "red-runs.yml",
+          "workflow": "pr preflight",
+          "file": "pr-preflight.yml",
           "last": null,
           "reason": "no run on main"
         },
         {
-          "workflow": "schedule health",
-          "file": "schedule-health.yml",
+          "workflow": "red runs audit",
+          "file": "red-runs.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -212,7 +225,13 @@
           "reason": "no run on main"
         }
       ],
-      "healed": [],
+      "healed": [
+        {
+          "workflow": "schedule health",
+          "action": "rerun",
+          "run_id": 51421585305
+        }
+      ],
       "skipped": []
     },
     {
