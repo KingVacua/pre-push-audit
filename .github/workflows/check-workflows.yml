@@ -17,6 +17,7 @@
 # from check_workflow_paths.py, P54 and P55 from check_workflow_shape.py, and P56
 # from check_workflow_names.py, P60 from schedule_map.py, P62 from
 # heal-own-schedules.py, P66-P73 and P78 from their guard checks on the nightly schedule.
+# P79 lives in check_workflow_permissions.py and P83 in check_workflow_timeouts.py.
 # Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
@@ -70,6 +71,9 @@ jobs:
 
       - name: Check workflow permissions
         run: python3 scripts/check_workflow_permissions.py . --repo-name KingVacua/pre-push-audit
+
+      - name: Check workflow timeouts
+        run: python3 scripts/check_workflow_timeouts.py . --repo-name KingVacua/pre-push-audit
 
       - name: Check workflow arguments
         run: python3 scripts/check_workflow_arguments.py . --repo-name KingVacua/pre-push-audit
