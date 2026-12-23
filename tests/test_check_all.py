@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -178,12 +179,12 @@ class NightlyStepTest(unittest.TestCase):
         self.assertIn("check_all.py", step)
         self.assertIn("P1-P20", step)
 
-    def test_nightly_workflow_does_not_skip_p73_for_any_repository(self):
+    def test_nightly_workflow_has_no_rule_skip_for_a_repository(self):
         with open(WORKFLOW, encoding="utf-8") as handle:
             workflow = handle.read()
         self.assertIn('p_all_args=(--repo-name "$repo" --skip-p25)', workflow)
-        self.assertNotIn("--skip-p73", workflow)
-        self.assertNotIn("--skip P73", workflow)
+        skips = set(re.findall(r"--skip(?:-p|\s+P)\d+", workflow))
+        self.assertEqual(skips - {"--skip-p25", "--skip-p26"}, set())
 
     def test_a_clean_run_writes_no_finding(self):
         self.use_real_checker()

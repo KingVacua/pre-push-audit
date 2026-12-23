@@ -185,14 +185,10 @@ jobs:
             if [ "${GITHUB_EVENT_NAME:-}" != "schedule" ]; then
               p_all_args+=(--skip-p26)
             fi
-            # P73 runs for every repository, including KingVacua/vacua-site
-            # after its 7 findings were fixed; a break test in
-            # tests/test_check_all.py fails if a P73 skip comes back. P74 runs
-            # for pre-push-audit and every repository fixed in P75;
-            # KingVacua/vacua-site stays staged with --skip-p74.
-            if [ "$repo" = "KingVacua/vacua-site" ]; then
-              p_all_args+=(--skip-p74)
-            fi
+            # P73 and P74 run for every repository, including
+            # KingVacua/vacua-site after its findings were fixed; a break test
+            # in tests/test_check_all.py fails if a skip for a real repository
+            # comes back.
             p_all_report="$(mktemp)"
             p_all_code=0
             p_all_timeout="${CHECK_ALL_TIMEOUT:-600}"

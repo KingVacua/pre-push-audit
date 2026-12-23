@@ -14,7 +14,7 @@ Totals for the other 17 repositories: **79 findings** in 17 repositories: **1 re
 
 **P74 update (2026-12-22):** 72 findings in 16 repositories are cleared, including the real break in `automations` `.github/workflows/complexity.yml` job `measure`. The `self-check-template.yml` `render` job block is added to the canonical template and synced to Orca, VacuaInterval and automations. `check-workflows.yml` now enforces P73 for `pre-push-audit` and the 16 fixed repositories. The 7 findings left were all in `KingVacua/vacua-site`, which was left for the site owner chat. The table below records the original P73 sweep.
 
-**P76 update (2026-12-23):** `KingVacua/vacua-site` PR #120 (merge `0f58180d`) fixed its 7 findings and the site tests, signup e2e and pre-push audit went green on `main`. P76 removed the last `--skip-p73` from `.github/workflows/check-workflows.yml`, and a fresh clone of `KingVacua/vacua-site` at `main` reports 0 P73 findings. A break test in `tests/test_check_all.py` fails if a `--skip-p73` skip comes back.
+**P76 update (2026-12-23):** `KingVacua/vacua-site` PR #120 (merge `0f58180d`) fixed its 7 findings and the site tests, signup e2e and pre-push audit went green on `main`. P76 removed the last `--skip-p73` from `.github/workflows/check-workflows.yml`, and a fresh clone of `KingVacua/vacua-site` at `main` reports 0 P73 findings. A break test in `tests/test_check_all.py` now fails if any skip for a repository comes back.
 
 ## Real breaks (most serious first)
 
@@ -139,7 +139,7 @@ P73 reports 0 findings. Changes made here so the rule can run in the nightly gat
 - Removed unused `issues: read` from `learn-causes.yml` job `learn` and `schedule-reliability.yml` job `report`.
 - Added explicit `permissions: contents: read` blocks to `check-workflows.yml` job `check`, `pre-push-audit.yml` jobs `audit` and `shared-drift`, and `permissions: contents: read` plus `actions: read` to `schedule-health.yml` job `health`.
 - P74 added the `permissions: contents: read` job block to the shared canonical `.github/workflows/self-check-template.yml` and synced it to Orca, VacuaInterval and automations so all four copies match. The template sets a top-level `permissions:` list, so its `render` job needs the explicit block.
-- P74 changed `check-workflows.yml` so P73 runs for `pre-push-audit` and the 16 fixed repositories. P76 removed the temporary `--skip-p73` for `KingVacua/vacua-site` after its PR #120 passed, so P73 now guards all 18 clones and a break test in `tests/test_check_all.py` fails if the skip comes back.
+- P74 changed `check-workflows.yml` so P73 runs for `pre-push-audit` and the 16 fixed repositories. P76 removed the temporary `--skip-p73` for `KingVacua/vacua-site` after its PR #120 passed, so P73 now guards all 18 clones and a break test in `tests/test_check_all.py` fails if any skip for a repository comes back.
 
 ## For Jermont to decide
 

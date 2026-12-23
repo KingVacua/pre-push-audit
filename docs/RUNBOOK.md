@@ -610,11 +610,11 @@ This page lists every known failure, what you see, what to check first, and what
 - Fix in repo: `scripts/check_run_cancellation.py`, `scripts/check_all.py`, `scripts/knowledge_check.py`, `.github/workflows/check-workflows.yml` and 6 more in the entry
 - Can it wait: ask Buffy
 
-### K-91 - fixed vacua-site kept its temporary P73 skip
-- What you see: fixed vacua-site kept its temporary P73 skip.
+### K-91 - fixed vacua-site kept its temporary P73 and P74 skips
+- What you see: fixed vacua-site kept its temporary P73 and P74 skips.
 - Check first: 1) Run `python3 scripts/check_job_permissions.py`. 2) Check `.github/workflows/check-workflows.yml`, `README.md`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `.github/workflows/check-workflows.yml`, `README.md`, `docs/OPERATIONS.md`, `docs/audits/job-permissions.md` and 1 more in the entry
+- Fix in repo: `.github/workflows/check-workflows.yml`, `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md` and 4 more in the entry
 - Can it wait: ask Buffy
 
 ## Secrets or settings only you can create
