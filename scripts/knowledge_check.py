@@ -60,6 +60,7 @@ LABEL_RE = re.compile(
 )
 RULE_ROW_RE = re.compile(r"^\|\s*P(?P<num>\d+)\s*\|\s*(?P<text>.*?)\s*\|\s*$")
 RESERVED_K_RE = re.compile(r"(?mi)^Reserved K numbers:\s*(?P<value>.+)$")
+RESERVED_P_RE = re.compile(r"(?mi)^Reserved P numbers:\s*(?P<value>.+)$")
 PY_TOKEN_RE = re.compile(r"(?:[A-Za-z0-9_.@+-]+/)*[A-Za-z0-9_.@+-]+\.py\b")
 
 # Scripts that run inside check_all.py for rules whose README row does not name
@@ -113,6 +114,7 @@ RULE_SCRIPT_DEFAULTS = {
     72: "check_gdscript_gate",
     73: "check_job_permissions",
     74: "check_run_cancellation",
+    78: "check_scheduled_concurrency",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.
@@ -247,6 +249,13 @@ def _reserved_numbers(causes_text):
     return numbers
 
 
+def _reserved_rule_numbers(rules_text):
+    numbers = set()
+    for match in RESERVED_P_RE.finditer(str(rules_text or "").lstrip("\ufeff")):
+        numbers.update(int(num) for num in re.findall(r"\bP(\d+)\b", match.group("value")))
+    return numbers
+
+
 def _wired_check_all_modules(check_all_text):
     try:
         tree = ast.parse(check_all_text)
@@ -373,8 +382,9 @@ def _check_rules(rules_text, rules_label, repo_root=None):
             seen[number] = line
     highest = max(seen)
     first_line = rows[0][1]
+    reserved = _reserved_rule_numbers(rules_text)
     for number in range(1, highest + 1):
-        if number not in seen and number not in malformed_numbers:
+        if number not in seen and number not in malformed_numbers and number not in reserved:
             findings.append(
                 (rules_label, first_line, "prevention rules list has a gap: P%d is missing." % number)
             )

@@ -177,6 +177,10 @@ class KnowledgeCheckTest(unittest.TestCase):
         findings = kc.check_findings(GOOD, broken_rules)
         self.assertTrue(any("gap" in message and "P3" in message for _l, _n, message in findings))
 
+    def test_reserved_rule_numbers_are_not_a_gap(self):
+        reserved_rules = without_line(RULES, "| P3 |") + "\nReserved P numbers: P3.\n"
+        self.assertEqual(kc.check_findings(GOOD, reserved_rules), [])
+
     def test_rule_list_duplicate_fails(self):
         broken_rules = RULES + "| P2 | Duplicate rule two. |\n"
         findings = kc.check_findings(GOOD, broken_rules)
