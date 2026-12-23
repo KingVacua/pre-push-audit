@@ -18,7 +18,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: schedule-reliability
+  group: schedule-reliability-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
