@@ -24,7 +24,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           cat .p86-upload/part-* > /tmp/p86.b64
-          echo "5a72085d9c40131e74688bf199141cb9f90206171a63ed493983d58868b418cb  /tmp/p86.b64" | sha256sum -c -
+          echo "b2f37dbff98bbc91b089e468df33e8effc27c2d9a8aae2ae1f3bf8e8d14fb403  /tmp/p86.b64" | sha256sum -c -
           base64 -d /tmp/p86.b64 | xz -dc > /tmp/p86.patch
           git apply --check /tmp/p86.patch
           git apply /tmp/p86.patch
