@@ -29,8 +29,8 @@ jobs:
           echo "b9b04e61fcef08e7d4cf345aca7d7b44e211743db618f0b4620f9c864309c7cb  /tmp/p83.b64" | sha256sum -c -
           base64 -d /tmp/p83.b64 | xz -dc > /tmp/p83.patch
           git checkout 22bc0678a87f16a43172bb875af4d9b77aa020c5 -- .github/workflows/check-workflows.yml
-          git apply --check /tmp/p83.patch
-          git apply /tmp/p83.patch
+          git apply --unidiff-zero --check /tmp/p83.patch
+          git apply --unidiff-zero /tmp/p83.patch
           B64=$(base64 -w 0 .github/workflows/check-workflows.yml)
           python3 - "$B64" > /tmp/blob.json <<'PY'
           import json, sys
