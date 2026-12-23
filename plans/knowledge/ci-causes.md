@@ -1762,3 +1762,23 @@ Did not work: leaving the temporary skips in place after the repository passed; 
 Guard: P73 - `scripts/check_job_permissions.py` checks every repository, including `KingVacua/vacua-site`, and the break test `tests/test_check_all.py::NightlyStepTest.test_nightly_workflow_has_no_rule_skip_for_a_repository` fails if any skip for a real repository comes back into `.github/workflows/check-workflows.yml`.
 
 Prevention (K-91): a temporary skip must be removed as soon as the repository passes its checker with zero findings, because a skip that outlives the reason hides any new fault in silence. Remove the skip in the same change that records the passing count, and never weaken the checker or re-add the skip. The same rule covers every temporary skip, not one rule at a time: the break test in `tests/test_check_all.py` reads `.github/workflows/check-workflows.yml` and fails if any `--skip-p<n>` or `--skip P<n>` other than P25 and P26 appears, so no per-repository skip can come back.
+
+## 2026-12-23 - scheduled concurrency group without a ref shared one queue across refs (K-92) - pre-push-audit, VacuaInterval, vacua-site, VacuaInterval-GraphicNovel, automations
+
+Seen: 2026-12-23, on fresh clones of all 18 contract repositories during the P78 sweep.
+
+Symptom: scheduled workflows that also allow `workflow_dispatch` or `push` used a fixed `concurrency` group with no ref, so a branch dispatch or push shared one queue with the scheduled run on `main`. A run could wait behind another ref than the one it was for, and a new pending run could replace an older pending scheduled run.
+
+Status: closed.
+
+Cause (K-92): `concurrency.group` was a fixed name with no ref such as `workflow-checker`, `schedule-health` or `live-breaks`. GitHub keys concurrency on the group string across all refs. `cancel-in-progress: false` does not prevent one run from waiting behind another in the same group, and GitHub keeps only the newest pending run. P13 required a `concurrency:` block but did not require a ref key; P74 checked only ref-keyed groups with `cancel-in-progress: true`; no rule required a ref in a scheduled workflow's group.
+
+Evidence: P78 sweep: 50 scheduled workflows in 9 repositories had a workflow-level group with no ref key. 20 are governed by P29 (`status-writers-main`) or P64 (`.github/workflows/self-check.yml`); 30 were P78 findings in 5 repositories. 12 in `pre-push-audit` were fixed in this PR; 18 remain in `VacuaInterval` (7), `vacua-site` (7), `VacuaInterval-GraphicNovel` (2) and `automations` (2), listed with file, line and owner chat in `docs/audits/scheduled-concurrency.md`. `python3 scripts/check_scheduled_concurrency.py . --repo-name KingVacua/pre-push-audit` reports 0 findings after the fixes.
+
+Fixed by: added `scripts/check_scheduled_concurrency.py` for P78, wired it into `scripts/check_all.py` and `scripts/knowledge_check.py`, added `tests/test_scheduled_concurrency.py`, updated `README.md`, `.github/workflows/check-workflows.yml`, `reports/guard-breaks-2026-12-17.md` and `docs/audits/scheduled-concurrency.md`, added `${{ github.ref }}` to the concurrency group in 12 `pre-push-audit` workflows, and left the 18 findings in other repositories unchanged.
+
+Did not work: relying on P13 (it only required a concurrency block) or P74 (it only checked ref-keyed groups with `cancel-in-progress: true`); making `cancel-in-progress: false` a substitute, because runs in one group still wait and a newer pending run replaces an older pending run; changing P29's `status-writers-main` group or the P22/P64 self-check template.
+
+Guard: P78 - `scripts/check_scheduled_concurrency.py` runs in `scripts/check_all.py` for every checkout; it reports every workflow with a `schedule:` trigger whose workflow-level `concurrency` group has no ref key, except `status-writers-main` (P29) and `.github/workflows/self-check.yml` (P64/P22), and names the repo, file, line, `group:` line and K-92.
+
+Prevention (K-92): every scheduled workflow that can run on another ref must key its concurrency group on a ref such as `${{ github.ref }}` (for example `group: <name>-${{ github.ref }}`), so a branch dispatch or push never shares a queue with the scheduled main run. Leave P29's `status-writers-main` and P64's self-check group as they are, and never use a bare fixed group for a scheduled workflow.

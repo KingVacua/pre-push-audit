@@ -26,7 +26,7 @@ permissions: {}
 
 # One run at a time. A second run waits, so two runs cannot open two issues.
 concurrency:
-  group: live-breaks
+  group: live-breaks-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

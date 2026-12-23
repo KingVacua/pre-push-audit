@@ -26,7 +26,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: schedule-health
+  group: schedule-health-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

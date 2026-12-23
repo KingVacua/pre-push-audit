@@ -29,7 +29,7 @@ permissions:
 
 # One run at a time, so two runs cannot open two issues at the same time.
 concurrency:
-  group: red-runs-audit
+  group: red-runs-audit-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

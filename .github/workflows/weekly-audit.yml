@@ -21,7 +21,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: weekly-audit
+  group: weekly-audit-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

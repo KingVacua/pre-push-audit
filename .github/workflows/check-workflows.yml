@@ -16,7 +16,7 @@
 # from check_dependabot_manifest.py, P52 from check_unittest_discover.py, P53
 # from check_workflow_paths.py, P54 and P55 from check_workflow_shape.py, and P56
 # from check_workflow_names.py, P60 from schedule_map.py, P62 from
-# heal-own-schedules.py, P66-P73 from their guard checks on the nightly schedule.
+# heal-own-schedules.py, P66-P73 and P78 from their guard checks on the nightly schedule.
 # Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
@@ -44,7 +44,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: workflow-checker
+  group: workflow-checker-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -185,7 +185,7 @@ jobs:
             if [ "${GITHUB_EVENT_NAME:-}" != "schedule" ]; then
               p_all_args+=(--skip-p26)
             fi
-            # P73 and P74 run for every repository, including
+            # P73, P74 and P78 run for every repository, including
             # KingVacua/vacua-site after its findings were fixed; a break test
             # in tests/test_check_all.py fails if a skip for a real repository
             # comes back.

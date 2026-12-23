@@ -28,7 +28,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: site-payload-drift
+  group: site-payload-drift-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

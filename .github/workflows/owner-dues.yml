@@ -20,7 +20,7 @@ permissions: {}
 
 # One run at a time. A second run waits, so two runs cannot open two issues.
 concurrency:
-  group: owner-dues
+  group: owner-dues-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

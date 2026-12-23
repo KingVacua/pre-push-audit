@@ -33,7 +33,7 @@ permissions: {}
 
 # One run at a time. A second run waits, so two runs cannot open two issues.
 concurrency:
-  group: money-watchdog
+  group: money-watchdog-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
