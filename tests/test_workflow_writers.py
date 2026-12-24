@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard P29: scheduled writers to main share one group and retry once."""
+"""Guard P29: scheduled writers to main or the status branch share one group and retry once."""
 
 import os
 import sys
@@ -30,8 +30,18 @@ def _group(node):
     return ""
 
 
+def _targets(command):
+    """The branches a push command can update."""
+    targets = []
+    if "HEAD:main" in command or "origin main" in command:
+        targets.append("main")
+    if "HEAD:status" in command or "origin status" in command:
+        targets.append("status")
+    return targets
+
+
 def main_writer_findings(text, filename="workflow.yml"):
-    """Findings for a workflow whose scheduled jobs push to main."""
+    """Findings for a workflow whose scheduled jobs push to main or status."""
     doc = load_yaml(text)
     if "schedule" not in _events(doc.data.get("on")):
         return []
@@ -50,18 +60,20 @@ def main_writer_findings(text, filename="workflow.yml"):
             if not isinstance(step, dict):
                 continue
             command = run_text(step)
-            if "git push" in command and ("HEAD:main" in command or "origin main" in command):
+            if "git push" in command and _targets(command):
                 pushes.append(command)
         if not pushes:
             continue
+        branches = sorted({branch for command in pushes for branch in _targets(command)})
+        label = ", ".join(branches)
         if job_group != GROUP:
             findings.append(
-                "%s: job '%s' pushes to main with concurrency group '%s', not '%s'."
-                % (filename, job_name, job_group or "missing", GROUP)
+                "%s: job '%s' pushes to %s with concurrency group '%s', not '%s'."
+                % (filename, job_name, label, job_group or "missing", GROUP)
             )
         if max(command.count("git push") for command in pushes) < 2:
             findings.append(
-                "%s: job '%s' pushes to main without a second try." % (filename, job_name)
+                "%s: job '%s' pushes to %s without a second try." % (filename, job_name, label)
             )
     return findings
 
@@ -74,6 +86,20 @@ def shipped_findings():
             continue
         with open(os.path.join(folder, filename), encoding="utf-8") as handle:
             findings.extend(main_writer_findings(handle.read(), filename))
+    return findings
+
+
+def shipped_status_findings():
+    folder = os.path.join(ROOT, ".github", "workflows")
+    findings = []
+    for filename in sorted(os.listdir(folder)):
+        if not filename.endswith((".yml", ".yaml")):
+            continue
+        with open(os.path.join(folder, filename), encoding="utf-8") as handle:
+            lines = handle.read()
+        if "HEAD:status" not in lines:
+            continue
+        findings.extend(main_writer_findings(lines, filename))
     return findings
 
 
@@ -129,6 +155,58 @@ jobs:
 """
         findings = main_writer_findings(text, "sample.yml")
         self.assertTrue(any("without a second try" in finding for finding in findings))
+
+    def test_every_status_branch_writer_shares_group_and_retries(self):
+        self.assertEqual(shipped_status_findings(), [])
+
+    def test_status_branch_writer_wrong_group_is_a_finding(self):
+        text = """# Purpose: Write a status snapshot.
+# State: live
+name: sample
+on:
+  schedule:
+    - cron: '1 2 3 * *'
+permissions: {}
+concurrency:
+  group: sample-writer
+  cancel-in-progress: false
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          if git push --quiet origin HEAD:status; then
+            echo first
+          else
+            if ! git push --quiet origin HEAD:status; then
+              exit 1
+            fi
+          fi
+"""
+        findings = main_writer_findings(text, "sample.yml")
+        self.assertTrue(any("status" in finding and "sample-writer" in finding for finding in findings))
+
+    def test_status_branch_writer_without_retry_is_a_finding(self):
+        text = """# Purpose: Write a status snapshot.
+# State: live
+name: sample
+on:
+  schedule:
+    - cron: '1 2 3 * *'
+permissions: {}
+concurrency:
+  group: status-writers-main
+  cancel-in-progress: false
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: git push --quiet origin HEAD:status
+"""
+        findings = main_writer_findings(text, "sample.yml")
+        self.assertTrue(any("status" in finding and "without a second try" in finding for finding in findings))
 
     def test_manual_only_writer_is_not_checked(self):
         text = """# Purpose: Write a report by hand.
