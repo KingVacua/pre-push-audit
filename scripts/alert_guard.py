@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -119,16 +120,35 @@ def _http_get_json(url, token, kind):
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
             body = response.read()
+            link = response.headers.get("Link", "")
     except urllib.error.HTTPError as error:
-        raise GuardError(
-            "%s alert list returned HTTP %s." % (label, getattr(error, "code", "error"))
-        ) from error
+        detail = ""
+        try:
+            detail = error.read(300).decode("utf-8", "replace").replace("\n", " ").strip()
+        except (AttributeError, OSError):
+            detail = ""
+        message = "%s alert list returned HTTP %s" % (label, getattr(error, "code", "error"))
+        if detail:
+            message += " (%s)" % detail
+        raise GuardError(message + ".") from error
     except (urllib.error.URLError, OSError) as error:
         raise GuardError("%s alert list request failed (%s)." % (label, error)) from error
     try:
-        return json.loads(body.decode("utf-8"))
+        data = json.loads(body.decode("utf-8"))
     except (UnicodeError, ValueError) as error:
         raise GuardError("%s alert list returned invalid JSON (%s)." % (label, error)) from error
+    return data, _next_link(link)
+
+
+def _next_link(header):
+    """Return the rel=\"next\" URL from a Link response header, or None."""
+    for part in (header or "").split(","):
+        if 'rel="next"' not in part:
+            continue
+        match = re.search(r"<([^>]+)>", part)
+        if match:
+            return match.group(1)
+    return None
 
 
 def _alert_numbers(alerts, label):
@@ -151,20 +171,41 @@ def list_alerts(repo, kind, token, api_url=DEFAULT_API, fetch=None):
     if fetch is None:
         fetch = _http_get_json
     numbers = []
-    for page in range(1, MAX_PAGES + 1):
-        url = "%s/repos/%s/%s?state=open&per_page=%d&page=%d" % (
-            api_url.rstrip("/"),
-            repo,
-            path,
-            PER_PAGE,
-            page,
+    base = "%s/repos/%s/%s?state=open&per_page=%d" % (
+        api_url.rstrip("/"),
+        repo,
+        path,
+        PER_PAGE,
+    )
+    if kind == "code":
+        # Code scanning accepts page numbers.
+        for page in range(1, MAX_PAGES + 1):
+            result = fetch("%s&page=%d" % (base, page), token, kind)
+            data, _next = result if isinstance(result, tuple) else (result, None)
+            if not isinstance(data, list):
+                raise GuardError("%s alert list returned %s, not a list." % (label, type(data).__name__))
+            numbers.extend(_alert_numbers(data, label))
+            if len(data) < PER_PAGE:
+                return tuple(sorted(set(numbers)))
+        raise GuardError(
+            "%s alert list did not end after %d pages of %d alerts." % (label, MAX_PAGES, PER_PAGE)
         )
-        data = fetch(url, token, kind)
+    # Dependabot alerts use cursor pagination (no page parameter). Follow the
+    # rel="next" Link URL; a repeated URL is an error, not an endless loop.
+    url = base
+    seen = set()
+    for _page in range(1, MAX_PAGES + 1):
+        if url in seen:
+            raise GuardError("%s alert list repeated a page URL." % label)
+        seen.add(url)
+        result = fetch(url, token, kind)
+        data, next_url = result if isinstance(result, tuple) else (result, None)
         if not isinstance(data, list):
             raise GuardError("%s alert list returned %s, not a list." % (label, type(data).__name__))
         numbers.extend(_alert_numbers(data, label))
-        if len(data) < PER_PAGE:
+        if len(data) < PER_PAGE or not next_url:
             return tuple(sorted(set(numbers)))
+        url = next_url
     raise GuardError(
         "%s alert list did not end after %d pages of %d alerts." % (label, MAX_PAGES, PER_PAGE)
     )
