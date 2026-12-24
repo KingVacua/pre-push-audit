@@ -1,0 +1,30 @@
+name: organizer doc sync
+
+on:
+  push:
+    branches:
+      - feat/organizer-daily-report-2026-12-24
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: true
+      - name: Apply doc replacements
+        run: python3 scripts/_organizer_doc_sync.py
+      - name: Commit and push the doc update
+        run: |
+          set -Eeuo pipefail
+          git add -- docs/OPERATIONS.md README.md
+          git rm -q scripts/_organizer_doc_sync.py .github/workflows/organizer-doc-sync.yml
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+            exit 0
+          fi
+          git -c user.name=organizer-doc-sync -c user.email=organizer-doc-sync@invalid commit -q -m "Link organizer daily report docs from README"
+          git push --quiet origin HEAD:refs/heads/feat/organizer-daily-report-2026-12-24
