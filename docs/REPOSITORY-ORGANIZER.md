@@ -25,21 +25,39 @@ The dry run prints what it would do for each repository that is on:
 - open issues quiet for 30 days or more;
 - branches quiet for 30 days or more;
 - missing issue and pull request templates;
-- a missing plain README.
+- a missing plain README;
+- a missing or very thin README, and a missing plain how-to-run section;
+- top-level files with no clear place.
 
-The dry run sends GET requests only to GitHub. It writes nothing anywhere,
-inside or outside this repository.
+The GitHub host sends GET requests only to GitHub. The folder host reads only
+the folder on disk. The dry run writes nothing anywhere, inside or outside
+this repository.
 
 ## The switches
 
 The settings live in [config/organizer.json](../config/organizer.json). It has
-two kinds of switch:
+two kinds of switch and one host value per repository:
 
 - `enabled` at the top is the master switch.
 - Each entry in `repositories` has one `enabled` switch for that repository.
+- Each entry has a `host` value: `github` (the default when it is left out)
+  or `folder`.
 
-Both must be `true` before the organizer is on for a repository. The default
-is off: the master switch is `false` and every repository switch is `false`.
+Both switches must be `true` before the organizer is on for a repository. The
+default is off: the master switch is `false` and every repository switch is
+`false`.
+
+The `host` value says where the code lives:
+
+- `github` reads the GitHub API. It reports labels, unlabeled issues, quiet
+  issues and branches, missing templates, and the README rules.
+- `folder` reads a plain folder of files on disk. It needs a `path` value in
+  the same entry, either an absolute path or a path relative to this repository
+  root. It makes no network calls. It reports the same lines; the labels,
+  issues and branches lines are `none` because a plain folder has none.
+
+The report says which host it read with a `host:` line. The rest of the report
+has the same shape and the same plain lines for both hosts.
 
 A missing settings file means the organizer is off for every repository.
 
@@ -49,9 +67,19 @@ repositories at `false`. To turn it off again, set the repository switch or the
 master switch back to `false`.
 
 Bad setting values are refused with one plain line. For example, a switch that
-is not `true` or `false`, a repository name that is not `owner/name`, a
-duplicate repository, an unknown key or a broken JSON file makes the script
-exit 2 and change nothing.
+is not `true` or `false`, an unknown `host`, a folder entry with no `path`, a
+repository name that is not `owner/name`, a duplicate repository, an unknown
+key or a broken JSON file makes the script exit 2 and change nothing.
+
+A folder entry looks like this:
+
+```json
+{"repository": "local/my-app", "enabled": true, "host": "folder", "path": "/home/me/my-app"}
+```
+
+When a GitHub repository in `uptime/repos.txt` has no entry in the organizer
+settings, the run prints one plain line saying it is not listed for the
+organizer. That way a new repository is noticed.
 
 ## Run the dry run
 
@@ -66,9 +94,27 @@ When a repository is off, the script prints one line that says so and does
 nothing. When the settings file is missing, it prints one line that says the
 organizer is off for every repository.
 
-The script reads the repository facts through the public GitHub API. Set
-`GITHUB_TOKEN` or `GH_TOKEN` to avoid the anonymous rate limit. No token is
-required for public repositories.
+For `github` entries the script reads the repository facts through the public
+GitHub API. Set `GITHUB_TOKEN` or `GH_TOKEN` to avoid the anonymous rate
+limit. No token is required for public repositories. The `folder` host needs
+no token and no network.
+
+## Add a new host later
+
+The rules sit in `scripts/organizer_core.py` and make no network call. A host
+is one small adapter in `scripts/organizer_hosts.py`. To add a host:
+
+1. Write a reader that returns the same fact keys as `folder_facts` and
+   `github_facts`.
+2. Add the host name to `HOSTS` in `scripts/organizer_hosts.py`.
+3. Let `scripts/repo_organizer.py` call the new reader for that host.
+4. Add tests with fake data, and add the host name to the docs and the
+   settings check.
+
+The report lines do not change, because every host goes through
+`build_report_lines` in the core.
+
+A GitLab or Bitbucket adapter is the next host to add.
 
 ## Tests
 
