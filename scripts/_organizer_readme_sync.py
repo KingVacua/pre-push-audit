@@ -13,7 +13,7 @@ NEW = """| `scripts/repo_organizer.py` | Repository Organizer switch and dry-run
 EXPECTED = {
     "README.md": "1f0832de26214aa9c03e56f0d98615b6f0a866be1bedc31df3dca54d43b84bcb",
     "config/organizer.json": "35732d5a62a435854323f50531f959fe60eac7394b72ee1af6b0bb9c9160f317",
-    "docs/REPOSITORY-ORGANIZER.md": "7a3015f5f114c7232b05ba85c270f264057bbc36898ca699bb8587c4e7269f8a",
+    "docs/REPOSITORY-ORGANIZER.md": "69790d6e4086938d9eaa863445871ec63a515dbc18f56aecc883a1ca8af714ed",
     "scripts/organizer_core.py": "91c50c22a56585f4b0d4c8c660e01f00c9328d17ab45a70ae3fecde1907af323",
     "scripts/organizer_hosts.py": "f1053ee7adf9cc857c75117fc70c086656f8407e030814d001a421b128b50289",
     "scripts/repo_organizer.py": "1d6eb1ef5a90a31283fc6d49b29468d1aedbfac0d18f4bb6a430b986cb18c8d4",

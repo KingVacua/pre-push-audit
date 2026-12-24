@@ -25,8 +25,8 @@ The dry run prints what it would do for each repository that is on:
 - open issues quiet for 30 days or more;
 - branches quiet for 30 days or more;
 - missing issue and pull request templates;
-- a missing plain README;
-- a missing or very thin README, and a missing plain how-to-run section;
+- a missing or very thin README;
+- a missing plain how-to-run section in the README;
 - top-level files with no clear place.
 
 The GitHub host sends GET requests only to GitHub. The folder host reads only
