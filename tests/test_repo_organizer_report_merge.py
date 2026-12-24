@@ -119,7 +119,7 @@ class MergePathTest(unittest.TestCase):
         self.assertEqual(code, 0, lines)
         self.assertEqual(api.merges, [])
         self.assertEqual(api.approvals, [])
-        self.assertEqual(api.pr["state"], "open")
+        self.assertEqual(other["state"], "open")
         self.assertIn("will not merge it", lines[0])
 
     def test_pending_checks_time_out_to_the_waiting_line(self):
@@ -185,10 +185,17 @@ class QuietDayWorkflowTest(unittest.TestCase):
             os.makedirs(origin)
             for name in ("repo_organizer.py", "organizer_core.py", "organizer_hosts.py"):
                 shutil.copy2(os.path.join(SCRIPTS, name), os.path.join(work, "scripts", name))
-            shutil.copy2(
-                os.path.join(ROOT, "config", "organizer.json"),
-                os.path.join(work, "config", "organizer.json"),
-            )
+            with open(
+                os.path.join(ROOT, "config", "organizer.json"), encoding="utf-8"
+            ) as handle:
+                settings = json.load(handle)
+            settings["enabled"] = False
+            for entry in settings["repositories"]:
+                entry["enabled"] = False
+            with open(
+                os.path.join(work, "config", "organizer.json"), "w", encoding="utf-8"
+            ) as handle:
+                json.dump(settings, handle)
             env = dict(os.environ)
             env.update(
                 {

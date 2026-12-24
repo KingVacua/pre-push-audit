@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "enabled": false,
+  "enabled": true,
   "repositories": [
     {"repository": "KingVacua/ApollyonCore", "enabled": false, "host": "github"},
     {"repository": "KingVacua/Helios", "enabled": false, "host": "github"},
@@ -15,7 +15,7 @@
     {"repository": "KingVacua/automations", "enabled": false, "host": "github"},
     {"repository": "KingVacua/db-hygiene-audit", "enabled": false, "host": "github"},
     {"repository": "KingVacua/my-device", "enabled": false, "host": "github"},
-    {"repository": "KingVacua/pre-push-audit", "enabled": false, "host": "github"},
+    {"repository": "KingVacua/pre-push-audit", "enabled": true, "host": "github"},
     {"repository": "KingVacua/vacua-bridge", "enabled": false, "host": "github"},
     {"repository": "KingVacua/vacua-inbox", "enabled": false, "host": "github"},
     {"repository": "KingVacua/vacua-prompt-library", "enabled": false, "host": "github"},

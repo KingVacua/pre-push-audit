@@ -61,7 +61,10 @@ jobs:
             git fetch --quiet origin "$branch"
             git reset --hard --quiet FETCH_HEAD
           fi
-          output="$(python3 scripts/repo_organizer.py --dry-run --save)"
+          if ! output="$(python3 scripts/repo_organizer.py --dry-run --save)"; then
+            printf '%s\n' "$output"
+            exit 2
+          fi
           printf '%s\n' "$output"
           printf '%s\n' "$output" | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
           md="reports/organizer/$date.md"

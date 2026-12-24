@@ -21,6 +21,7 @@ import base64
 import datetime
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import organizer_core as core
@@ -189,7 +190,10 @@ def github_facts(repo, token, today, fetch, api_url=DEFAULT_API):
         name = row["name"]
         if name == default_branch:
             continue
-        commits = _get(fetch, "%s/commits/%s?per_page=1" % (base, name), token)
+        encoded = urllib.parse.quote(name, safe="")
+        commits = _get(
+            fetch, "%s/commits?sha=%s&per_page=1" % (base, encoded), token
+        )
         if not isinstance(commits, list):
             raise core.OrganizerError(
                 "commit list for branch %s in %s returned %s, not a list."

@@ -193,6 +193,15 @@ class WorkflowRulesTest(unittest.TestCase):
         self.assertNotIn("HEAD:main", text)
         self.assertNotIn("origin main", text)
 
+    def test_workflow_prints_the_report_error_when_the_report_command_fails(self):
+        with open(self.WORKFLOW, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn(
+            'if ! output="$(python3 scripts/repo_organizer.py --dry-run --save)"; then',
+            text,
+        )
+        self.assertIn('printf \'%s\\n\' "$output"', text)
+
     def test_workflow_file_passes_the_repo_workflow_rules(self):
         commands = [
             ("check_workflows.py", [".", "--repo-name", "KingVacua/pre-push-audit"]),
