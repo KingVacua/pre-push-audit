@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "enabled": false,
+  "repositories": [
+    {"repository": "KingVacua/ApollyonCore", "enabled": false},
+    {"repository": "KingVacua/Helios", "enabled": false},
+    {"repository": "KingVacua/Orca", "enabled": false},
+    {"repository": "KingVacua/StepOne", "enabled": false},
+    {"repository": "KingVacua/Stocks-Financial", "enabled": false},
+    {"repository": "KingVacua/VacuaInterval", "enabled": false},
+    {"repository": "KingVacua/VacuaInterval-Canon", "enabled": false},
+    {"repository": "KingVacua/VacuaInterval-GraphicNovel", "enabled": false},
+    {"repository": "KingVacua/VacuaInterval-RiftWardens", "enabled": false},
+    {"repository": "KingVacua/apollyon-core", "enabled": false},
+    {"repository": "KingVacua/automations", "enabled": false},
+    {"repository": "KingVacua/db-hygiene-audit", "enabled": false},
+    {"repository": "KingVacua/my-device", "enabled": false},
+    {"repository": "KingVacua/pre-push-audit", "enabled": false},
+    {"repository": "KingVacua/vacua-bridge", "enabled": false},
+    {"repository": "KingVacua/vacua-inbox", "enabled": false},
+    {"repository": "KingVacua/vacua-prompt-library", "enabled": false},
+    {"repository": "KingVacua/vacua-site", "enabled": false}
+  ]
+}

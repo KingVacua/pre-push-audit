@@ -1,0 +1,27 @@
+name: organizer readme sync temp
+
+on:
+  push:
+    branches: [feat/repository-organizer-2026-12-24]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+      - name: Apply the README link and rows, then remove this temporary workflow
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/_organizer_readme_sync.py
+          git config user.name "KingVacua"
+          git config user.email "331126179+KingVacua@users.noreply.github.com"
+          git add -A
+          git commit -m "Link Repository Organizer docs from README"
+          git push origin HEAD:feat/repository-organizer-2026-12-24
