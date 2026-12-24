@@ -16,7 +16,7 @@ renders the templated `.github/workflows/self-check.yml`, fails with repository,
 path and byte difference when a copy differs, and fails when a repository has an
 existing copy at a shared path but is not listed under that entry. It reports
 only, never edits another repository, and prints one summary line, for example
-`ok (18 repos, 94 copies, 0 drift)`.
+`ok (18 repos, 132 copies, 0 drift)`.
 
 The rule is P57. The table `config/shared-files.json` lists every file that is
 shared between repositories, its canonical path in KingVacua/pre-push-audit,
@@ -72,14 +72,15 @@ MAX_TABLE_BYTES = 256 * 1024
 MAX_FILE_BYTES = 4 * 1024 * 1024
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 CRON_RE = re.compile(r"^\s+- cron: '([^']+)'$", re.MULTILINE)
+CRON_LINE_RE = re.compile(r"(?m)^(?P<prefix>\s*-\s*cron:\s*')(?P<cron>[^']*)(?P<suffix>'\s*)$")
 SHARED_SCRIPT_RE = re.compile(
-    r"^scripts/(?:check_[A-Za-z0-9_]+|self_check|heal_missed_schedules)\.py$"
+    r"^scripts/(?:alert_guard|check_[A-Za-z0-9_]+|self_check|heal_missed_schedules)\.py$"
 )
 SHARED_WORKFLOW_RE = re.compile(r"^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$")
 PATH_SHARED_RE = re.compile(
     r"^(?:hooks/|\.github/self-check/|install\.sh$|"
     r"\.pre-push-audit\.conf\.example$|"
-    r"\.github/workflows/self-check(?:-template)?\.ya?ml$)"
+    r"\.github/workflows/(?:self-check(?:-template)?|alert-guard)\.ya?ml$)"
 )
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", "node_modules"}
 
@@ -273,8 +274,8 @@ def load_table(table_path, contract_repos=None):
         if copy is None:
             findings.append(finding_tuple(label, 1, "shared-files table %s %s has an unsafe or empty copy path" % (path, where), ""))
             continue
-        if compare not in ("exact", "render"):
-            findings.append(finding_tuple(label, 1, "shared-files table %s %s compare must be exact or render" % (path, where), ""))
+        if compare not in ("exact", "render", "schedule"):
+            findings.append(finding_tuple(label, 1, "shared-files table %s %s compare must be exact, render or schedule" % (path, where), ""))
             continue
         if compare == "render":
             template = _safe_rel(template)
@@ -417,7 +418,7 @@ def _render_template(template_path, canonical_dir):
     return render
 
 
-def _check_entry_for_repo(entry, root, repo_name, canonical_dir, canonical_cache, render_cache):
+def _check_entry_for_repo(entry, root, repo_name, canonical_dir, canonical_cache, render_cache, canonical_repo=""):
     """Return findings for one listed file in one repository."""
     rel = entry["copy"]
     path = os.path.join(root, *rel.split("/"))
@@ -453,6 +454,23 @@ def _check_entry_for_repo(entry, root, repo_name, canonical_dir, canonical_cache
             % (rel, entry["canonical"], len(mine), len(theirs), entry["canonical"])
         )
         return [finding_tuple(rel, first_different_line(mine, theirs), message, repo_name)]
+
+    if entry["compare"] == "schedule":
+        theirs, problem = _check_canonical(entry, canonical_dir, canonical_cache)
+        if problem:
+            return [finding_tuple(entry["canonical"], 1, "%s; %s cannot be compared with the canonical file" % (problem, rel), "")]
+        try:
+            canonical_text = theirs.decode("utf-8")
+        except UnicodeDecodeError:
+            return [finding_tuple(entry["canonical"], 1, "%s is not valid UTF-8 text; %s cannot be compared" % (entry["canonical"], rel), "")]
+        try:
+            target_text = mine.decode("utf-8")
+        except UnicodeDecodeError:
+            return [finding_tuple(rel, 1, "%s is not valid UTF-8 text; the schedule comparison cannot run" % rel, repo_name)]
+        line, text = _schedule_problem(rel, canonical_text, target_text, repo_name, canonical_repo)
+        if text:
+            return [finding_tuple(rel, line, text, repo_name)]
+        return []
 
     template = entry.get("template", "scripts/self_check.py")
     template_key = template
@@ -496,6 +514,92 @@ def _check_entry_for_repo(entry, root, repo_name, canonical_dir, canonical_cache
     return [finding_tuple(rel, line, message, repo_name)]
 
 
+def _cron_line_info(text):
+    """Return (cron text, 1-based line, match count) for the single cron line."""
+    matches = list(CRON_LINE_RE.finditer(text))
+    if len(matches) != 1:
+        return None, 1, len(matches)
+    match = matches[0]
+    line = text.count("\n", 0, match.start("cron")) + 1
+    return " ".join(match.group("cron").split()), line, 1
+
+
+def _normalized_schedule(text):
+    matches = list(CRON_LINE_RE.finditer(text))
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    return text[: match.start("cron")] + "<CRON>" + text[match.end("cron") :]
+
+
+def _schedule_problem(rel, canonical_text, target_text, repo_name, canonical_repo):
+    """Return (line, message) when a schedule copy is wrong, or (1, None)."""
+    canonical_cron, canonical_line, canonical_count = _cron_line_info(canonical_text)
+    if canonical_count != 1:
+        return 1, "canonical schedule workflow %s must hold one cron line, and it holds %d" % (
+            rel,
+            canonical_count,
+        )
+    target_cron, target_line, target_count = _cron_line_info(target_text)
+    if target_count != 1:
+        return 1, (
+            "%s must hold one cron line, one for the weekly guard, and it holds %d; "
+            "keep the canonical workflow and change only its cron minute" % (rel, target_count)
+        )
+    canonical_fields = canonical_cron.split()
+    target_fields = target_cron.split()
+    if len(canonical_fields) != 5 or len(target_fields) != 5:
+        return target_line, (
+            "%s uses cron '%s' but the canonical cron is '%s'; both must have five fields"
+            % (rel, target_cron, canonical_cron)
+        )
+    try:
+        canonical_minute = int(canonical_fields[0])
+        target_minute = int(target_fields[0])
+    except ValueError:
+        return target_line, (
+            "%s uses cron '%s' but the minute is not a whole number; canonical cron is '%s'"
+            % (rel, target_cron, canonical_cron)
+        )
+    if not 0 <= canonical_minute <= 59 or not 0 <= target_minute <= 59:
+        return target_line, (
+            "%s uses cron '%s' but the minute is outside 0 to 59; canonical cron is '%s'"
+            % (rel, target_cron, canonical_cron)
+        )
+    if target_fields[1:] != canonical_fields[1:]:
+        return target_line, (
+            "%s uses cron '%s' which changes more than the minute; keep canonical cron '%s' "
+            "and change only the minute" % (rel, target_cron, canonical_cron)
+        )
+    if repo_name == canonical_repo and target_cron != canonical_cron:
+        return target_line, (
+            "canonical repository %s must keep canonical cron '%s', not '%s'"
+            % (repo_name, canonical_cron, target_cron)
+        )
+    if repo_name != canonical_repo and target_minute == canonical_minute:
+        return target_line, (
+            "%s uses canonical cron '%s'; each repository must use a different minute so the "
+            "18 carriers do not fire in the same minute" % (rel, target_cron)
+        )
+    canonical_norm = _normalized_schedule(canonical_text)
+    target_norm = _normalized_schedule(target_text)
+    if canonical_norm != target_norm:
+        line = first_different_line(canonical_norm, target_norm)
+        return line, (
+            "%s differs from the canonical workflow besides the one cron minute "
+            "(first difference at line %d, %d bytes here, %d bytes expected). "
+            "Copy %s from KingVacua/pre-push-audit and change only the cron minute"
+            % (
+                rel,
+                line,
+                len(target_text.encode("utf-8")),
+                len(canonical_text.encode("utf-8")),
+                rel,
+            )
+        )
+    return 1, None
+
+
 def _check_unlisted(root, repo_name, entries, canonical_repo, canonical_hashes, canonical_paths):
     findings = []
     for rel, digest in _walk_shared(root):
@@ -531,7 +635,7 @@ def _as_p65_finding(item):
     return (rel, line, RULE_P65, message.replace("(%s)" % CAUSE, "(%s)" % CAUSE_P65))
 
 
-def _p65_compare_entry_repo(entry, root, repo_name, canonical_dir, canonical_cache, render_cache):
+def _p65_compare_entry_repo(entry, root, repo_name, canonical_dir, canonical_cache, render_cache, canonical_repo=""):
     """Check one existing file at a table path in one repository (rule P65).
 
     Returns (finding tuple or None, exists). A missing file is left to P57 and is
@@ -566,6 +670,24 @@ def _p65_compare_entry_repo(entry, root, repo_name, canonical_dir, canonical_cac
                 "(%d bytes here, %d bytes there)"
                 % (entry["canonical"], difference, len(mine), len(theirs))
             )
+    elif entry["compare"] == "schedule":
+        theirs, problem = _check_canonical(entry, canonical_dir, canonical_cache)
+        if problem:
+            parts.append(
+                "cannot be compared with canonical %s (%s)" % (entry["canonical"], problem)
+            )
+        else:
+            try:
+                canonical_text = theirs.decode("utf-8")
+                committed = mine.decode("utf-8")
+            except UnicodeDecodeError:
+                parts.append("is not valid UTF-8 text; the schedule comparison cannot run")
+            else:
+                line, problem_text = _schedule_problem(
+                    rel, canonical_text, committed, repo_name, canonical_repo
+                )
+                if problem_text:
+                    parts.append(problem_text)
     else:
         template = entry.get("template", "scripts/self_check.py")
         if template not in render_cache:
@@ -628,6 +750,40 @@ def _p65_compare_entry_repo(entry, root, repo_name, canonical_dir, canonical_cac
     return _p65_finding_tuple(rel, line, message, repo_name), True
 
 
+def _schedule_duplicate_findings(entries, targets):
+    """Return P65 findings when two carriers use the same cron expression."""
+    uses = {}
+    for target_root, target_name in targets:
+        for entry in entries:
+            if entry.get("compare") != "schedule":
+                continue
+            path = os.path.join(target_root, *entry["copy"].split("/"))
+            if not os.path.isfile(path) or os.path.islink(path):
+                continue
+            try:
+                text = _read_text(path, root=target_root)
+            except (OSError, ValueError):
+                continue
+            cron, line, count = _cron_line_info(text)
+            if count != 1:
+                continue
+            uses.setdefault(cron, []).append((target_name, entry["copy"], line))
+    findings = []
+    for cron, rows in sorted(uses.items()):
+        if len(rows) <= 1:
+            continue
+        rows.sort()
+        first_repo = rows[0][0]
+        for repo_name, rel, line in rows[1:]:
+            message = (
+                "uses cron '%s' with %s; every carrier must use a different minute so the "
+                "18 copies do not fire in the same minute"
+                % (cron, ", ".join(sorted({row[0] for row in rows} - {repo_name})))
+            )
+            findings.append(_p65_finding_tuple(rel, line, message, repo_name))
+    return findings
+
+
 def check_p65_clones(root, replicas, repo_name="", table_path=None, canonical_dir=None, contract_path=None):
     """Return (findings, repos_checked, copies_checked) for rule P65."""
     clones = os.path.abspath(replicas)
@@ -681,12 +837,14 @@ def check_p65_clones(root, replicas, repo_name="", table_path=None, canonical_di
     for target_root, target_name in targets:
         for entry in entries:
             finding, existed = _p65_compare_entry_repo(
-                entry, target_root, target_name, canonical_abs, canonical_cache, render_cache
+                entry, target_root, target_name, canonical_abs, canonical_cache, render_cache,
+                canonical_repo,
             )
             if existed:
                 copies += 1
             if finding is not None:
                 findings.append(finding)
+    findings.extend(_schedule_duplicate_findings(entries, targets))
     return _dedupe(findings), len(targets), copies
 
 
@@ -709,7 +867,7 @@ def _check_one(entries, canonical_repo, table_path, root, repo_name, canonical_d
     for entry in entries:
         if repo_name not in entry["repos"]:
             continue
-        findings.extend(_check_entry_for_repo(entry, root, repo_name, canonical_dir, canonical_cache, render_cache))
+        findings.extend(_check_entry_for_repo(entry, root, repo_name, canonical_dir, canonical_cache, render_cache, canonical_repo))
     findings.extend(_check_unlisted(root, repo_name, entries, canonical_repo, canonical_hashes, canonical_paths))
     return findings
 

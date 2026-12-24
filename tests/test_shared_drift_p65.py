@@ -137,6 +137,49 @@ class SharedDriftP65Test(unittest.TestCase):
         self.assertIn("bytes here", message)
         self.assertIn("bytes rendered", message)
 
+    def test_two_schedule_carriers_with_the_same_cron_fail_p65(self):
+        canonical = os.path.join(self.work, "schedcanon")
+        workflow = ".github/workflows/alert-guard.yml"
+        body = (
+            "name: security alert guard\n"
+            "on:\n"
+            "  schedule:\n"
+            "    - cron: '29 9 * * 1'\n"
+            "  workflow_dispatch:\n"
+        )
+        os.makedirs(os.path.join(canonical, ".github/workflows"))
+        with open(os.path.join(canonical, workflow), "w", encoding="utf-8") as handle:
+            handle.write(body)
+        table = os.path.join(self.work, "schedtable.json")
+        with open(table, "w", encoding="utf-8") as handle:
+            handle.write(
+                '{"schema_version": 1, "canonical_repo": "KingVacua/Canon", '
+                '"files": [{"name": "guard-workflow", "rule": "P87", '
+                '"canonical": ".github/workflows/alert-guard.yml", '
+                '"copy": ".github/workflows/alert-guard.yml", '
+                '"compare": "schedule", '
+                '"repos": ["KingVacua/Alpha", "KingVacua/Beta"]}]}\n'
+            )
+        clones = os.path.join(self.work, "schedclones")
+        for name in ("Alpha", "Beta"):
+            target = os.path.join(clones, name)
+            os.makedirs(os.path.join(target, ".github/workflows"))
+            with open(os.path.join(target, workflow), "w", encoding="utf-8") as handle:
+                handle.write(body.replace("29 9 * * 1", "03 9 * * 1"))
+        contract = os.path.join(self.work, "schedcontract.json")
+        with open(contract, "w", encoding="utf-8") as handle:
+            handle.write('{"repos": {"KingVacua/Alpha": {}, "KingVacua/Beta": {}}}\n')
+        findings, repos, copies = csd.check_p65_clones(
+            canonical, clones, table_path=table, canonical_dir=canonical,
+            contract_path=contract,
+        )
+        self.assertEqual(repos, 2)
+        self.assertEqual(copies, 2)
+        self.assertEqual(len(findings), 1, findings)
+        self.assertEqual(findings[0][2], "P65")
+        self.assertIn("uses cron '03 9 * * 1'", findings[0][3])
+        self.assertIn("every carrier must use a different minute", findings[0][3])
+
     def test_clean_clones_print_ok_summary_line(self):
         self.clean_beta()
         result = self.run_cli()
