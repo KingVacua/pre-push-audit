@@ -5,9 +5,12 @@
 # no repository. It saves the same report to reports/organizer/<YYYY-MM-DD>.md
 # and reports/organizer/<YYYY-MM-DD>.json, prints one summary line with
 # repositories read, repositories switched off and findings in total, commits
-# only those two report files to a branch, and opens one pull request. It never
-# pushes to main. A finding is printed in the report and never fails the job.
-# It uses this repository's own GITHUB_TOKEN and needs no new secret.
+# only those two report files to a branch, and opens one pull request. It
+# approves the report pull request's own workflow runs, merges that pull request
+# only when every job on it passed, and prints one plain line when it waits for
+# a person. It never pushes to main. A finding is printed in the report and
+# never fails the job. It uses this repository's own GITHUB_TOKEN and needs no
+# new secret.
 name: repository organizer report
 
 on:
@@ -35,9 +38,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: write       # approve the report pull request's own workflow runs
+      checks: read         # read check runs on the report pull request
       contents: write      # commit only the report files to a PR branch
       issues: read         # read issue titles for the organizer report
-      pull-requests: write # open the report pull request
+      pull-requests: write # open and merge the report pull request
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -75,7 +80,15 @@ jobs:
           if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
             gh pr create --base main --head "$branch" \
               --title "Repository Organizer daily report for $date" \
-              --body "Daily Repository Organizer report for $date. The report files are reports/organizer/$date.md and reports/organizer/$date.json. The Markdown file starts with the summary line."
+              --body "Daily Repository Organizer report for $date. The report files are reports/organizer/$date.md and reports/organizer/$date.json. The Markdown file starts with the summary line. <!-- organizer-report:auto-merge -->"
           else
             echo "The report pull request is already open."
           fi
+          pr="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$pr" ]; then
+            echo "The report pull request number could not be read." >&2
+            exit 1
+          fi
+          python3 scripts/organizer_report_merge.py \
+            --repo "$GITHUB_REPOSITORY" --pr "$pr" --branch "$branch" \
+            --timeout 600 --interval 10
