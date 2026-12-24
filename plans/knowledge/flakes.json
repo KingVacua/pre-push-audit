@@ -30,6 +30,21 @@
       "failing_test": "test_rehearsal_hardening.RehearsalHardeningTest.test_child_timeout_fails_named_step_and_cleanup_runs",
       "assertion_text": "AssertionError: 'first_report' != 'owner_dues'",
       "status": "open"
+    },
+    {
+      "repo": "KingVacua/pre-push-audit",
+      "commit": "da3d6b80bb45cbab72ea32f374816fe1bb1402d1",
+      "workflow": "schedule health",
+      "run_ids": [
+        51461655819,
+        51463811631
+      ],
+      "first_failure_time": "2026-12-23T23:16:22Z",
+      "later_success_time": "2026-12-23T23:29:25Z",
+      "minutes_lost": 13.05,
+      "failing_test": "",
+      "assertion_text": "",
+      "status": "open"
     }
   ]
 }
