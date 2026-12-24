@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-23T23:50:41Z",
+  "changed_at": "2026-12-24T01:50:34Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "self-check",
-        "sha": "054d5b0",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-23T23:50:26Z"
+        "workflow": "uptime",
+        "sha": "b13fba3",
+        "conclusion": "pending",
+        "started_at": "2026-12-24T01:50:29Z"
       },
       "late": [
         {
@@ -78,9 +78,34 @@
         }
       ],
       "failed": [],
-      "healed": [],
+      "healed": [
+        {
+          "workflow": "customer-trial",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "customers watch",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "ecosystem report",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "flake ledger",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "learn-causes",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "money summary",
+          "action": "dispatch"
+        }
+      ],
       "skipped": [],
-      "checked_at": "2026-12-23T23:50:41Z",
+      "checked_at": "2026-12-24T01:50:34Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
