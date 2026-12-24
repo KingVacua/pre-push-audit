@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-24T14:59:13Z",
+  "changed_at": "2026-12-24T15:37:41Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -8,8 +8,8 @@
   "repos": [
     {
       "repo": "KingVacua/ApollyonCore",
-      "state": "unreadable",
-      "reason": "HTTP 503"
+      "state": "missing",
+      "reason": "no status/health.json on status branch"
     },
     {
       "repo": "KingVacua/Helios",
@@ -155,18 +155,29 @@
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-24T12:07:10Z",
+      "checked_at": "2026-12-24T15:37:15Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "7051aa6",
+        "sha": "eb4a78a",
         "conclusion": "in_progress",
-        "started_at": "2026-12-24T12:06:55Z"
+        "started_at": "2026-12-24T15:37:02Z"
       },
       "failed": [],
-      "late": [],
+      "late": [
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": "2026-12-24T12:06:44Z",
+          "reason": "quiet for 210 minutes"
+        }
+      ],
       "healed": [],
       "skipped": [
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
@@ -261,13 +272,13 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-24T12:45:22Z",
+      "checked_at": "2026-12-24T15:37:25Z",
       "maintenance": false,
       "newest": {
-        "workflow": "self-check",
-        "sha": "bf968c9",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-24T12:45:08Z"
+        "workflow": "live breaks",
+        "sha": "614b626",
+        "conclusion": "queued",
+        "started_at": "2026-12-24T15:37:20Z"
       },
       "failed": [],
       "late": [
@@ -320,12 +331,6 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "pr preflight",
-          "file": "pr-preflight.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
           "workflow": "red runs audit",
           "file": "red-runs.yml",
           "last": null,
@@ -350,17 +355,8 @@
           "reason": "no run on main"
         }
       ],
-      "healed": [
-        {
-          "workflow": "pr preflight",
-          "action": "dispatch"
-        }
-      ],
+      "healed": [],
       "skipped": [
-        {
-          "workflow": "-",
-          "reason": "skipped a run with an unreadable workflow path"
-        },
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
