@@ -177,19 +177,103 @@ Required checks are every check name that a `pull_request` workflow produces for
 | VacuaInterval-GraphicNovel | `backup`, `checks`, `network`, `canon-live`, `status`, `audit` | on | configured | `first_time_contributors` (unchanged) |
 | VacuaInterval-RiftWardens | `audit`, `gdscript`, `contracts`, `headless`, `world-coverage`, `fight-rules` | on | configured | `first_time_contributors` (unchanged) |
 
-### 6.3 Path-filter caveat (no check removed)
+### 6.3 Path-filter caveat (closed 2026-12-24)
 
-Some pull_request workflows have `paths:` filters and only report their check when a PR changes those paths. If a required check from such a workflow does not run on a PR, GitHub keeps it waiting and a non-admin cannot merge that PR; the owner can still merge through the admin bypass. This applies to:
+When branch protection was first set, some required checks were owned by `pull_request` workflows with `paths:` or `paths-ignore:` filters. A PR that did not touch those paths waited for checks that never ran. This was fixed on 2026-12-24 without removing any check (section 7).
 
-- all PR checks in `StepOne` (`check`), `my-device` (`validate`, `check`) and `vacua-inbox` (`validate`, `check`);
-- one or two checks elsewhere: `automations` `test`, `VacuaInterval-GraphicNovel` `status`;
-- 19 of the 22 `VacuaInterval` checks; only `Canon ledger verify`, `audit` and `Render the template and compare` run on every PR.
+## 7. Required checks on every PR (2026-12-24)
 
-No check was weakened or removed. The checks still run and report on every PR that touches their paths.
+**Cause:** a required status check was owned by a workflow whose `pull_request` trigger had a `paths:` or `paths-ignore:` filter. On a PR outside those paths the workflow did not start, the check never reported, and the merge waited (only the admin bypass could merge it).
 
-## 7. Cause and prevention rule
+**Rule (same spirit as `plans/knowledge/ci-causes.md`):** a workflow that owns a required status check must run on every pull request. Put `paths:` filters on `push` only; do not put `paths:` or `paths-ignore:` on the `pull_request` trigger of a required-check workflow. A guard test in each affected repo fails when a `pull_request` path filter comes back.
+
+No check was renamed, removed or weakened; every required check stayed in branch protection. No required check needed a paid runner or a repository secret, so every one of them can run on PRs. Only `pull_request` triggers changed (and, in `VacuaInterval`, one comment line); all `push` filters are unchanged.
+
+| Repo | PR | Merge SHA on `main` | Files changed | Result |
+|---|---|---|---|---|
+| StepOne | #22 | `d810db7d77116142db8b1cccd950eaa32e265a32` | `workflow-check.yml` (`check`); guard test `tests/test_workflow_check.py` | all PR checks passed; newest run on `main` passed |
+| my-device | #22 | `1c0ea9cca40324001da736601fc51d2a1f1f3127` | `validate.yml` (`validate`), `workflow-check.yml` (`check`); guard test | all PR checks passed; newest run on `main` passed |
+| vacua-inbox | #22 | `1206dfe9b121da969ad7981c977c0c36d63e0aab` | `validate.yml` (`validate`), `workflow-check.yml` (`check`); guard test | all PR checks passed; newest run on `main` passed |
+| automations | #49 | `aa015efe169d99a6c17c7eb114e91aa92ed38503` | `ci.yml` (`test`); guard test `tests/workflow.test.mjs` | all PR checks passed; newest run on `main` passed |
+| VacuaInterval-GraphicNovel | #100 | `c4fe52b18cbff9b6bb5f213618d38c7dce57c154` | `status.yml` (`status`) | all PR checks passed; newest run on `main` passed |
+| VacuaInterval | #117 | `0f724f3f9d79571dc0a11a971db78dd00ab9cbcc` | 19 workflows: removed `paths:`/`paths-ignore:` from `pull_request` (`Approved repair tests`, `bridge`, `living-world`, `coverage-ratchet`, `review`, `render-build`, `regressions`, `validate`, `test`, `boundaries`, `Storyflow regression gate`, `Workflow security policy`, `Review freshness`, `Validator property tests`, `Coordinated evidence gate`, `properties`, `audit`, `CI response package validation`, `lint`, `tests`); `push` filters kept | all PR checks passed; newest runs on `main` passed |
+
+Notes:
+
+- `VacuaInterval` PR #117 has two commits. The first removed the filters. The second added a header comment in `book-vacua-reconciliation.yml`; it made the push-event run compare two real commits, because a push that creates a branch has a zero `before` SHA and the reconciliation script stops with `BASELINE_REQUIRED` (pre-existing behaviour, not a PR check).
+- `VacuaInterval` job `apply` is skipped on PRs and pushes by design (`workflow_dispatch` only) and is not a required check. `VacuaInterval` `ecosystem-lint` job `summary` has a dynamic name and is not required.
+- `VacuaInterval-GraphicNovel` `status` keeps its commit step on pull requests, as before; it pushes `docs/STATUS.md` and `docs/layout-sample.html` only when they change.
+
+## 8. Cause and prevention rule
 
 Cause: permissions and ignore rules were left to template drift, so generated status/log outputs and scratch files were tracked or untracked after runs; test fixtures and historical patch workflows legitimately contain secret-shaped strings. Prevention rule: every new workflow declares read-only top-level `permissions:` and each job adds only the one write scope it uses with an in-code line reference; secret-shaped fixtures use obviously fake values and never live tokens; generated state/log/scratch paths are ignored before first commit; run the workflow-permission and secret-shape checks before merge. No existing short CI-notes file fits: `plans/knowledge/ci-causes.md` is the 221 KB canonical K list (current K-83) rendered into `docs/RUNBOOK.md` by `make_runbook.py`; no K entry was added because updating it requires a full generated-file sync, so this rule is recorded in this report instead.
+
+## 9. First security alerts (read 2026-12-24)
+
+Read with the connected repository account after the first CodeQL runs finished. No alert was fixed or dismissed in this piece.
+
+### 9.1 Open alert counts per repo
+
+| Repo | Code scanning alerts (open) | Dependabot alerts (open) |
+|---|---:|---:|
+| apollyon-core | 0 | 0 |
+| ApollyonCore | 0 | 0 |
+| automations | 5 | 0 |
+| db-hygiene-audit | 0 | 0 |
+| Helios | 0 | 0 |
+| my-device | 3 | 0 |
+| Orca | 2 | 0 |
+| pre-push-audit | 11 | 0 |
+| StepOne | 0 | 0 |
+| Stocks-Financial | 2 | 0 |
+| vacua-bridge | 0 | 0 |
+| vacua-inbox | 0 | 0 |
+| vacua-prompt-library | 0 | 0 |
+| vacua-site | 7 | 0 |
+| VacuaInterval | 5 | 5 |
+| VacuaInterval-Canon | 2 | 0 |
+| VacuaInterval-GraphicNovel | 0 | 0 |
+| VacuaInterval-RiftWardens | 0 | 0 |
+| **Total** | **37** | **5** |
+
+### 9.2 Code scanning alerts (one line per problem)
+
+| Repo | Alerts | Problem |
+|---|---:|---|
+| automations | 2 | `jobs/safe.mjs:77`, `jobs/complexity.mjs:292`: incomplete string escaping (warning, security severity high) |
+| automations | 2 | `.github/self-check/heal_missed_schedules.py:1028,1264`: clear-text logging of sensitive data (error) |
+| automations | 1 | `tests/test_scheduler.py:49`: clear-text storage of sensitive data (error, test file) |
+| my-device | 3 | `tests/test_hardening.py:70,72,75`: clear-text storage of sensitive data (error, test file) |
+| Orca | 2 | `.github/self-check/heal_missed_schedules.py:1028,1264`: clear-text logging of sensitive data (error) |
+| pre-push-audit | 3 | `scripts/check_job_permissions.py:574,1177`: URL substring check for `api.github.com`, `ghcr.io`, `docker.pkg.github.com` (warning) |
+| pre-push-audit | 4 | `scripts/heal_missed_schedules.py:1028,1264` and `.github/self-check/heal_missed_schedules.py:1028,1264`: clear-text logging of sensitive data (error) |
+| pre-push-audit | 1 | `scripts/red_runs.py:2123`: clear-text logging of sensitive data (error) |
+| pre-push-audit | 3 | `tests/test_privileged_writers.py:187,413`, `tests/test_self_check_hardening.py:52`: clear-text storage of sensitive data (error, test files) |
+| Stocks-Financial | 2 | `.github/self-check/heal_missed_schedules.py:1028,1264`: clear-text logging of sensitive data (error) |
+| vacua-site | 3 | `.github/self-check/heal_missed_schedules.py:1028,1264`, `scripts/launch_check.py:362`: clear-text logging of sensitive data (error) |
+| vacua-site | 1 | `scripts/name_check.py:43`: URL substring check for `github.com` (warning) |
+| vacua-site | 2 | `tests/test_dns_check.py:158`, `tests/test_public_copy_hardening.py:729`: URL substring checks (warning, test files) |
+| vacua-site | 1 | `tests/test_scheduled_backup.py:167`: insecure TLS version allowed by `ssl.SSLContext` (warning, test file) |
+| VacuaInterval | 2 | `.github/self-check/heal_missed_schedules.py:1028,1264`: clear-text logging of sensitive data (error) |
+| VacuaInterval | 2 | `projects/BOOK-VACUA/operations_setup/setup_tool.py:184,210`: clear-text logging of sensitive data (error) |
+| VacuaInterval | 1 | `ops/ci-response/report.py:67`: insecure TLS versions allowed by `ssl.create_default_context` (warning) |
+| VacuaInterval-Canon | 2 | `.github/self-check/heal_missed_schedules.py:1028,1264`: clear-text logging of sensitive data (error) |
+
+The other 10 repos have no open code scanning alerts.
+
+### 9.3 Dependabot alerts (one line per problem)
+
+`VacuaInterval` has 5 open alerts, all for one dependency pin: `mcp` `= 1.29.0` in `projects/BOOK-VACUA/bridge/requirements.txt` (direct, runtime; fixed in `mcp` 1.30.0 for 1.x or 2.2.0 for 2.x).
+
+| Repo | Alert | Severity | Problem | Fix |
+|---|---:|---|---|---|
+| VacuaInterval | #5 | high | CVE-2026-115563 / GHSA-qx49-fqc8-xw99: OAuth client can send credentials to an authorization server chosen by the MCP server | upgrade `mcp` to 1.30.0+ |
+| VacuaInterval | #4 | medium | CVE-2026-116684 / GHSA-w4fh-qvv9-3v23: server bearer authentication accepts tokens issued for another resource server | upgrade `mcp` to 1.30.0+ |
+| VacuaInterval | #3 | medium | CVE-2026-116685 / GHSA-5h93-6whr-6q8j: HTTP client transports followed cross-origin redirects with custom headers and bodies | upgrade `mcp` to 1.30.0+ |
+| VacuaInterval | #2 | medium | CVE-2026-116686 / GHSA-rwrf-2pqf-9j8j: client fetched server-chosen `$ref` URLs while validating tool results | upgrade `mcp` to 1.30.0+ |
+| VacuaInterval | #1 | medium | CVE-2026-59951 / GHSA-84m7-p3x7-pcfv: unbounded session accumulation in StreamableHTTP transport | upgrade `mcp` to 1.30.0+ |
+
+The other 17 repos have no open Dependabot alerts.
 
 ## Jermont decisions and remaining items
 
@@ -201,7 +285,12 @@ Resolved on 2026-12-24:
 4. Fork PR approval: `first_time_contributors` was already set on all 18 repos and was kept.
 5. Tracked state/status/ledger files: kept in git; nothing untracked or moved.
 
+Resolved on 2026-12-24 (second piece):
+
+6. Required checks on every PR: fixed in the 6 affected repos (section 7); no check removed, renamed or weakened; every PR merged only after all checks passed, and the newest run on `main` was checked.
+7. First security alerts: read on 2026-12-24 (section 9); 37 open code scanning alerts and 5 open Dependabot alerts; none fixed or dismissed.
+
 Still needed from Jermont:
 
-1. Tell me if you want the path-filtered required checks (section 6.3) taken out of the required list. With them in, a PR that does not touch those paths waits for checks that never run, so only an admin can merge it. You are covered by the admin bypass; a non-admin green-fix merge is not.
-2. Check the first Code scanning results and Dependabot alerts in the Security tab after the first CodeQL runs finish; no alert list could be read at the time of the change.
+1. Decide what to do with the 42 open alerts in section 9. None was fixed or dismissed in this piece. The 5 Dependabot alerts are one bump: `mcp` `= 1.29.0` to `>= 1.30.0` in `projects/BOOK-VACUA/bridge/requirements.txt`; the bridge workflow also asserts `mcp == 1.29.0`, so both change together.
+2. Decide if `VacuaInterval-GraphicNovel` `status` should keep its commit step on pull requests (it pushes `docs/STATUS.md` and `docs/layout-sample.html` to the PR branch when they change), or move that write to `push` on `main` only.
