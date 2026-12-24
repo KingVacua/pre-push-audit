@@ -22,8 +22,10 @@ The rules live in `organizer_core.py` and read a plain folder of files. The
 adapters in `organizer_hosts.py` read one folder on disk or one GitHub
 repository, and the report shape and plain lines are the same for both.
 
-This piece is read-only. It sends GET requests only to GitHub and writes
-nothing anywhere, inside or outside this repository.
+This piece is read-only to every repository. It sends GET requests only to
+GitHub and changes no repository. With `--save` it also writes the same report
+to `reports/organizer/<YYYY-MM-DD>.md` and `.json` in this checkout. Without
+`--save` it writes nothing anywhere.
 
 When a GitHub repository watched by the service (in `uptime/repos.txt`) has
 no entry in the organizer settings, the run prints one plain line saying it is
@@ -31,6 +33,7 @@ not listed for the organizer.
 
 Usage:
     python3 scripts/repo_organizer.py --dry-run
+    python3 scripts/repo_organizer.py --dry-run --save
     python3 scripts/repo_organizer.py --dry-run --settings config/organizer.json
     python3 scripts/repo_organizer.py --dry-run --today 2026-12-24
 
@@ -48,6 +51,7 @@ import datetime  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
+import tempfile  # noqa: E402
 
 import organizer_core as core  # noqa: E402
 import organizer_hosts as hosts  # noqa: E402
@@ -55,6 +59,7 @@ import organizer_hosts as hosts  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_SETTINGS = os.path.join(ROOT, "config", "organizer.json")
 DEFAULT_WATCHED = os.path.join(ROOT, "uptime", "repos.txt")
+DEFAULT_REPORTS_DIR = os.path.join(ROOT, "reports", "organizer")
 SCHEMA_VERSION = 1
 QUIET_DAYS = 30
 SETTINGS_KEYS = {"schema_version", "enabled", "repositories"}
@@ -188,14 +193,17 @@ def _resolve_folder(path):
     return os.path.join(ROOT, path)
 
 
+def _off_line(entry, master):
+    repo = entry["repository"]
+    if not master:
+        return "%s: off - master switch is off; nothing to do." % repo
+    return "%s: off - repository switch is off; nothing to do." % repo
+
+
 def _off_lines(settings):
     lines = []
     for entry in settings["repositories"]:
-        repo = entry["repository"]
-        if not settings["master"]:
-            lines.append("%s: off - master switch is off; nothing to do." % repo)
-        else:
-            lines.append("%s: off - repository switch is off; nothing to do." % repo)
+        lines.append(_off_line(entry, settings["master"]))
     return lines
 
 
@@ -208,10 +216,98 @@ def _guard_lines(settings, watched):
     ]
 
 
+def _write_text_atomic(path, text):
+    folder = os.path.dirname(path)
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder)
+    handle = tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        newline="\n",
+        prefix=".organizer-",
+        suffix=".tmp",
+        dir=folder or ".",
+        delete=False,
+    )
+    temp_path = handle.name
+    try:
+        with handle:
+            handle.write(text)
+        os.replace(temp_path, path)
+    except BaseException:
+        try:
+            os.remove(temp_path)
+        except OSError:
+            pass
+        raise
+
+
+def _summary_line(summary):
+    return (
+        "Organizer report: %d repositories read, %d switched off, "
+        "%d findings in total."
+        % (
+            summary["repositories_read"],
+            summary["repositories_off"],
+            summary["findings"],
+        )
+    )
+
+
+def _report_markdown(today, entries, guard_lines, summary):
+    lines = [
+        "# Repository Organizer report - %s" % today.isoformat(),
+        "",
+        _summary_line(summary),
+        "",
+    ]
+    for entry in entries:
+        lines.append(
+            "## %s (host: %s)" % (entry["repository"], entry["host"])
+        )
+        lines.append("")
+        lines.extend(entry["lines"])
+        lines.append("")
+    if guard_lines:
+        lines.append("## Not listed for the organizer")
+        lines.append("")
+        lines.extend(guard_lines)
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _report_data(today, entries, guard_lines, summary):
+    return {
+        "schema_version": 1,
+        "date": today.isoformat(),
+        "summary": summary,
+        "repositories": [
+            {
+                "repository": entry["repository"],
+                "host": entry["host"],
+                "state": entry["state"],
+                "findings": entry["findings"],
+                "lines": entry["lines"],
+            }
+            for entry in entries
+        ],
+        "guard_lines": guard_lines,
+    }
+
+
+def _save_report(today, entries, guard_lines, summary, reports_dir):
+    markdown = _report_markdown(today, entries, guard_lines, summary)
+    data = _report_data(today, entries, guard_lines, summary)
+    stem = os.path.join(reports_dir, today.isoformat())
+    _write_text_atomic(stem + ".md", markdown)
+    _write_text_atomic(stem + ".json", json.dumps(data, indent=2) + "\n")
+    return stem + ".md", stem + ".json"
+
+
 def main(argv=None, fetch=None, environ=None):
     """Run the organizer dry run. Return 0 on a report, 2 on a bad setting or read."""
     parser = argparse.ArgumentParser(
-        description="Repository Organizer switch and read-only dry-run report (P90, P91)."
+        description="Repository Organizer switch and read-only dry-run report (P90, P91, P92)."
     )
     parser.add_argument(
         "--settings",
@@ -232,6 +328,16 @@ def main(argv=None, fetch=None, environ=None):
         "--watched",
         default=None,
         help="path to the watched repository list (default: uptime/repos.txt for the service settings)",
+    )
+    parser.add_argument(
+        "--save",
+        action="store_true",
+        help="write the report to reports/organizer/<YYYY-MM-DD>.md and .json",
+    )
+    parser.add_argument(
+        "--reports-dir",
+        default=None,
+        help="folder for saved reports (default: reports/organizer)",
     )
     args = parser.parse_args(argv)
     if fetch is None:
@@ -254,27 +360,77 @@ def main(argv=None, fetch=None, environ=None):
         if watch_service:
             watched = load_watched(args.watched or DEFAULT_WATCHED, required=bool(args.watched))
         guard_lines = _guard_lines(settings, watched)
+        entries = []
         if not settings["master"]:
-            for line in _off_lines(settings):
+            for entry in settings["repositories"]:
+                line = _off_line(entry, False)
                 print(line)
+                entries.append(
+                    {
+                        "repository": entry["repository"],
+                        "host": entry["host"],
+                        "state": "off",
+                        "findings": 0,
+                        "lines": [line],
+                    }
+                )
             for line in guard_lines:
                 print(line)
-            return 0
-        if not args.dry_run:
-            print("Repository Organizer: dry run only; no changes are written.")
-        for entry in settings["repositories"]:
-            repo = entry["repository"]
-            if not entry["enabled"]:
-                print("%s: off - repository switch is off; nothing to do." % repo)
-                continue
-            if entry["host"] == "folder":
-                facts = hosts.folder_facts(_resolve_folder(entry["path"]))
-            else:
-                facts = hosts.github_facts(repo, token, today, fetch)
-            for line in core.build_report_lines(repo, facts, entry["host"]):
+        else:
+            if not args.dry_run:
+                print("Repository Organizer: dry run only; no changes are written.")
+            for entry in settings["repositories"]:
+                repo = entry["repository"]
+                if not entry["enabled"]:
+                    line = _off_line(entry, True)
+                    print(line)
+                    entries.append(
+                        {
+                            "repository": repo,
+                            "host": entry["host"],
+                            "state": "off",
+                            "findings": 0,
+                            "lines": [line],
+                        }
+                    )
+                    continue
+                if entry["host"] == "folder":
+                    facts = hosts.folder_facts(_resolve_folder(entry["path"]))
+                else:
+                    facts = hosts.github_facts(repo, token, today, fetch)
+                report_lines = core.build_report_lines(repo, facts, entry["host"])
+                for line in report_lines:
+                    print(line)
+                entries.append(
+                    {
+                        "repository": repo,
+                        "host": entry["host"],
+                        "state": "on",
+                        "findings": core.count_findings(facts),
+                        "lines": report_lines,
+                    }
+                )
+            for line in guard_lines:
                 print(line)
-        for line in guard_lines:
-            print(line)
+        if args.save:
+            summary = {
+                "repositories_read": sum(
+                    1 for entry in entries if entry["state"] == "on"
+                ),
+                "repositories_off": sum(
+                    1 for entry in entries if entry["state"] == "off"
+                ),
+                "findings": sum(entry["findings"] for entry in entries)
+                + len(guard_lines),
+            }
+            _save_report(
+                today,
+                entries,
+                guard_lines,
+                summary,
+                args.reports_dir or DEFAULT_REPORTS_DIR,
+            )
+            print(_summary_line(summary))
         return 0
     except OrganizerError as error:
         print("Repository Organizer: %s" % error)

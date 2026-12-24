@@ -30,8 +30,8 @@ The dry run prints what it would do for each repository that is on:
 - top-level files with no clear place.
 
 The GitHub host sends GET requests only to GitHub. The folder host reads only
-the folder on disk. The dry run writes nothing anywhere, inside or outside
-this repository.
+the folder on disk. The dry run without `--save` writes nothing anywhere,
+inside or outside this repository.
 
 ## The switches
 
@@ -99,6 +99,32 @@ GitHub API. Set `GITHUB_TOKEN` or `GH_TOKEN` to avoid the anonymous rate
 limit. No token is required for public repositories. The `folder` host needs
 no token and no network.
 
+## Daily report
+
+Once a day at 12:07 UTC, `.github/workflows/organizer-report.yml` runs
+`python3 scripts/repo_organizer.py --dry-run --save`. The run writes the same
+report to `reports/organizer/<YYYY-MM-DD>.md` and
+`reports/organizer/<YYYY-MM-DD>.json` in this repository. The Markdown file
+starts with the date and one summary line: how many repositories were read,
+how many were switched off and how many findings were found in total. Each
+repository section shows its host and the plain report lines. The JSON file
+holds the same data.
+
+The workflow commits only those two report files to a branch and opens one
+pull request. It never pushes to main. It has no new switch and changes no
+repository it reads. A second run on the same day replaces that day's files.
+A finding is shown in the report and the run summary line; it never fails the
+job.
+
+To make the same files by hand, run:
+
+```bash
+python3 scripts/repo_organizer.py --dry-run --save
+```
+
+Use `--reports-dir <path>` to write the files to another folder. Without
+`--save`, the script prints the report and writes nothing.
+
 ## Add a new host later
 
 The rules sit in `scripts/organizer_core.py` and make no network call. A host
@@ -119,9 +145,10 @@ A GitLab or Bitbucket adapter is the next host to add.
 ## Tests
 
 ```bash
-python3 -m unittest tests.test_repo_organizer
+python3 -m unittest tests.test_repo_organizer tests.test_repo_organizer_hosts tests.test_repo_organizer_report
 ```
 
 The tests prove that off means nothing, on means the report lines, bad setting
-values are refused with a plain line, a missing settings file means off, and
-the dry run writes nothing.
+values are refused with a plain line, a missing settings file means off, the
+dry run writes nothing, and `--save` writes and replaces the day's two report
+files.
