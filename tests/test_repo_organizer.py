@@ -77,10 +77,10 @@ def good_fetch(calls=None):
 
 
 class ShippedSettingsTest(unittest.TestCase):
-    def test_shipped_settings_default_every_repository_to_off(self):
+    def test_shipped_settings_turn_on_only_the_pilot_repository(self):
         with open(SETTINGS, encoding="utf-8") as handle:
             data = json.load(handle)
-        self.assertIs(data["enabled"], False)
+        self.assertIs(data["enabled"], True)
         self.assertEqual(data["schema_version"], 1)
         names = [entry["repository"] for entry in data["repositories"]]
         with open(REPOS_TXT, encoding="utf-8") as handle:
@@ -90,8 +90,8 @@ class ShippedSettingsTest(unittest.TestCase):
                 if line.strip() and not line.startswith("#")
             ]
         self.assertEqual(names, listed)
-        for entry in data["repositories"]:
-            self.assertIs(entry["enabled"], False, entry["repository"])
+        on = [entry["repository"] for entry in data["repositories"] if entry["enabled"]]
+        self.assertEqual(on, ["KingVacua/pre-push-audit"])
 
     def test_docs_file_exists_and_readme_links_it(self):
         self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", "REPOSITORY-ORGANIZER.md")))
@@ -217,9 +217,9 @@ class OnReportTest(unittest.TestCase):
                     {"name": "feature/old"},
                     {"name": "feature/new"},
                 ]
-            if "/commits/feature/old?" in url:
+            if "/commits/feature%2Fold?" in url:
                 return [{"commit": {"committer": {"date": "2026-10-01T10:00:00Z"}}}]
-            if "/commits/feature/new?" in url:
+            if "/commits/feature%2Fnew?" in url:
                 return [{"commit": {"committer": {"date": "2026-12-01T10:00:00Z"}}}]
             if "/contents/.github/PULL_REQUEST_TEMPLATE.md" in url:
                 return {"encoding": "base64", "content": base64.b64encode(b"x").decode("ascii")}
@@ -249,6 +249,34 @@ class OnReportTest(unittest.TestCase):
         self.assertIn("missing templates: issue template", text)
         self.assertNotIn("pull request template", text)
         self.assertIn("missing plain README: yes (no README found)", text)
+
+    def test_branch_names_with_slashes_are_url_encoded(self):
+        seen = []
+
+        def fetch(url, token, optional=False):
+            seen.append(url)
+            if url.endswith("/repos/%s" % REPO):
+                return {"default_branch": "main"}
+            if "/labels?" in url:
+                return [{"name": name} for name in organizer.DEFAULT_LABELS]
+            if "/issues?" in url:
+                return []
+            if "/branches?" in url:
+                return [{"name": "main"}, {"name": "fix/old#1"}]
+            if "/commits/fix%2Fold%231?" in url:
+                return [{"commit": {"committer": {"date": "2026-10-01T10:00:00Z"}}}]
+            if "/contents/" in url or url.endswith("/readme"):
+                return None
+            raise AssertionError("unexpected URL %s" % url)
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_settings(folder, settings_for([(REPO, True)], master=True))
+            code, lines = capture(
+                ["--settings", path, "--dry-run", "--today", TODAY], fetch=fetch
+            )
+        self.assertEqual(code, 0, lines)
+        self.assertIn("fix/old#1", "\n".join(lines))
+        self.assertTrue(any("/commits/fix%2Fold%231?" in url for url in seen))
 
     def test_clean_repository_reports_none_for_every_item(self):
         calls = []
@@ -407,7 +435,6 @@ class BadSettingsTest(unittest.TestCase):
         self.assert_refused(
             {
                 "schema_version": 1,
-                "enabled": False,
                 "repositories": [{"repository": "KingVacua/demo", "enabled": False, "x": 1}],
             },
             "unknown keys: x",
