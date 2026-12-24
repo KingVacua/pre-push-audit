@@ -114,7 +114,8 @@ The workflow commits only those two report files to a branch and opens one
 pull request. It never pushes to main. It has no new switch and changes no
 repository it reads. A second run on the same day replaces that day's files.
 A finding is shown in the report and the run summary line; it never fails the
-job.
+job. The report pull request merges on green, and only a red report waits for a
+person.
 
 To make the same files by hand, run:
 
