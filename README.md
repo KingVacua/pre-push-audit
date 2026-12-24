@@ -7,6 +7,8 @@ Godot headless checks.
 
 Start here when a check goes red: [docs/RUNBOOK.md](docs/RUNBOOK.md) lists every known failure, what to check and what to do. It is generated from `plans/knowledge/ci-causes.md` by `scripts/make_runbook.py`; do not edit it by hand.
 
+The service also has a Repository Organizer with a master switch and one switch per repository, off by default. See [docs/REPOSITORY-ORGANIZER.md](docs/REPOSITORY-ORGANIZER.md) for what it does and how to turn it on and off.
+
 ## Status snapshots
 
 `main` is protected. The self-check workflow writes its status snapshots to the
@@ -109,6 +111,9 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/check_hook_drift.py` | Hook checker — rule P10: a repo's `hooks/pre-push-audit.sh` must match the canonical copy |
 | `scripts/check_checker_drift.py` | Checker copy guard — rule P21: StepOne's `scripts/check_workflows.py` must match the canonical copy |
 | `scripts/check_self_check_drift.py` | Self-check template guard — rule P22: every repo's self-check template must match the canonical copy and render its committed workflow; skips an app-only `scripts/self_check.py` (K-40) |
+| `scripts/repo_organizer.py` | Repository Organizer switch and dry-run report — reads `config/organizer.json` with one master switch and one switch per repository, off by default; prints one off line for a repository that is off, and for a repository that is on prints the labels it would add, issues with no label, issues and branches quiet for 30 days or more, missing templates and a missing plain README; `--dry-run` prints the report and writes nothing anywhere (P90) |
+| `config/organizer.json` | Repository Organizer settings — master `enabled` switch and one `enabled` switch per repository, all `false` by default; a missing file means off for every repository |
+| `docs/REPOSITORY-ORGANIZER.md` | Repository Organizer guide in plain words: what the organizer does, the master and per-repository switches, and how to run the dry run |
 | `config/shared-files.json` | Shared-files table — one entry per file shared between repositories: canonical path, copy path, exact or render comparison, and the repositories that must carry it; rule P57 reads it |
 | `scripts/check_shared_drift.py` | Shared-file drift guard — rules P57 and P65: P57 compares every listed repository byte for byte, or renders `.github/workflows/self-check.yml` from the canonical template; P65 (`--clones DIR --p65`) checks every contract repository that has a file at every table path, not only listed repositories, fails with repository, path and byte difference on drift or an unlisted copy, reports only, and prints one summary line such as `ok (18 repos, 94 copies, 0 drift)`; findings name the file, repository and reason (K-73, K-84) |
 | `scripts/check_gate_timeout.py` | Gate timeout and nested end-to-end guard — rule P66 (`CI-GATE-TIMEOUT-AND-NESTED-E2E`): in a repository with `scripts/check_all.py`, a full-gate job must have `timeout-minutes` of at least 20 and strictly more than the gate's own rule timeout, and an end-to-end test that runs `scripts/check_all.py` nested must pass `CHECK_ALL_SKIP_TESTS=1`; findings name the file, line, job and K-86 (`--clones` checks contract checkouts) |
