@@ -134,14 +134,18 @@ class LivePathTest(unittest.TestCase):
 
     def test_lists_are_paged_and_only_read(self):
         calls = []
+        next_url = (
+            "https://api.github.com/repos/%s/dependabot/alerts"
+            "?state=open&per_page=100&after=CURSOR" % REPO
+        )
 
         def fetch(url, token, kind):
             calls.append((url, token, kind))
             if kind == "code":
-                return [{"number": 5}]
-            if url.endswith("&page=1"):
-                return [{"number": number} for number in range(1, 101)]
-            return [{"number": 501}]
+                return [{"number": 5}], None
+            if url == "https://api.github.com/repos/%s/dependabot/alerts?state=open&per_page=100" % REPO:
+                return [{"number": number} for number in range(1, 101)], next_url
+            return [{"number": 501}], None
 
         code, lines = capture(
             ["--repo", REPO], fetch=fetch, environ={"GH_TOKEN": "fake-token"}
@@ -156,9 +160,41 @@ class LivePathTest(unittest.TestCase):
             self.assertIn("per_page=100", url)
             self.assertEqual(token, "fake-token")
         self.assertIn("/code-scanning/alerts", calls[0][0])
-        self.assertIn("/dependabot/alerts", calls[1][0])
-        self.assertIn("page=1", calls[1][0])
-        self.assertIn("page=2", calls[2][0])
+        self.assertIn("page=1", calls[0][0])
+        self.assertEqual(
+            calls[1][0],
+            "https://api.github.com/repos/%s/dependabot/alerts?state=open&per_page=100" % REPO,
+        )
+        self.assertNotIn("&page=", calls[1][0])
+        self.assertEqual(calls[2][0], next_url)
+
+    def test_next_link_parses_the_rel_next_url(self):
+        header = (
+            '<https://api.github.com/repos/%s/dependabot/alerts?after=AAA>; rel="next", '
+            '<https://api.github.com/repos/%s/dependabot/alerts?after=BBB>; rel="last"'
+            % (REPO, REPO)
+        )
+        self.assertEqual(
+            guard._next_link(header),
+            "https://api.github.com/repos/%s/dependabot/alerts?after=AAA" % REPO,
+        )
+        self.assertIsNone(guard._next_link('<>; rel="prev"'))
+        self.assertIsNone(guard._next_link(""))
+
+    def test_dependabot_repeated_cursor_fails_the_check(self):
+        url = "https://api.github.com/repos/%s/dependabot/alerts?state=open&per_page=100" % REPO
+        page = [{"number": number} for number in range(1, 101)]
+
+        def fetch(url_arg, token, kind):
+            if kind == "code":
+                return [], None
+            return page, url
+
+        code, lines = capture(
+            ["--repo", REPO], fetch=fetch, environ={"GH_TOKEN": "fake-token"}
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("repeated a page URL", lines[-1])
 
     def test_clean_live_lists_pass(self):
         calls = []
