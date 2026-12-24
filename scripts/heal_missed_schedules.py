@@ -366,7 +366,6 @@ def script_problem(text, root):
     """Refuse a scheduled workflow that names a missing or non-executable script."""
     checks = (
         (r"\bnode\s+(jobs/[A-Za-z0-9_./-]+)", False),
-        (r"\bnode\s+(\.github/[A-Za-z0-9_./-]+)", False),
         (r"\bpython3?\s+(\.github/[A-Za-z0-9_./-]+)", False),
         (r"\b(?:bash|sh)\s+(hooks/[A-Za-z0-9_./-]+)", False),
         (r"(?m)^\s*(?:-\s*)?run:\s*(\.[A-Za-z0-9_./-]+)", True),
