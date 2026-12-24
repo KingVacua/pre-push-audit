@@ -3,9 +3,10 @@
 
 Each repository with a `schedule:` workflow now heals itself: its own
 `.github/workflows/self-check.yml` runs with its own `GITHUB_TOKEN`, re-runs or
-re-enables its own workflows, and writes its own `status/health.json`. This
-script does the one part that needs no token: it reads those files from the
-public raw URL and writes one report.
+re-enables its own workflows, and writes its own `status/health.json` on the
+unprotected `status` branch. This script does the one part that needs no token:
+it reads those files from the public raw URL of the `status` branch and writes
+one report.
 
     python3 scripts/uptime.py report --contract contract/contract.json --out status/health-report.json
     python3 scripts/uptime.py table --source-root clones --out uptime/health-table.json
@@ -44,6 +45,7 @@ RAW = "https://raw.githubusercontent.com"
 DEFAULT_WINDOW = "02:00-03:00"
 DEFAULT_TZ = "America/Chicago"
 STATUS_PATH = "status/health.json"
+STATUS_BRANCH = "status"
 MAX_INPUT_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 1024 * 1024
 MIN_TIME = dt.datetime(2000, 1, 1, tzinfo=dt.timezone.utc)
@@ -321,7 +323,7 @@ def _parse_time(value, now=None):
     return moment
 
 
-def fetch_status(repo, opener=urllib.request.urlopen, branch="main"):
+def fetch_status(repo, opener=urllib.request.urlopen, branch=STATUS_BRANCH):
     """Read one repository's status file from the public raw URL. No token."""
     if not isinstance(repo, str) or not REPO_RE.fullmatch(repo.strip("/")):
         return {"repo": short_text(repo, 80), "state": "unreadable", "reason": "repository name is not owner/name"}
@@ -333,7 +335,7 @@ def fetch_status(repo, opener=urllib.request.urlopen, branch="main"):
             raw = response.read()
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            return {"repo": repo, "state": "missing", "reason": "no %s on main" % STATUS_PATH}
+            return {"repo": repo, "state": "missing", "reason": "no %s on %s branch" % (STATUS_PATH, branch)}
         return {"repo": repo, "state": "unreadable", "reason": "HTTP %d" % error.code}
     except Exception as error:  # a network error is a report line, not a failure
         return {"repo": repo, "state": "unreadable", "reason": short_text(error, 200)}

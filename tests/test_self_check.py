@@ -545,34 +545,51 @@ class RenderTest(unittest.TestCase):
             if "git push" in line:
                 self.assertNotIn("token", line)
 
-    def test_the_rendered_push_rebases_and_retries_once(self):
-        # The status job pushed, then the keepalive job's push was rejected
-        # because main had moved. Each commit step takes the other commit
-        # first, and retries once after a refusal.
+    def test_the_rendered_push_uses_the_status_branch_and_retries_once(self):
+        # Main stays protected, so the status files go to the unprotected
+        # `status` branch. A first run creates it once; later runs start from
+        # the branch tip and retry once after a refusal, never with a force push.
         target = self.render()
         with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
             text = handle.read()
-        self.assertEqual(text.count("git pull --rebase --quiet origin main"), 2)
-        self.assertEqual(text.count("git push --quiet origin HEAD:main"), 4)
+        self.assertNotIn("HEAD:main", text)
+        self.assertNotIn("origin main", text)
+        self.assertEqual(text.count("git push --quiet origin HEAD:status"), 4)
         self.assertEqual(text.count("group: status-writers-main"), 2)
-        self.assertIn("Push rejected; re-syncing with origin/main and retrying once.", text)
-        self.assertIn("::error title=Status not written::", text)
-        self.assertIn("::error title=Keepalive not written::", text)
+        self.assertIn("Push rejected; re-syncing with origin/status and retrying once.", text)
+        self.assertIn("::error title=Status not written::The self-check status could not be pushed to the status branch after one retry.", text)
+        self.assertIn("::error title=Keepalive not written::The keepalive line could not be pushed to the status branch after one retry.", text)
+        self.assertEqual(text.count("origin status:refs/remotes/origin/status"), 6)
+        self.assertIn("git checkout -f -q -B status\n", text)
+        self.assertIn("git checkout -f -q -B status origin/status", text)
+        for line in text.splitlines():
+            if "git push" in line:
+                self.assertNotIn("--force", line)
 
-    def test_the_rendered_push_warns_when_main_is_protected(self):
-        # Branch protection on main needs required checks that a token push of
-        # a new commit cannot carry, so that refusal is one warning and the run
-        # stays green. Any other refusal still prints the error and exits 1.
+    def test_the_rendered_jobs_load_latest_state_from_the_status_branch(self):
+        # The cooldown state and keepalive lines live on the status branch, so
+        # each job reads them before it edits and commits them again.
+        target = self.render()
+        with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn('if git cat-file -e "origin/status:$file" 2>/dev/null; then', text)
+        self.assertIn('git show "origin/status:$file" > "$file"', text)
+        self.assertIn('git show "origin/status:.github/keepalive.md" > .github/keepalive.md', text)
+        self.assertEqual(text.count("Load the latest status files from the status branch"), 1)
+        self.assertEqual(text.count("Add one line to the keepalive file"), 1)
+
+    def test_the_rendered_push_warns_when_the_status_branch_is_protected(self):
+        # A protected-branch refusal is one warning and the run stays green.
+        # Any other refusal still prints the error and exits 1.
         target = self.render()
         with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
             text = handle.read()
         self.assertEqual(text.count("Protected branch update failed"), 2)
         self.assertEqual(text.count("2> \"$RUNNER_TEMP/status-push.err\""), 2)
         self.assertEqual(text.count("2> \"$RUNNER_TEMP/keepalive-push.err\""), 2)
-        self.assertIn("::warning title=Status not written::main is protected", text)
-        self.assertIn("::warning title=Keepalive not written::main is protected", text)
-        self.assertIn("::error title=Status not written::The self-check status could not be pushed to main after one retry.", text)
-        self.assertIn("::error title=Keepalive not written::The keepalive line could not be pushed to main after one retry.", text)
+        self.assertIn("::warning title=Status not written::the status branch is protected", text)
+        self.assertIn("::warning title=Keepalive not written::the status branch is protected", text)
+        self.assertIn("exit 1", text)
 
     def test_the_rendered_commit_takes_its_identity_from_the_environment(self):
         # The first real run failed with "empty ident name": the -c user.name

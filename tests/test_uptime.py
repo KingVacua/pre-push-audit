@@ -131,6 +131,19 @@ class ReportTest(unittest.TestCase):
         row = uptime.fetch_status("KingVacua/Orca", opener=answer({}, status=404))
         self.assertEqual(row["state"], "missing")
         self.assertIn("status/health.json", row["reason"])
+        self.assertIn("status branch", row["reason"])
+
+    def test_the_status_file_is_read_from_the_status_branch(self):
+        seen = []
+
+        def opener(request, timeout=30):
+            seen.append(request.full_url)
+            return contextlib.closing(io.BytesIO(json.dumps(status_file("KingVacua/Orca")).encode()))
+
+        row = uptime.fetch_status("KingVacua/Orca", opener=opener)
+        self.assertEqual(row["state"], "ok")
+        self.assertTrue(seen[0].startswith("https://raw.githubusercontent.com/KingVacua/Orca/status/"))
+        self.assertIn("/status/status/health.json", seen[0])
 
     def test_an_unreadable_status_file_is_named(self):
         def opener(request, timeout=30):

@@ -7,6 +7,17 @@ Godot headless checks.
 
 Start here when a check goes red: [docs/RUNBOOK.md](docs/RUNBOOK.md) lists every known failure, what to check and what to do. It is generated from `plans/knowledge/ci-causes.md` by `scripts/make_runbook.py`; do not edit it by hand.
 
+## Status snapshots
+
+`main` is protected. The self-check workflow writes its status snapshots to the
+unprotected `status` branch, never to `main`:
+
+- [status/health.json](https://raw.githubusercontent.com/KingVacua/pre-push-audit/status/status/health.json)
+- [status/heal.json](https://raw.githubusercontent.com/KingVacua/pre-push-audit/status/status/heal.json)
+- [status/health-report.json](https://raw.githubusercontent.com/KingVacua/pre-push-audit/status/status/health-report.json)
+
+See also [status/README.md](status/README.md).
+
 ## What it enforces
 
 1. **Merge conflicts** — no merge/cherry-pick/revert in progress, no unmerged
@@ -579,7 +590,7 @@ Reserved P numbers: P75, P76, P77. Those task phases added no new rule; P80 was 
 | P26 | Every workflow with a `schedule:` trigger has a newest completed run on `main` inside two cron periods (`fresh`); older than two periods is `stale` and names its age; an unavailable answer is `unknown` with one plain line naming the workflow and reason. Only `stale` fails, plus `unknown` when a token was available and the API call failed. No `GH_TOKEN` skips the API with a plain line and passes; a repo with no schedules passes. P26 uses one API call per workflow, no pagination, and stops with a clear line at the rate limit (`check_schedule_freshness.py`). |
 | P27 | Every K entry in `plans/knowledge/ci-causes.md` has Seen, Symptom, Cause, Evidence, Fixed by, Did not work, Prevention and Status; Status is `open` or `closed`; K numbers are unique with no gaps except reserved K-5/K-6; every entry names checker rule `Pn` or `Guard: manual - <one-line reason>`; the P rule list has no gaps, duplicates, malformed rows or unwired scripts; and `reports/no-automated-guard.md` matches the manual entries, newest first, with no write on findings (`knowledge_check.py`). |
 | P28 | No test in `tests/` reads the live `customers/` folder or real customer data from the repo. Build a temporary folder with a copy of `customers/EXAMPLE-owner-repo` or a small fixture, and keep `EXAMPLE-` out of customer counts, status output and strict overdue checks. A finding names K-20 and the rule (`check_test_customers.py`). |
-| P29 | Every scheduled workflow that pushes to `main` uses concurrency group `status-writers-main` on each pushing job and retries the push once after a refusal (`tests/test_workflow_writers.py`). |
+| P29 | Every scheduled workflow that pushes to `main` or the `status` branch uses concurrency group `status-writers-main` on each pushing job and retries the push once after a refusal (`tests/test_workflow_writers.py`). |
 | P30 | `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` name `.github/workflows/customers-watch.yml` and `scripts/customers_watch.py`, and the workflow calls the report script; `operations_check.py` fails when any is missing. |
 | P31 | Every new monthly customer report has a `Payment:` line with `$19.77 due for <YYYY-MM>` from `MONTHLY_PRICE` or `paid`, and a `<YYYY-MM>-mail.txt` body sits next to it under the customer `reports/` folder with a ready-to-send, not sent header, subject, payment line, report attached line and cancel line, no internal terms, card data or payment link; cancelled months get no report, `EXAMPLE-` folders are skipped and no file is written outside `reports/` (`tests/test_customers_watch.py`). |
 | P32 | `scripts/owner_dues.py` and `.github/workflows/owner-dues.yml` open one issue per month for real customer folders, skip `EXAMPLE-`, use `MONTHLY_PRICE`, assign KingVacua, and open no duplicate; `tests/test_owner_dues.py` checks the list, skip, second run, no-customer line, and workflow and docs references. |
