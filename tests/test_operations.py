@@ -17,6 +17,7 @@ PAGE = """# Operations
 - `.github/workflows/ci.yml`
 - `scripts/check_all.py`
 - `status/health.json`
+- `status/ecosystem-report.json`
 """
 
 
@@ -27,6 +28,7 @@ class OperationsCheckTest(unittest.TestCase):
         self.write(".github/workflows/ci.yml", "name: ci\non:\n  push:\n")
         self.write("scripts/check_all.py", "# check\n")
         self.write("status/health.json", "{}\n")
+        self.write("status/ecosystem-report.json", "{}\n")
         self.write("docs/OPERATIONS.md", PAGE)
         self.customers = os.path.join(self.root, "customers")
         os.makedirs(self.customers)
@@ -68,10 +70,16 @@ class OperationsCheckTest(unittest.TestCase):
         self.assertIn("scheduled workflow `.github/workflows/new.yml` is missing from the list", result.stdout)
 
     def test_missing_status_file_fails(self):
-        os.remove(os.path.join(self.root, "status", "health.json"))
+        os.remove(os.path.join(self.root, "status", "ecosystem-report.json"))
         result = self.run_script()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("status file `status/health.json` does not exist", result.stdout)
+        self.assertIn("status file `status/ecosystem-report.json` does not exist", result.stdout)
+
+    def test_status_branch_snapshot_is_not_required_on_main(self):
+        os.remove(os.path.join(self.root, "status", "health.json"))
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Operations page matches the repository.", result.stdout)
 
     def test_missing_script_fails(self):
         os.remove(os.path.join(self.root, "scripts", "check_all.py"))
