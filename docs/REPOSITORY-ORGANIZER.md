@@ -116,6 +116,7 @@ repository it reads. A second run on the same day replaces that day's files.
 A finding is shown in the report and the run summary line; it never fails the
 job. The report pull request merges on green, and only a red report waits for a
 person.
+KingVacua/pre-push-audit is the pilot repository and it is on.
 
 To make the same files by hand, run:
 
