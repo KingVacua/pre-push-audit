@@ -57,6 +57,12 @@ BARE_WORKFLOW = re.compile(r"(?<![\w/.-])([A-Za-z0-9_.-]+\.(?:yml|yaml))")
 STATUS_PATH = re.compile(
     r"(?<![\w/.-])(status/[A-Za-z0-9_./-]+\.(?:json|md))"
 )
+# These snapshots live on the unprotected `status` branch, never on `main`.
+STATUS_BRANCH_FILES = {
+    "status/health.json",
+    "status/heal.json",
+    "status/health-report.json",
+}
 KEEPALIVE_PATH = re.compile(r"(?<![\w/.-])(\.github/keepalive\.md)")
 SCRIPT_PATH = re.compile(
     r"(?<![\w/.-])((?:scripts|\.github/self-check)/[A-Za-z0-9_./-]+\.py)"
@@ -170,6 +176,8 @@ def check(root, operations_text=None, operations_label=DEFAULT_OPERATIONS):
             add(line, "workflow `%s` does not exist." % name)
         for match in STATUS_PATH.finditer(token):
             rel = match.group(1)
+            if rel in STATUS_BRANCH_FILES:
+                continue
             if not os.path.isfile(os.path.join(root, rel)):
                 add(line, "status file `%s` does not exist." % rel)
         for match in KEEPALIVE_PATH.finditer(token):
