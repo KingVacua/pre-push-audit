@@ -189,6 +189,60 @@
         "KingVacua/vacua-bridge",
         "KingVacua/vacua-site"
       ]
+    },
+    {
+      "name": "alert-guard-script",
+      "rule": "P87",
+      "canonical": "scripts/alert_guard.py",
+      "copy": "scripts/alert_guard.py",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/ApollyonCore",
+        "KingVacua/Helios",
+        "KingVacua/Orca",
+        "KingVacua/StepOne",
+        "KingVacua/Stocks-Financial",
+        "KingVacua/VacuaInterval",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/VacuaInterval-GraphicNovel",
+        "KingVacua/VacuaInterval-RiftWardens",
+        "KingVacua/apollyon-core",
+        "KingVacua/automations",
+        "KingVacua/db-hygiene-audit",
+        "KingVacua/my-device",
+        "KingVacua/pre-push-audit",
+        "KingVacua/vacua-bridge",
+        "KingVacua/vacua-inbox",
+        "KingVacua/vacua-prompt-library",
+        "KingVacua/vacua-site"
+      ]
+    },
+    {
+      "name": "alert-guard-workflow",
+      "rule": "P87",
+      "canonical": ".github/workflows/alert-guard.yml",
+      "copy": ".github/workflows/alert-guard.yml",
+      "compare": "schedule",
+      "repos": [
+        "KingVacua/ApollyonCore",
+        "KingVacua/Helios",
+        "KingVacua/Orca",
+        "KingVacua/StepOne",
+        "KingVacua/Stocks-Financial",
+        "KingVacua/VacuaInterval",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/VacuaInterval-GraphicNovel",
+        "KingVacua/VacuaInterval-RiftWardens",
+        "KingVacua/apollyon-core",
+        "KingVacua/automations",
+        "KingVacua/db-hygiene-audit",
+        "KingVacua/my-device",
+        "KingVacua/pre-push-audit",
+        "KingVacua/vacua-bridge",
+        "KingVacua/vacua-inbox",
+        "KingVacua/vacua-prompt-library",
+        "KingVacua/vacua-site"
+      ]
     }
   ]
 }

@@ -75,6 +75,106 @@ class SharedDriftTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout.strip(), "0 findings")
 
+    def _schedule_setup(self):
+        canonical = os.path.join(self.work, "schedcanon")
+        table = os.path.join(self.work, "schedtable.json")
+        workflow = ".github/workflows/alert-guard.yml"
+        body = (
+            "name: security alert guard\n"
+            "on:\n"
+            "  schedule:\n"
+            "    - cron: '29 9 * * 1'\n"
+            "  workflow_dispatch:\n"
+        )
+        self.write(os.path.join(canonical, workflow), body)
+        self.write(
+            table,
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "canonical_repo": "KingVacua/Canon",
+                    "files": [
+                        {
+                            "name": "guard-workflow",
+                            "rule": "P87",
+                            "canonical": workflow,
+                            "copy": workflow,
+                            "compare": "schedule",
+                            "repos": ["KingVacua/Alpha", "KingVacua/Canon"],
+                        }
+                    ],
+                }
+            ),
+        )
+        return canonical, table, body, workflow
+
+    def test_schedule_copy_with_a_different_minute_passes(self):
+        canonical, table, body, workflow = self._schedule_setup()
+        alpha = os.path.join(self.work, "schedalpha")
+        self.write(
+            os.path.join(alpha, workflow),
+            body.replace("29 9 * * 1", "03 9 * * 1"),
+        )
+        findings = csd.check_findings(
+            alpha, "KingVacua/Alpha", table_path=table,
+            canonical_dir=canonical, contract_path=None,
+        )
+        self.assertEqual(findings, [])
+
+    def test_schedule_copy_same_minute_as_canonical_is_a_finding(self):
+        canonical, table, body, workflow = self._schedule_setup()
+        alpha = os.path.join(self.work, "schedalpha")
+        self.write(os.path.join(alpha, workflow), body)
+        findings = csd.check_findings(
+            alpha, "KingVacua/Alpha", table_path=table,
+            canonical_dir=canonical, contract_path=None,
+        )
+        self.assertEqual(len(findings), 1, findings)
+        self.assertIn("must use a different minute", findings[0][3])
+        self.assertIn("P57", findings[0][2])
+
+    def test_schedule_copy_may_not_change_more_than_the_minute(self):
+        canonical, table, body, workflow = self._schedule_setup()
+        alpha = os.path.join(self.work, "schedalpha")
+        self.write(
+            os.path.join(alpha, workflow),
+            body.replace("29 9 * * 1", "03 10 * * 1"),
+        )
+        findings = csd.check_findings(
+            alpha, "KingVacua/Alpha", table_path=table,
+            canonical_dir=canonical, contract_path=None,
+        )
+        self.assertEqual(len(findings), 1, findings)
+        self.assertIn("changes more than the minute", findings[0][3])
+
+    def test_schedule_copy_with_another_edit_is_a_finding(self):
+        canonical, table, body, workflow = self._schedule_setup()
+        alpha = os.path.join(self.work, "schedalpha")
+        self.write(
+            os.path.join(alpha, workflow),
+            body.replace("29 9 * * 1", "03 9 * * 1") + "# local edit\n",
+        )
+        findings = csd.check_findings(
+            alpha, "KingVacua/Alpha", table_path=table,
+            canonical_dir=canonical, contract_path=None,
+        )
+        self.assertEqual(len(findings), 1, findings)
+        self.assertIn("differs from the canonical workflow", findings[0][3])
+
+    def test_schedule_copy_needs_exactly_one_cron_line(self):
+        canonical, table, body, workflow = self._schedule_setup()
+        alpha = os.path.join(self.work, "schedalpha")
+        self.write(
+            os.path.join(alpha, workflow),
+            body.replace("29 9 * * 1", "03 9 * * 1") + "    - cron: '04 9 * * 1'\n",
+        )
+        findings = csd.check_findings(
+            alpha, "KingVacua/Alpha", table_path=table,
+            canonical_dir=canonical, contract_path=None,
+        )
+        self.assertEqual(len(findings), 1, findings)
+        self.assertIn("must hold one cron line", findings[0][3])
+
     def test_unlisted_shared_file_is_a_finding(self):
         findings = self.findings(BETA, "KingVacua/Beta")
         rel, line, rule, message = line_of(findings, "does not list it")
@@ -235,6 +335,8 @@ class SharedDriftTest(unittest.TestCase):
             "heal-workflow": (8, ".github/workflows/heal-schedules.yml"),
             "self-check-workflow": (7, ".github/workflows/self-check.yml"),
             "self-check-template-workflow": (4, ".github/workflows/self-check-template.yml"),
+            "alert-guard-script": (18, "scripts/alert_guard.py"),
+            "alert-guard-workflow": (18, ".github/workflows/alert-guard.yml"),
         }
         self.assertEqual(set(by_name), set(expected))
         for name, (count, canonical) in expected.items():

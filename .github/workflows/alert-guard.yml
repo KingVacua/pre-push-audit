@@ -1,6 +1,7 @@
 # Purpose: Check once a week that this repository has no open code scanning or Dependabot alerts.
 # State: live
-# Runs every Monday at 09:29 UTC (03:29 America/Chicago) and by hand. It reads the
+# Runs every Monday in the 09:00 UTC hour and by hand. Each repository keeps its
+# own minute so the copies do not all fire in the same minute. It reads the
 # open code scanning alert list and the open Dependabot alert list for this
 # repository with the built-in GITHUB_TOKEN, prints both counts and the alert
 # numbers, and fails red when either count is above 0 so a red run names what to
@@ -10,8 +11,9 @@ name: security alert guard
 
 on:
   schedule:
-    # Monday at 09:29 UTC (03:29 America/Chicago). Minute 29 is not used by
-    # another scheduled workflow in this repository, and the hour is quiet.
+    # Monday in the quiet 09:00 UTC hour. Keep one minute per repository so
+    # the 18 copies do not fire in the same minute; only this minute may differ
+    # from the canonical workflow.
     - cron: '29 9 * * 1'
   workflow_dispatch:
 
