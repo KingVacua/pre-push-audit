@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Repository Organizer core rules for a plain folder of files (P90, P91).
+
+This module reads no network. It holds the rules that work from files alone
+and the one plain report shape that every host adapter uses.
+
+From a folder of files, the core reports:
+
+- a missing or very thin README;
+- a missing issue template or pull request template;
+- top-level files that have no clear place;
+- a missing plain "how to run this" section in the README.
+
+The host adapters in `organizer_hosts.py` add their own facts (labels,
+issues, branches) and call `build_report_lines` so the report shape and the
+plain lines are the same for every host.
+
+Plain Python 3, no third-party packages.
+"""
+
+from __future__ import annotations
+
+import os
+
+MIN_README_CHARS = 80
+README_NAMES = ("readme.md", "readme.rst", "readme.txt", "readme", "readme.markdown")
+TEMPLATE_PATHS = {
+    "issue template": (".github/ISSUE_TEMPLATE", ".github/ISSUE_TEMPLATE.md"),
+    "pull request template": (
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/pull_request_template.md",
+        "PULL_REQUEST_TEMPLATE.md",
+        "pull_request_template.md",
+    ),
+}
+TEMPLATE_PATHS_GITHUB = {
+    "issue template": (".github/ISSUE_TEMPLATE", ".github/ISSUE_TEMPLATE.md"),
+    "pull request template": (
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/pull_request_template.md",
+    ),
+}
+RUN_SECTION_WORDS = (
+    "run",
+    "install",
+    "usage",
+    "setup",
+    "getting started",
+    "quick start",
+    "how to",
+)
+CLEAR_TOP_LEVEL_PREFIXES = (
+    "readme",
+    "license",
+    "licence",
+    "copying",
+    "notice",
+    "changelog",
+    "contributing",
+    "code_of_conduct",
+    "security",
+    "authors",
+    "governance",
+    "todo",
+    "checklist",
+    "version",
+)
+CLEAR_TOP_LEVEL_NAMES = {
+    ".dockerignore",
+    ".editorconfig",
+    ".env.example",
+    ".gitattributes",
+    ".gitignore",
+    ".nvmrc",
+    ".pre-commit-config.yaml",
+    ".pre-push-audit.conf.example",
+    ".python-version",
+    ".ruby-version",
+    ".tool-versions",
+    "build.gradle",
+    "build.gradle.kts",
+    "cargo.lock",
+    "cargo.toml",
+    "ci-audit.yml",
+    "composer.json",
+    "composer.lock",
+    "compose.yaml",
+    "compose.yml",
+    "docker-compose.yaml",
+    "docker-compose.yml",
+    "dockerfile",
+    "gemfile",
+    "gemfile.lock",
+    "gnumakefile",
+    "go.mod",
+    "go.sum",
+    "install.sh",
+    "justfile",
+    "makefile",
+    "package-lock.json",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pom.xml",
+    "procfile",
+    "pyproject.toml",
+    "requirements-dev.txt",
+    "requirements.txt",
+    "settings.gradle",
+    "setup.cfg",
+    "setup.py",
+    "tsconfig.json",
+    "yarn.lock",
+}
+MAX_README_BYTES = 200000
+
+
+class OrganizerError(Exception):
+    """Bad settings, a bad report input, or a failed host read."""
+
+
+def readme_state(text):
+    """Return 'missing', 'thin' or 'ok' for README text."""
+    if text is None:
+        return "missing"
+    if len(text.strip()) < MIN_README_CHARS:
+        return "thin"
+    return "ok"
+
+
+def readme_has_run_section(text):
+    """True when the README has a heading that says how to run this."""
+    if not text:
+        return False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("#"):
+            continue
+        heading = stripped.lower()
+        if any(word in heading for word in RUN_SECTION_WORDS):
+            return True
+    return False
+
+
+def unclear_top_level(names):
+    """Return sorted top-level file names that have no clear place."""
+    unclear = []
+    for name in names:
+        lower = name.lower()
+        if lower in CLEAR_TOP_LEVEL_NAMES:
+            continue
+        if any(lower.startswith(prefix) for prefix in CLEAR_TOP_LEVEL_PREFIXES):
+            continue
+        unclear.append(name)
+    return sorted(unclear)
+
+
+def template_missing(issue_present, pull_request_present):
+    """Return the plain label for each missing template."""
+    missing = []
+    if not issue_present:
+        missing.append("issue template")
+    if not pull_request_present:
+        missing.append("pull request template")
+    return missing
+
+
+def path_is_template(path):
+    """True when one template path exists and holds a file or files."""
+    if os.path.isfile(path):
+        return True
+    if os.path.isdir(path):
+        for _base, _dirs, files in os.walk(path):
+            if files:
+                return True
+    return False
+
+
+def _read_text(path):
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read(MAX_README_BYTES)
+    except OSError:
+        return None
+    return data.decode("utf-8", "replace")
+
+
+def read_folder_facts(folder):
+    """Read file facts from one plain folder. No network calls."""
+    if not os.path.isdir(folder):
+        raise OrganizerError("folder %s does not exist or is not a folder." % folder)
+    try:
+        names = os.listdir(folder)
+    except OSError as error:
+        raise OrganizerError("cannot list folder %s: %s." % (folder, error)) from error
+    by_lower = {name.lower(): name for name in names}
+    readme_text = None
+    for candidate in README_NAMES:
+        actual = by_lower.get(candidate)
+        if actual is None:
+            continue
+        path = os.path.join(folder, actual)
+        if os.path.isfile(path):
+            readme_text = _read_text(path)
+            break
+    issue_present = any(
+        path_is_template(os.path.join(folder, rel))
+        for rel in TEMPLATE_PATHS["issue template"]
+    )
+    pr_present = any(
+        path_is_template(os.path.join(folder, rel))
+        for rel in TEMPLATE_PATHS["pull request template"]
+    )
+    top_files = [
+        name for name in names if os.path.isfile(os.path.join(folder, name))
+    ]
+    return {
+        "labels": [],
+        "apply_labels": False,
+        "unlabeled": [],
+        "quiet_issues": [],
+        "quiet_branches": [],
+        "templates_missing": template_missing(issue_present, pr_present),
+        "readme_state": readme_state(readme_text),
+        "how_to_run": readme_has_run_section(readme_text),
+        "top_level_unclear": unclear_top_level(top_files),
+    }
+
+
+def build_report_lines(repo, facts, host):
+    """Return the plain report lines for one repository that is on."""
+    existing = {name.lower() for name in facts["labels"]}
+    if facts.get("apply_labels", True):
+        add_labels = [
+            label
+            for label in ("bug", "enhancement", "documentation", "question", "help wanted", "good first issue")
+            if label.lower() not in existing
+        ]
+    else:
+        add_labels = []
+    unlabeled = ", ".join("#%d" % number for number in facts["unlabeled"]) or "none"
+    quiet_issues = "; ".join(
+        '#%d "%s" last updated %s (%d days)'
+        % (item["number"], item["title"], item["updated"], item["days"])
+        for item in facts["quiet_issues"]
+    ) or "none"
+    quiet_branches = "; ".join(
+        "%s last commit %s (%d days)"
+        % (item["name"], item["committed"], item["days"])
+        for item in facts["quiet_branches"]
+    ) or "none"
+    missing_templates = ", ".join(facts["templates_missing"]) or "none"
+    state = facts["readme_state"]
+    if state == "missing":
+        readme = "yes (no README found)"
+    elif state == "thin":
+        readme = "yes (README does not say what it does and how to run it)"
+    else:
+        readme = "no"
+    how_to_run = "present" if facts["how_to_run"] else "missing"
+    unclear = ", ".join(facts["top_level_unclear"]) or "none"
+    return [
+        "%s: on - dry run report; no changes written." % repo,
+        "  host: %s" % host,
+        "  labels to add: %s" % (", ".join(add_labels) or "none"),
+        "  issues with no label: %s" % unlabeled,
+        "  quiet issues (30 days or more): %s" % quiet_issues,
+        "  quiet branches (30 days or more): %s" % quiet_branches,
+        "  missing templates: %s" % missing_templates,
+        "  missing plain README: %s" % readme,
+        "  README how to run section: %s" % how_to_run,
+        "  top-level files with no clear place: %s" % unclear,
+    ]
