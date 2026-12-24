@@ -226,17 +226,43 @@ def read_folder_facts(folder):
     }
 
 
+REPORT_LABELS = (
+    "bug",
+    "enhancement",
+    "documentation",
+    "question",
+    "help wanted",
+    "good first issue",
+)
+
+
+def _labels_to_add(facts):
+    if not facts.get("apply_labels", True):
+        return []
+    existing = {name.lower() for name in facts["labels"]}
+    return [
+        label for label in REPORT_LABELS if label.lower() not in existing
+    ]
+
+
+def count_findings(facts):
+    """Count the findings shown in one repository report."""
+    total = len(_labels_to_add(facts))
+    total += len(facts["unlabeled"])
+    total += len(facts["quiet_issues"])
+    total += len(facts["quiet_branches"])
+    total += len(facts["templates_missing"])
+    total += len(facts["top_level_unclear"])
+    if facts["readme_state"] != "ok":
+        total += 1
+    if not facts["how_to_run"]:
+        total += 1
+    return total
+
+
 def build_report_lines(repo, facts, host):
     """Return the plain report lines for one repository that is on."""
-    existing = {name.lower() for name in facts["labels"]}
-    if facts.get("apply_labels", True):
-        add_labels = [
-            label
-            for label in ("bug", "enhancement", "documentation", "question", "help wanted", "good first issue")
-            if label.lower() not in existing
-        ]
-    else:
-        add_labels = []
+    add_labels = _labels_to_add(facts)
     unlabeled = ", ".join("#%d" % number for number in facts["unlabeled"]) or "none"
     quiet_issues = "; ".join(
         '#%d "%s" last updated %s (%d days)'
