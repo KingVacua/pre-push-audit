@@ -217,9 +217,9 @@ class OnReportTest(unittest.TestCase):
                     {"name": "feature/old"},
                     {"name": "feature/new"},
                 ]
-            if "/commits/feature%2Fold?" in url:
+            if "/commits?sha=feature%2Fold&per_page=1" in url:
                 return [{"commit": {"committer": {"date": "2026-10-01T10:00:00Z"}}}]
-            if "/commits/feature%2Fnew?" in url:
+            if "/commits?sha=feature%2Fnew&per_page=1" in url:
                 return [{"commit": {"committer": {"date": "2026-12-01T10:00:00Z"}}}]
             if "/contents/.github/PULL_REQUEST_TEMPLATE.md" in url:
                 return {"encoding": "base64", "content": base64.b64encode(b"x").decode("ascii")}
@@ -263,7 +263,7 @@ class OnReportTest(unittest.TestCase):
                 return []
             if "/branches?" in url:
                 return [{"name": "main"}, {"name": "fix/old#1"}]
-            if "/commits/fix%2Fold%231?" in url:
+            if "/commits?sha=fix%2Fold%231&per_page=1" in url:
                 return [{"commit": {"committer": {"date": "2026-10-01T10:00:00Z"}}}]
             if "/contents/" in url or url.endswith("/readme"):
                 return None
@@ -276,7 +276,9 @@ class OnReportTest(unittest.TestCase):
             )
         self.assertEqual(code, 0, lines)
         self.assertIn("fix/old#1", "\n".join(lines))
-        self.assertTrue(any("/commits/fix%2Fold%231?" in url for url in seen))
+        self.assertTrue(
+            any("/commits?sha=fix%2Fold%231&per_page=1" in url for url in seen)
+        )
 
     def test_clean_repository_reports_none_for_every_item(self):
         calls = []
@@ -435,6 +437,7 @@ class BadSettingsTest(unittest.TestCase):
         self.assert_refused(
             {
                 "schema_version": 1,
+                "enabled": False,
                 "repositories": [{"repository": "KingVacua/demo", "enabled": False, "x": 1}],
             },
             "unknown keys: x",

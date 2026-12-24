@@ -191,7 +191,9 @@ def github_facts(repo, token, today, fetch, api_url=DEFAULT_API):
         if name == default_branch:
             continue
         encoded = urllib.parse.quote(name, safe="")
-        commits = _get(fetch, "%s/commits/%s?per_page=1" % (base, encoded), token)
+        commits = _get(
+            fetch, "%s/commits?sha=%s&per_page=1" % (base, encoded), token
+        )
         if not isinstance(commits, list):
             raise core.OrganizerError(
                 "commit list for branch %s in %s returned %s, not a list."
