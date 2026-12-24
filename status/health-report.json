@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-24T07:56:13Z",
+  "changed_at": "2026-12-24T08:02:31Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
-  "maintenance": false,
+  "maintenance": true,
   "repos": [
     {
       "repo": "KingVacua/ApollyonCore",
@@ -155,8 +155,32 @@
     },
     {
       "repo": "KingVacua/VacuaInterval-Canon",
-      "state": "missing",
-      "reason": "no status/health.json on status branch"
+      "state": "ok",
+      "checked_at": "2026-12-24T07:59:23Z",
+      "maintenance": false,
+      "newest": {
+        "workflow": "heal missed schedules",
+        "sha": "5246322",
+        "conclusion": "success",
+        "started_at": "2026-12-24T07:58:57Z"
+      },
+      "failed": [],
+      "late": [],
+      "healed": [],
+      "skipped": [
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        }
+      ]
     },
     {
       "repo": "KingVacua/VacuaInterval-GraphicNovel",
