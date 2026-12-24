@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-24",
+  "summary": {
+    "repositories_read": 0,
+    "repositories_off": 18,
+    "findings": 0
+  },
+  "repositories": [
+    {
+      "repository": "KingVacua/ApollyonCore",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/ApollyonCore: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/Helios",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/Helios: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/Orca",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/Orca: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/StepOne",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/StepOne: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/Stocks-Financial",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/Stocks-Financial: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/VacuaInterval",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/VacuaInterval-Canon",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval-Canon: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/VacuaInterval-GraphicNovel",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval-GraphicNovel: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/VacuaInterval-RiftWardens",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval-RiftWardens: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/apollyon-core",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/apollyon-core: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/automations",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/automations: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/db-hygiene-audit",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/db-hygiene-audit: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/my-device",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/my-device: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/pre-push-audit",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/pre-push-audit: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/vacua-bridge",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-bridge: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/vacua-inbox",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-inbox: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/vacua-prompt-library",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-prompt-library: off - master switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/vacua-site",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-site: off - master switch is off; nothing to do."
+      ]
+    }
+  ],
+  "guard_lines": []
+}
