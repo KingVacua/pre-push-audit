@@ -559,6 +559,21 @@ class RenderTest(unittest.TestCase):
         self.assertIn("::error title=Status not written::", text)
         self.assertIn("::error title=Keepalive not written::", text)
 
+    def test_the_rendered_push_warns_when_main_is_protected(self):
+        # Branch protection on main needs required checks that a token push of
+        # a new commit cannot carry, so that refusal is one warning and the run
+        # stays green. Any other refusal still prints the error and exits 1.
+        target = self.render()
+        with open(os.path.join(target, ".github", "workflows", "self-check.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(text.count("Protected branch update failed"), 2)
+        self.assertEqual(text.count("2> \"$RUNNER_TEMP/status-push.err\""), 2)
+        self.assertEqual(text.count("2> \"$RUNNER_TEMP/keepalive-push.err\""), 2)
+        self.assertIn("::warning title=Status not written::main is protected", text)
+        self.assertIn("::warning title=Keepalive not written::main is protected", text)
+        self.assertIn("::error title=Status not written::The self-check status could not be pushed to main after one retry.", text)
+        self.assertIn("::error title=Keepalive not written::The keepalive line could not be pushed to main after one retry.", text)
+
     def test_the_rendered_commit_takes_its_identity_from_the_environment(self):
         # The first real run failed with "empty ident name": the -c user.name
         # form did not apply on the runner. The four variables are exported at
