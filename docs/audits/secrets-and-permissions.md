@@ -1,6 +1,6 @@
 # Secrets and permissions audit
 
-Date: 2026-12-21 (UTC). Scope: all 18 public `KingVacua` repositories, branch `main`, full git history (`git rev-list --all`), working trees at audited `main` SHAs. No secret value is printed; only shape, length and location. No history rewritten; no file deleted; no branch deleted.
+Date: 2026-12-21 (UTC); settings applied and recorded 2026-12-24 (UTC). Scope: all 18 public `KingVacua` repositories, branch `main`, full git history (`git rev-list --all`), working trees at audited `main` SHAs. No secret value is printed; only shape, length and location. No history rewritten; no file deleted; no branch deleted.
 
 ## 1. Secret shapes in history
 
@@ -43,6 +43,12 @@ Scanned for GitHub/AWS/Slack/Google/Stripe/OpenAI/npm/PyPI-like tokens, private-
 Zero matches in `apollyon-core`, `db-hygiene-audit`, `StepOne`, `vacua-inbox`.
 
 **Rotation:** none. Only the 7 GitHub-classic-shaped strings are token shapes; all 7 are test fixtures, not live tokens. The 10 base64 blobs decode to binary patch/data payloads with no key or token bytes. `.env.example` files are templates with no values. No real connection string, password, API key or private-key block was found.
+
+**Jermont decision (2026-12-24):** the 7 fixtures are fake test data; no rotation. Checked again on current `main`:
+
+- Helios 5 (`tests/test_profile_adversarial.py`:28,447,487,504,515) and Stocks-Financial 1 (`tests/test_trader_adversarial.py`:27) use the same fake value: `ghp_` + `ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789` (36 sequential characters, not random). Helios keeps it in a `HOSTILE` test string and checks it is removed from rendered output; Stocks uses it as `TOKEN` and checks it is scrubbed.
+- pre-push-audit 1 (`tests/test_report_scripts_hardening.py`:28) uses a different fake value: `ghp_` + `1234567890abcdefghijklmnopqrstuvwxyz` (36 sequential characters, not random), assigned to `TOKEN` for a redaction test.
+- None of the 7 has a random-looking body, and none matches a live-token pattern. All are test-only names in test files. Verdict: fake test data.
 
 ## 2. Workflow permissions
 
@@ -88,7 +94,7 @@ Top-level values: **R** = `{contents: read}` (81 workflows); **E** = `{}` (37); 
 
 No workflow has a missing block, a wider-than-needed block, or write where read would do; therefore **no permissions fix PR was opened**.
 
-## 3. Repo settings (read only)
+## 3. Repo settings (baseline read on 2026-12-21)
 
 Read for all 18 repos on 2026-12-21; identical values:
 
@@ -99,6 +105,8 @@ Read for all 18 repos on 2026-12-21; identical values:
 - Code scanning: API returns empty alerts with **"Code scanning has not been run on this repository yet"** for all 18.
 
 **Cannot be read without more rights/auth:** unauthenticated reads of `/actions/permissions/workflow`, `/actions/permissions/fork-pr`, branch protection detail and `/actions/permissions` returned 401/404; the first two, default workflow permissions and fork approval were read with the connected repository account. Actions allowed-actions policy, environment protections and org-level policies were not read; no guess is made about them.
+
+Changes made on 2026-12-24 after Jermont's decisions are in section 6.
 
 ## 4. Tracked files
 
@@ -117,6 +125,8 @@ No actual `.env`, key, certificate, dump, database, archive backup or SQLite fil
 
 Also tracked: `Stocks-Financial/.env.example` (empty template), and two schema-only SQL files under `VacuaInterval/projects/BOOK-VACUA/ci_reporting/sql/` (`handle_payload_collision.sql`, `quarantine_table.sql`); history also has `.env.example` templates in `VacuaInterval` and SQL schema files. These are not secrets.
 
+**Jermont decision (2026-12-24):** keep the 23 tracked state, status and ledger files in git. Nothing was untracked, moved or deleted.
+
 ## 5. Fixes merged
 
 Permissions PRs: **none** (no change needed). Earlier queued `.gitignore` PRs were checked and merged after all jobs passed; exact added lines:
@@ -131,14 +141,67 @@ Permissions PRs: **none** (no change needed). Earlier queued `.gitignore` PRs we
 
 Tests, checks and hook/shared/installer copies were not changed.
 
-## 6. Cause and prevention rule
+## 6. Settings applied on 2026-12-24 (Jermont decisions)
+
+Applied repo by repo and read back after each change. Only these settings were changed: Dependabot alerts, code scanning default setup, and `main` branch protection. No branch, file or repo was deleted. No paid plan or billing was changed.
+
+### 6.1 Common settings on all 18 repos (read-back confirmed)
+
+- **Dependabot alerts:** enabled (also turns on the dependency graph). Read-back returned `Action executed successfully` on all 18.
+- **Code scanning:** default setup set to `configured` with the `default` query suite. Read-back returned `state: configured` on all 18. The first CodeQL analysis run started for each repo (for example `apollyon-core` run `51524081643`, `pre-push-audit` run `51524234006`); alerts will appear after those runs finish.
+- **Fork PR approval:** read-back returned `first_time_contributors` on all 18 before any change; this already means workflows on fork PRs from first-time contributors wait for maintainer approval. No change was needed, and the value was read back again after the other changes.
+- **Branch protection on `main` (classic protection, no rulesets):** required status checks on, required checks must be green; branch must not be behind (`strict=false`); force pushes off; branch deletion off; no required pull request reviews (0 human approvals needed for anyone); **admin bypass in effect** (`enforce_admins=false`), so the owner (admin) can push to `main` directly and merge without waiting; and the green CI fix path is not blocked by a review requirement. Effective rulesets stayed `[]` on every repo.
+
+### 6.2 Required status checks per repo (read-back from branch protection)
+
+Required checks are every check name that a `pull_request` workflow produces for that repo, except jobs that do not run on `pull_request` (`deploy` in ApollyonCore, `shared-drift` in pre-push-audit, `live` in vacua-site) and the VacuaInterval `ecosystem-lint` summary job (its name is built from job output and changes each run). All 18 repos: `enforce_admins=false`, `allow_force_pushes=false`, `allow_deletions=false`, `required_linear_status_checks` strict=false, no required reviews.
+
+| Repo | Required status checks on `main` | Dependabot alerts | Code scanning | Fork PR approval |
+|---|---|---|---|---|
+| apollyon-core | `check` | on | configured | `first_time_contributors` (unchanged) |
+| ApollyonCore | `test (3.10)`, `test (3.11)`, `test (3.12)`, `timeline-smoke`, `audit` | on | configured | `first_time_contributors` (unchanged) |
+| automations | `test`, `handle`, `Render the template and compare` | on | configured | `first_time_contributors` (unchanged) |
+| db-hygiene-audit | `audit` | on | configured | `first_time_contributors` (unchanged) |
+| Helios | `audit` | on | configured | `first_time_contributors` (unchanged) |
+| my-device | `validate`, `check` | on | configured | `first_time_contributors` (unchanged) |
+| Orca | `test (3.10)`, `test (3.11)`, `test (3.12)`, `Render the template and compare`, `audit` | on | configured | `first_time_contributors` (unchanged) |
+| pre-push-audit | `audit`, `Render the template and compare` | on | configured | `first_time_contributors` (unchanged) |
+| StepOne | `check` | on | configured | `first_time_contributors` (unchanged) |
+| Stocks-Financial | `test`, `secrets`, `audit` | on | configured | `first_time_contributors` (unchanged) |
+| vacua-bridge | `audit`, `forge` | on | configured | `first_time_contributors` (unchanged) |
+| vacua-inbox | `validate`, `check` | on | configured | `first_time_contributors` (unchanged) |
+| vacua-prompt-library | `test`, `audit` | on | configured | `first_time_contributors` (unchanged) |
+| vacua-site | `Unit tests`, `Real Postgres`, `Launch rehearsal`, `Container start`, `Signup end to end`, `Rehearsal`, `audit` | on | configured | `first_time_contributors` (unchanged) |
+| VacuaInterval | `Approved repair tests`, `bridge`, `Canon ledger verify`, `living-world`, `coverage-ratchet`, `review`, `render-build`, `regressions`, `validate`, `test`, `boundaries`, `Storyflow regression gate`, `Workflow security policy`, `Review freshness`, `Validator property tests`, `Coordinated evidence gate`, `properties`, `audit`, `CI response package validation`, `lint`, `tests`, `Render the template and compare` | on | configured | `first_time_contributors` (unchanged) |
+| VacuaInterval-Canon | `checks`, `cross-check`, `audit` | on | configured | `first_time_contributors` (unchanged) |
+| VacuaInterval-GraphicNovel | `backup`, `checks`, `network`, `canon-live`, `status`, `audit` | on | configured | `first_time_contributors` (unchanged) |
+| VacuaInterval-RiftWardens | `audit`, `gdscript`, `contracts`, `headless`, `world-coverage`, `fight-rules` | on | configured | `first_time_contributors` (unchanged) |
+
+### 6.3 Path-filter caveat (no check removed)
+
+Some pull_request workflows have `paths:` filters and only report their check when a PR changes those paths. If a required check from such a workflow does not run on a PR, GitHub keeps it waiting and a non-admin cannot merge that PR; the owner can still merge through the admin bypass. This applies to:
+
+- all PR checks in `StepOne` (`check`), `my-device` (`validate`, `check`) and `vacua-inbox` (`validate`, `check`);
+- one or two checks elsewhere: `automations` `test`, `VacuaInterval-GraphicNovel` `status`;
+- 19 of the 22 `VacuaInterval` checks; only `Canon ledger verify`, `audit` and `Render the template and compare` run on every PR.
+
+No check was weakened or removed. The checks still run and report on every PR that touches their paths.
+
+## 7. Cause and prevention rule
 
 Cause: permissions and ignore rules were left to template drift, so generated status/log outputs and scratch files were tracked or untracked after runs; test fixtures and historical patch workflows legitimately contain secret-shaped strings. Prevention rule: every new workflow declares read-only top-level `permissions:` and each job adds only the one write scope it uses with an in-code line reference; secret-shaped fixtures use obviously fake values and never live tokens; generated state/log/scratch paths are ignored before first commit; run the workflow-permission and secret-shape checks before merge. No existing short CI-notes file fits: `plans/knowledge/ci-causes.md` is the 221 KB canonical K list (current K-83) rendered into `docs/RUNBOOK.md` by `make_runbook.py`; no K entry was added because updating it requires a full generated-file sync, so this rule is recorded in this report instead.
 
-## Needs Jermont
+## Jermont decisions and remaining items
 
-1. Secrets: confirm the 7 test token fixtures are fake test data; no rotation is needed unless Jermont recognises one as a live token.
-2. Settings: decide whether to enable Dependabot alerts (disabled on all 18) and code scanning (never run on all 18).
-3. Branch protection: decide whether `main` should require reviews/checks (currently `protected=false`, rules `[]` on all 18).
-4. Fork PRs: confirm `first_time_contributors` approval is wanted; no `pull_request_target` workflows exist.
-5. Tracked state: decide whether the 23 tracked status/state/ledger files (21 status/state files plus 2 VacuaInterval ledgers) should stay in git or be untracked/moved; no deletions were made.
+Resolved on 2026-12-24:
+
+1. Secrets: 7 token fixtures confirmed fake test data; no rotation.
+2. Dependabot alerts and code scanning: enabled on all 18 repos; read back.
+3. Branch protection on `main`: enabled on all 18 repos with per-repo required checks, no force pushes, no deletions, no required review, owner admin bypass (`enforce_admins=false`).
+4. Fork PR approval: `first_time_contributors` was already set on all 18 repos and was kept.
+5. Tracked state/status/ledger files: kept in git; nothing untracked or moved.
+
+Still needed from Jermont:
+
+1. Tell me if you want the path-filtered required checks (section 6.3) taken out of the required list. With them in, a PR that does not touch those paths waits for checks that never run, so only an admin can merge it. You are covered by the admin bypass; a non-admin green-fix merge is not.
+2. Check the first Code scanning results and Dependabot alerts in the Security tab after the first CodeQL runs finish; no alert list could be read at the time of the change.
