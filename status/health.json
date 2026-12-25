@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-24T23:42:35Z",
+  "changed_at": "2026-12-25T00:53:37Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "self-check",
+        "workflow": "live breaks",
         "sha": "dd5433b",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-24T23:42:18Z"
+        "conclusion": "queued",
+        "started_at": "2026-12-25T00:53:31Z"
       },
       "late": [
         {
@@ -90,7 +90,32 @@
         }
       ],
       "failed": [],
-      "healed": [],
+      "healed": [
+        {
+          "workflow": "customer-trial",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "customers watch",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "ecosystem report",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "flake ledger",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "learn-causes",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "money summary",
+          "action": "dispatch"
+        }
+      ],
       "skipped": [
         {
           "workflow": "-",
@@ -105,7 +130,7 @@
           "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-24T23:42:35Z",
+      "checked_at": "2026-12-25T00:53:37Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
