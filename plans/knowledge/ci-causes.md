@@ -2189,3 +2189,23 @@ Guard: P71 - `scripts/check_site_payload_guard.py` requires `scripts/check_site_
 
 Prevention (K-112): keep drift and infrastructure failure separate. Only exit code 1 from `scripts/check_site_payload.py --live` means site drift and may open or update the drift issue. A fetch or check error must print `Site payload infrastructure failure: ...`, exit 2 and never produce a drift line or change an issue; `scripts/site_payload_drift_issue.py` must exit nonzero and make no API call for any exit code other than 0 or 1. Run `python3 -m unittest tests.test_site_payload tests.test_site_payload_drift_issue tests.test_site_payload_guard`, `python3 scripts/check_site_payload_guard.py . --repo-name KingVacua/pre-push-audit`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/knowledge_check.py` and `python3 scripts/runbook_check.py` after changing the payload check or drift issue script.
 
+## 2026-12-25 - CI test job installed only pytest and not requirements.txt (K-113) - KingVacua/Stocks-Financial
+
+Seen: 2026-12-25.
+
+Symptom: the `KingVacua/Stocks-Financial` `.github/workflows/ci.yml` `test` job installed only `pytest==9.2.0` and never installed the packages in `requirements.txt`. The tests passed, but the pinned `alpaca-py==0.45.0` dependency was never installed or exercised in CI.
+
+Status: closed.
+
+Cause (K-113): `ci.yml` had an explicit `pip install pytest==9.2.0` step and went straight to `pytest -q`; no step read `requirements.txt`. The tests replace the `alpaca` module with a fake (`tests/test_hardening.py::_install_fake_alpaca`), so the suite passed without the real library. P99 pinned `requirements.txt`, but no workflow rule required a test job to install it, and P41 only required the test runner to be installed.
+
+Evidence: newest green CI run on main before the fix was run 51778024132 at `6c8e0cb051ab4fc14ee60a1e8909c553052770d8` (PR #31 merge); the `test` job log ran `pip install pytest==9.2.0` then `pytest -q` and never installed `requirements.txt` or `alpaca-py`. Fixed in `KingVacua/Stocks-Financial` PR #32 (`f450bce2401a5ec1d7d5ea926fbaf107f2a21867`); its PR test job 160154863861 on Python 3.11.18 ran `python -m pip install -r requirements.txt`, collected `alpaca-py==0.45.0` and passed `pytest -q`. Newest main runs 51804610570 (CI) and 51804610556 (pre-push audit) succeeded.
+
+Fixed by: added one step, `python -m pip install -r requirements.txt`, to the `test` job in `.github/workflows/ci.yml` before `pytest -q`, reusing the existing Python 3.11 setup and pinned actions. Added `docs/audits/requirements-install.md` (the repo has no `plans/knowledge/ci-causes.md`). No other workflow changed and no check was weakened or skipped.
+
+Did not work: relying on `pip install pytest==9.2.0` alone; faking `alpaca` in tests and assuming the requirements were covered; replacing or weakening the test step; fixing unrelated workflow or process-guard findings.
+
+Guard: manual - no automated rule yet requires a test job to install `requirements.txt`; P99 checks the pins and P41 checks the test runner only. Add that rule next.
+
+Prevention (K-113): a CI test job that runs `pytest` must install the repository's pinned `requirements.txt` in the same Python environment before the test command (`python -m pip install -r requirements.txt`), and reuse the existing Python setup and pinned actions. Keep `requirements.txt` exact with `==` and run `python3 scripts/check_requirements.py` when it changes. Run `python3 scripts/knowledge_check.py --write-report`, `python3 scripts/make_runbook.py`, `python3 scripts/knowledge_check.py` and `python3 scripts/runbook_check.py` after changing this note.
+
