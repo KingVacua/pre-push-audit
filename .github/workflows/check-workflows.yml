@@ -173,6 +173,9 @@ jobs:
       - name: Check scheduled retry guard
         run: python3 scripts/check_scheduled_retry_guard.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check bridge readiness guard
+        run: python3 scripts/check_bridge_ready_guard.py . --repo-name KingVacua/pre-push-audit
+
       - name: Check workflow arguments
         run: python3 scripts/check_workflow_arguments.py . --repo-name KingVacua/pre-push-audit
 
