@@ -419,6 +419,34 @@ class ProcessGuardTest(unittest.TestCase):
         self.assertIn("error: HTTP 500.", lines[0])
         self.assertNotIn("ok (1 repos)", " ".join(lines))
 
+    def test_bare_requirement_fails_p99(self):
+        files = clean_files()
+        files["requirements.txt"] = "alpaca-py\n"
+        code, lines, _fetch = self.run_guard({REPO: {"files": files}})
+        self.assertEqual(code, 1, lines)
+        self.assertIn("requirements.txt:1: P99 unpinned requirement alpaca-py", lines[0])
+
+    def test_ranged_requirement_fails_p99(self):
+        files = clean_files()
+        files["requirements.txt"] = "alpaca-py>=0.1\n"
+        code, lines, _fetch = self.run_guard({REPO: {"files": files}})
+        self.assertEqual(code, 1, lines)
+        self.assertIn("requirements.txt:1: P99 ranged requirement alpaca-py>=0.1", lines[0])
+
+    def test_exact_pins_pass_p99(self):
+        files = clean_files()
+        files["requirements.txt"] = "# pins\nalpaca-py==0.45.0\npytest==9.2.0\n"
+        code, lines, _fetch = self.run_guard({REPO: {"files": files}})
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[-1], "ok (1 repos)")
+
+    def test_frozen_repo_requirements_are_read_only_skipped_p99(self):
+        files = clean_files()
+        files["requirements.txt"] = "fastapi>=0.1\n"
+        code, lines, _fetch = self.run_guard({"KingVacua/vacua-site": {"files": files}})
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[-1], "ok (1 repos)")
+
     def test_shipped_organizer_lists_18_repos(self):
         self.assertEqual(len(guard.load_organizer(ORGANIZER)), 18)
 

@@ -2089,3 +2089,23 @@ Guard: P98 - `scripts/stale_recycler.py` reads `config/recycle.json`, turns ever
 
 Prevention (K-107): recycle stale work weekly into useful material; never delete a branch, PR, file or issue; keep the five frozen guard-flagged repositories read-only except for plain comments allowed by the token; take the next route after a failed one; write the measured real counts and keep the older baseline as context only. Run `python3 -m unittest tests.test_stale_recycler tests.test_guard_breaks`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/knowledge_check.py`, `python3 scripts/runbook_check.py`, `python3 scripts/operations_check.py` and `python3 scripts/check_doc_commands.py . --repo-name KingVacua/pre-push-audit` after changing the recycler, its config or its workflow.
 
+## 2026-12-25 - requirements.txt had unpinned requirements (P99) (K-108) - all 18 repos
+
+Seen: 2026-12-25.
+
+Symptom: `KingVacua/Stocks-Financial` `requirements.txt` listed `alpaca-py` and `pytest` with no version. A new release could break the build with no change of ours, and the file broke prevention rule P3 (pip uses `==`).
+
+Status: closed.
+
+Cause (K-108): P3 checked only `pip install` lines inside workflow files; no check read `requirements.txt`, so an unpinned or ranged requirement passed every gate. The repository had no lock or freeze file and its CI installed only its own `pytest==9.2.0`, so the requirements install was not exercised.
+
+Evidence: newest green run on main before the fix was CI run 51751906544 at `585773ed42e00f64c7b81d0061ec3628fc0739c8`; its test job log installed `pytest==9.2.0`, did not install `alpaca-py`, and no lock or freeze file exists. A throwaway virtual environment installed the current release and pip selected `alpaca-py==0.45.0`; the cp311 wheel for 0.45.0 also resolves for the CI Python 3.11. Fixed in `KingVacua/Stocks-Financial` PR #31.
+
+Fixed by: pinned `requirements.txt` to `alpaca-py==0.45.0` and `pytest==9.2.0`; added `scripts/check_requirements.py` and `tests/test_check_requirements.py` proving failure on `alpaca-py` and `alpaca-py>=0.1`, plus `docs/audits/requirements-pinning.md` and the local check in `AGENTS.md`; added rule P99 to `README.md`, 99 to `EXTERNAL_SCRIPT_RULES` in `scripts/knowledge_check.py`, the P99 and `scripts/process_guard.py` rows in `reports/guard-breaks-2026-12-17.md`, and the P99 check in `scripts/process_guard.py` with tests for bare, ranged, exact and frozen-repo cases; regenerated `docs/RUNBOOK.md`.
+
+Did not work: relying on workflow `pip install` checks alone; leaving a bare or ranged requirement in `requirements.txt`; touching the five frozen read-only repositories (bounded ranges in `KingVacua/vacua-site` wait for Jermont's word); editing CI workflows to hide the gap.
+
+Guard: P99 - `scripts/process_guard.py` reads every non-frozen repository's root `requirements.txt` through the GitHub API, fails on a bare requirement (`alpaca-py`) or a ranged one (`alpaca-py>=0.1`, `~=`, `<`, `>`, `!=` or a wildcard), passes exact `==` pins, skips comments, blank lines and `-r` option lines, and leaves the five frozen repositories alone; `tests/test_process_guard.py::ProcessGuardTest.test_bare_requirement_fails_p99`, `tests/test_process_guard.py::ProcessGuardTest.test_ranged_requirement_fails_p99`, `tests/test_process_guard.py::ProcessGuardTest.test_exact_pins_pass_p99` and `tests/test_process_guard.py::ProcessGuardTest.test_frozen_repo_requirements_are_read_only_skipped_p99` prove it.
+
+Prevention (K-108): pin every direct requirement in `requirements.txt` with `==`; never leave a bare or ranged requirement; add or change a pin only with evidence of the version (workflow log, lock file or a throwaway install). Run `python3 scripts/check_requirements.py` in `KingVacua/Stocks-Financial`, and `python3 -m unittest tests.test_process_guard tests.test_guard_breaks`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/knowledge_check.py`, `python3 scripts/runbook_check.py` and `python3 scripts/operations_check.py` after changing this rule.
+

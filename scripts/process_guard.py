@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the process rules in every repository of config/organizer.json (P88, K-105).
+"""Check the process rules in every repository of config/organizer.json (P88/P99, K-105/K-108).
 
 For every repository in the organizer list (all 18, including a repository
 that is switched off), the guard reads the default branch through the GitHub
@@ -53,6 +53,17 @@ except ImportError:  # pragma: no cover - the script is normally run from script
 
 DEFAULT_API = "https://api.github.com"
 DEFAULT_ORGANIZER = os.path.join("config", "organizer.json")
+FROZEN_REPOS = frozenset(
+    {
+        "KingVacua/VacuaInterval",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/VacuaInterval-GraphicNovel",
+        "KingVacua/VacuaInterval-RiftWardens",
+        "KingVacua/vacua-site",
+    }
+)
+REQUIREMENT_NAME_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[A-Za-z0-9._,-]+\])?\s*(.*)$")
+REQUIREMENT_EXACT_RE = re.compile(r"^==[A-Za-z0-9][A-Za-z0-9._+!-]*$")
 TIMEOUT_SECONDS = 30
 CUSTOMER_WRITER_REPO = "KingVacua/pre-push-audit"
 KNOWN_CUSTOMER_WRITERS = frozenset(
@@ -196,6 +207,34 @@ def missing_timeouts(data):
     return missing
 
 
+def unpinned_requirements(text):
+    """Return P99 findings for unpinned or ranged lines in requirements.txt."""
+    findings = []
+    for number, raw in enumerate(str(text or "").splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        match = REQUIREMENT_NAME_RE.match(line)
+        if not match:
+            findings.append(
+                "requirements.txt:%d: P99 cannot parse requirement %r; pin it as package==<version>"
+                % (number, line)
+            )
+            continue
+        name, rest = match.group(1), match.group(2).strip()
+        if not rest:
+            findings.append(
+                "requirements.txt:%d: P99 unpinned requirement %s; pin it as %s==<version>"
+                % (number, line, name)
+            )
+        elif not REQUIREMENT_EXACT_RE.match(rest):
+            findings.append(
+                "requirements.txt:%d: P99 ranged requirement %s; pin it with =="
+                % (number, line)
+            )
+    return findings
+
+
 def missing_agents_lines(text):
     if text is None:
         return ["no AGENTS.md"]
@@ -311,7 +350,7 @@ def check_repo(repo, token, api_url=DEFAULT_API, fetch=None):
         sha = entry.get("sha")
         if not isinstance(path, str) or not isinstance(sha, str):
             continue
-        if path == "AGENTS.md" or WORKFLOW_PATH.match(path):
+        if path in ("AGENTS.md", "requirements.txt") or WORKFLOW_PATH.match(path):
             blobs[path] = sha
 
     def read_text(path):
@@ -320,6 +359,9 @@ def check_repo(repo, token, api_url=DEFAULT_API, fetch=None):
 
     agents_text = read_text("AGENTS.md") if "AGENTS.md" in blobs else None
     findings.extend(missing_agents_lines(agents_text))
+
+    if "requirements.txt" in blobs and repo not in FROZEN_REPOS:
+        findings.extend(unpinned_requirements(read_text("requirements.txt")))
 
     branch_cache = {}
 
