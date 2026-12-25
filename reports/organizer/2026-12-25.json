@@ -2,9 +2,9 @@
   "schema_version": 1,
   "date": "2026-12-25",
   "summary": {
-    "repositories_read": 1,
-    "repositories_off": 17,
-    "findings": 8
+    "repositories_read": 2,
+    "repositories_off": 16,
+    "findings": 10
   },
   "repositories": [
     {
@@ -109,10 +109,19 @@
     {
       "repository": "KingVacua/db-hygiene-audit",
       "host": "github",
-      "state": "off",
-      "findings": 0,
+      "state": "on",
+      "findings": 2,
       "lines": [
-        "KingVacua/db-hygiene-audit: off - repository switch is off; nothing to do."
+        "KingVacua/db-hygiene-audit: on - dry run report; no changes written.",
+        "  host: github",
+        "  labels to add: none",
+        "  issues with no label: none",
+        "  quiet issues (30 days or more): none",
+        "  quiet branches (30 days or more): none",
+        "  missing templates: issue template, pull request template",
+        "  missing plain README: no",
+        "  README how to run section: present",
+        "  top-level files with no clear place: none"
       ]
     },
     {

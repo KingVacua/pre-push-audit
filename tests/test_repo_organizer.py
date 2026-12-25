@@ -77,7 +77,7 @@ def good_fetch(calls=None):
 
 
 class ShippedSettingsTest(unittest.TestCase):
-    def test_shipped_settings_turn_on_only_the_pilot_repository(self):
+    def test_shipped_settings_turn_on_only_the_pilot_and_second_repository(self):
         with open(SETTINGS, encoding="utf-8") as handle:
             data = json.load(handle)
         self.assertIs(data["enabled"], True)
@@ -91,7 +91,7 @@ class ShippedSettingsTest(unittest.TestCase):
             ]
         self.assertEqual(names, listed)
         on = [entry["repository"] for entry in data["repositories"] if entry["enabled"]]
-        self.assertEqual(on, ["KingVacua/pre-push-audit"])
+        self.assertEqual(on, ["KingVacua/db-hygiene-audit", "KingVacua/pre-push-audit"])
 
     def test_docs_file_exists_and_readme_links_it(self):
         self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", "REPOSITORY-ORGANIZER.md")))
