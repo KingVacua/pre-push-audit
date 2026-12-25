@@ -113,3 +113,11 @@ Result: 80 guards or checkers audited. All 80 have a break test. Before this pas
 ## Added suite guard
 
 `tests/test_guard_breaks.py` checks this report against `README.md`, `scripts/check_all.py` and `.github/workflows/check-workflows.yml`. It fails when a numbered P rule is added without a passing break row, when a script wired into `check_all.py` or the nightly checker has no row, or when a row names a test that does not exist.
+
+## Process guard known findings (2026-12-25)
+
+P100 fixed `KingVacua/VacuaInterval-Canon`: PR #45 merged as `c74d0e08b2b8bb255470c838ccb5aab2f220f163`, and `.github/workflows/canon-index.yml` now exits when the index is unchanged and opens a pull request instead of pushing to protected `main`.
+
+Before: `KingVacua/VacuaInterval-Canon: pushes to protected branch main: .github/workflows/canon-index.yml`; process guard reported 8 findings in 5 of 18 repositories.
+
+After: `KingVacua/VacuaInterval-Canon: ok`; process guard reports 7 findings in 4 of 18 repositories. The 4 repositories with known findings left for their owner chats are `VacuaInterval` (4), `VacuaInterval-GraphicNovel` (1), `VacuaInterval-RiftWardens` / Unacceptable Online (1) and `vacua-site` (1).
