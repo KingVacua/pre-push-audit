@@ -33,6 +33,11 @@ PASSED_OUTPUT = (
     "Site payload matches customer intake for service-request: name, email, "
     "repository, note, site_reference_id.\n"
 )
+FETCH_ERROR_OUTPUT = (
+    "Site payload infrastructure failure: contract service-request cannot fetch "
+    "https://raw.githubusercontent.com/KingVacua/vacua-site/main/app/intake.py: "
+    "HTTP Error 503: Backend.max_conn reached.\n"
+)
 
 
 class FakeClient:
@@ -163,6 +168,62 @@ class SitePayloadDriftIssueTest(unittest.TestCase):
             "--date",
             date,
         )
+
+    def test_fetch_error_is_infrastructure_failure_and_never_drift_issue(self):
+        output = self.write("fetch-error.txt", FETCH_ERROR_OUTPUT)
+        open_issue = issue(number=100, state="open")
+        client = FakeClient([open_issue])
+        args = (
+            "--repo",
+            REPO,
+            "--owner",
+            "KingVacua",
+            "--check-exit-code",
+            "2",
+            "--output-file",
+            output,
+            "--site-commit",
+            SITE_COMMIT,
+            "--date",
+            DATE,
+        )
+        code, out, err = self.run_main(client, *args)
+        self.assertEqual(code, 1, err)
+        self.assertEqual(client.get_calls, [])
+        self.assertEqual(client.posts, [])
+        self.assertEqual(client.patches, [])
+        self.assertEqual(client.opened, [])
+        self.assertEqual(client.comments, [])
+        self.assertEqual(client.issues[0]["state"], "open")
+        self.assertIn("Site payload infrastructure failure", out)
+        self.assertIn("HTTP Error 503: Backend.max_conn reached", out)
+        self.assertNotIn("drift", out.lower())
+        self.assertNotIn("Site payload check failed", out)
+
+    def test_exit_two_without_marker_is_infrastructure_failure_not_drift(self):
+        output = self.write("plain-failure.txt", "Site payload check failed: bad pin.\n")
+        client = FakeClient([])
+        args = (
+            "--repo",
+            REPO,
+            "--owner",
+            "KingVacua",
+            "--check-exit-code",
+            "2",
+            "--output-file",
+            output,
+            "--site-commit",
+            SITE_COMMIT,
+            "--date",
+            DATE,
+        )
+        code, out, err = self.run_main(client, *args)
+        self.assertEqual(code, 1, err)
+        self.assertEqual(client.get_calls, [])
+        self.assertEqual(client.opened, [])
+        self.assertIn("Site payload infrastructure failure", out)
+        self.assertIn("no issue was opened, updated or closed", out)
+        self.assertNotIn("drift", out.lower())
 
     def test_open_issue_on_failure(self):
         client = FakeClient([])

@@ -15,9 +15,10 @@ Rule P71 guards that path in a checkout that carries `contract/contract.json`:
    step with the manifest pin, and have a body whose git blob SHA matches the
    manifest `site_blob_sha`.
 3. `scripts/check_site_payload.py` must exist, not be empty, and keep the
-   manifest loader, fixture validator, live contract check and `--live` flag.
+   manifest loader, fixture validator, live contract check, `--live` flag and
+   the infrastructure failure path for a fetch error (K-112).
 4. `tests/test_site_payload.py` must exist, not be empty, and keep the key
-   stale-fixture and live failure break tests.
+   stale-fixture, live failure and fetch-infrastructure break tests.
 5. `.github/workflows/site-payload-drift.yml` must parse, keep its `push` and
    `schedule` triggers, and run `scripts/check_site_payload.py --live`.
 
@@ -73,6 +74,8 @@ REQUIRED_SCRIPT_MARKERS = (
     "def validate_fixture(",
     "def _check_live_contract(",
     "def main(",
+    "Site payload infrastructure failure",
+    "raise FetchError(",
 )
 REQUIRED_TEST_CLASSES = ("SitePayloadTest",)
 REQUIRED_TESTS = (
@@ -80,6 +83,7 @@ REQUIRED_TESTS = (
     "test_fixture_header_commit_must_match_manifest",
     "test_live_mode_fails_on_stale_fixture_and_payload_drift",
     "test_live_mode_fetch_error_fails_closed",
+    "test_live_fetch_error_reports_infrastructure_failure_not_drift",
     "test_manifest_rejects_unknown_keys_and_bad_pin",
     "test_live_workflow_runs_the_scheduled_live_check",
 )

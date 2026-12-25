@@ -69,7 +69,11 @@ def validate_fixture(contract):
 def _check_live_contract(contract):
     return 0
 
+def fetch_url(url):
+    raise FetchError("cannot fetch %s" % url)
+
 def main(argv=None):
+    print("Site payload infrastructure failure")
     return 0
 '''
 
@@ -86,6 +90,9 @@ class SitePayloadTest:
         pass
 
     def test_live_mode_fetch_error_fails_closed(self):
+        pass
+
+    def test_live_fetch_error_reports_infrastructure_failure_not_drift(self):
         pass
 
     def test_manifest_rejects_unknown_keys_and_bad_pin(self):
@@ -164,6 +171,21 @@ class SitePayloadGuardP71Test(unittest.TestCase):
         self.assertEqual(rel, CANONICAL + "/" + cspg.SCRIPT_REL)
         self.assertEqual(line, 1)
         self.assertIn("--live", message)
+        self.assertIn("K-67", message)
+
+    def test_check_script_missing_infrastructure_failure_fails_p71(self):
+        self.write(
+            cspg.SCRIPT_REL,
+            SCRIPT_TEXT.replace(
+                "Site payload infrastructure failure", "Site payload failure"
+            ),
+        )
+        findings = cspg.check_findings(self.root, CANONICAL)
+        self.assertEqual(len(findings), 1, findings)
+        rel, line, rule, message = findings[0]
+        self.assertEqual(rule, "P71")
+        self.assertEqual(rel, CANONICAL + "/" + cspg.SCRIPT_REL)
+        self.assertIn("Site payload infrastructure failure", message)
         self.assertIn("K-67", message)
 
     def test_missing_manifest_fails_p71(self):
@@ -254,6 +276,18 @@ class SitePayloadGuardP71Test(unittest.TestCase):
 
     def test_payload_tests_missing_break_test_fails_p71(self):
         missing = "test_live_mode_fetch_error_fails_closed"
+        self.write(cspg.TESTS_REL, TEST_TEXT.replace(missing, "test_other"))
+        findings = cspg.check_findings(self.root, CANONICAL)
+        self.assertEqual(len(findings), 1, findings)
+        rel, line, rule, message = findings[0]
+        self.assertEqual(rule, "P71")
+        self.assertEqual(rel, CANONICAL + "/" + cspg.TESTS_REL)
+        self.assertEqual(line, 1)
+        self.assertIn(missing, message)
+        self.assertIn("K-67", message)
+
+    def test_payload_tests_missing_fetch_infrastructure_test_fails_p71(self):
+        missing = "test_live_fetch_error_reports_infrastructure_failure_not_drift"
         self.write(cspg.TESTS_REL, TEST_TEXT.replace(missing, "test_other"))
         findings = cspg.check_findings(self.root, CANONICAL)
         self.assertEqual(len(findings), 1, findings)

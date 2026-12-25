@@ -19,8 +19,11 @@ one comment only when the facts changed; a repeat with the same facts does
 nothing. If the earlier marker issue is closed, a new issue is opened.
 
 On a passing check it adds one comment and closes the open marker issue when
-one exists; with no open marker issue it does nothing. A failed check that
-leaves no tracked issue exits nonzero. It never prints a token.
+one exists; with no open marker issue it does nothing. An exit code other than
+0 or 1 (for example a fetch error, exit 2) is reported as a site payload
+infrastructure failure: it opens, updates or closes no issue and exits 1. A
+failed check that leaves no tracked issue exits nonzero. It never prints a
+token.
 
 Plain Python 3, no third-party packages.
 """
@@ -389,6 +392,18 @@ def handle_failure(
     }
 
 
+def infrastructure_failure(exit_code, output_lines):
+    """Return one plain infrastructure failure line and never a drift line."""
+    for line in output_lines:
+        text = str(line).strip()
+        if text.startswith("Site payload infrastructure failure:"):
+            return text
+    return (
+        "Site payload infrastructure failure: check exited %d; "
+        "no issue was opened, updated or closed." % exit_code
+    )
+
+
 def handle_pass(client, repo, date, site_commit=""):
     """Comment on and close the open marker issue, or do nothing."""
     issues = list_issues(client, repo)
@@ -470,6 +485,9 @@ def main(argv=None, client=None):
             args.site_commit, "--site-commit", allow_empty=True
         )
         output_lines = read_output(args.output_file)
+        if exit_code not in (0, 1):
+            print(infrastructure_failure(exit_code, output_lines))
+            return 1
         manifest_path = args.manifest or check_site_payload.DEFAULT_MANIFEST
         manifest_label = args.manifest or DEFAULT_MANIFEST_LABEL
         try:
