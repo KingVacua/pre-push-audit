@@ -44,6 +44,9 @@ jobs:
       - name: Check organizer commit lookup
         run: python3 scripts/check_organizer_commit_guard.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check launch gate
+        run: python3 scripts/check_launch_gate.py . --repo-name KingVacua/pre-push-audit
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 
