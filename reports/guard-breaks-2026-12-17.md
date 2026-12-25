@@ -121,3 +121,9 @@ P100 fixed `KingVacua/VacuaInterval-Canon`: PR #45 merged as `c74d0e08b2b8bb2554
 Before: `KingVacua/VacuaInterval-Canon: pushes to protected branch main: .github/workflows/canon-index.yml`; process guard reported 8 findings in 5 of 18 repositories.
 
 After: `KingVacua/VacuaInterval-Canon: ok`; process guard reports 7 findings in 4 of 18 repositories. The 4 repositories with known findings left for their owner chats are `VacuaInterval` (4), `VacuaInterval-GraphicNovel` (1), `VacuaInterval-RiftWardens` / Unacceptable Online (1) and `vacua-site` (1).
+
+P101 fixed `KingVacua/VacuaInterval-RiftWardens` (Unacceptable Online): PR #114 merged as `d710b9eaa760efd75f5526eadacbf2135ca64b41`, and `AGENTS.md` now records what the repo is, the checks that must pass, the branch and PR flow, the rule that a check is never weakened, and where knowledge entries live. All three workflows on newest main already had a concurrency group and read-only jobs, so no workflow changed; `game/` is unchanged.
+
+Before: `KingVacua/VacuaInterval-RiftWardens: no AGENTS.md`; process guard reported 7 findings in 4 of 18 repositories.
+
+After: `KingVacua/VacuaInterval-RiftWardens: ok`; process guard reports 6 findings in 3 of 18 repositories. The 3 repositories with known findings left for their owner chats are `VacuaInterval` (4), `VacuaInterval-GraphicNovel` (1) and `vacua-site` (1).

@@ -85,13 +85,14 @@ Verified 2026-12-25 08:00-08:10 UTC: each of the 15 repositories merged in round
 
 ## Skips and items for Jermont
 
-Skipped by instruction (owner chats mid-piece): `vacua-site`, `VacuaInterval` (book repo), `VacuaInterval-RiftWardens` (Unacceptable Online).
+Skipped by instruction (owner chats mid-piece): `vacua-site`, `VacuaInterval` (book repo).
 
 Not changed because they need Jermont's word:
 
 - Delete stale branches (267 branches older than 7 days, listed per repository in the table). `pre-push-audit` has 10 merged branches left behind.
 - Close or merge old pull requests: Helios #4, Stocks-Financial #9, VacuaInterval #46 and #47, VacuaInterval-RiftWardens #30 and #48, apollyon-core #1, vacua-site #10 and its requirements PR.
 - Fixed in P100 (2026-12-25): `VacuaInterval-Canon/.github/workflows/canon-index.yml` now exits when the index is unchanged and opens a pull request instead of pushing `HEAD:main` (PR #45, main `c74d0e08b2b8bb255470c838ccb5aab2f220f163`). Process guard reports `KingVacua/VacuaInterval-Canon: ok` and known guard findings drop from 8 in 5 repositories to 7 in 4.
+- Fixed in P101 (2026-12-25): `VacuaInterval-RiftWardens` (Unacceptable Online) added `AGENTS.md` (PR #114, main `d710b9eaa760efd75f5526eadacbf2135ca64b41`). All three workflows already had concurrency groups and read-only jobs, so no workflow changed. Process guard reports `KingVacua/VacuaInterval-RiftWardens: ok` and known guard findings drop from 7 in 4 repositories to 6 in 3.
 - Fix the remaining direct-to-`main` writers outside this round's brief, in priority order (not changed):
   1. `VacuaInterval-GraphicNovel/.github/workflows/status.yml` (bare `git push` on push to `main`): protected `main` refuses the `docs/STATUS.md` commit with GH006, so the status page stays stale and the `status` job goes red on every push to `main`.
   2. `pre-push-audit` manual jobs `customer-intake.yml`, `customer-monthly.yml`, `customer-onboard.yml` and `customer-scan.yml` (`HEAD:main`): protected `main` refuses the customer folder or report commit with GH006, so intake, onboarding, monthly reports and scans fail and no customer data lands.
