@@ -75,6 +75,59 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/process_guard.py --organizer config/organizer.json
 
+  pr-failure-preflight:
+    # Rule P97 (K-106): watch-only prediction for a pull request's last commit.
+    # It reads earlier failed runs and logs on that commit and posts one comment
+    # when a run failed. It never heals, never pushes and is not a required check.
+    if: github.event_name == 'pull_request'
+    permissions:
+      actions: read    # read earlier failed runs, jobs and logs on this commit
+      contents: read   # read the repository in the job
+      issues: write    # post one prediction comment on the pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Predict PR failure class and plan
+        env:
+          # This repository has no GH_TOKEN secret; the built-in token is always set.
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: >-
+          python3 scripts/failure_triage.py --preflight
+          --repo KingVacua/pre-push-audit --branch "$HEAD_REF"
+          --head-sha "$HEAD_SHA" --pr-number "$PR_NUMBER"
+          --current-run-id "$CURRENT_RUN_ID" --comment
+
+  runtime-check:
+    # Rule P97 (K-106): check the live site on the schedule, never on push.
+    if: github.event_name == 'schedule'
+    permissions:
+      contents: read   # read the repository in the job; the live check needs no GitHub scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Check the live site
+        run: python3 scripts/failure_triage.py --runtime
+
   check:
     if: github.event_name != 'pull_request'
     permissions:
