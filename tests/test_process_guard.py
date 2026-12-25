@@ -436,7 +436,7 @@ class WorkflowShapeTest(unittest.TestCase):
 
     def test_process_guard_job_shape(self):
         start = self.text.index("  process-guard:")
-        block = self.text[start:]
+        block = self.text[start:].split("\n  check:", 1)[0]
         self.assertIn("timeout-minutes:", block)
         self.assertIn("contents: read", block)
         self.assertIn("GITHUB_TOKEN: ${{ github.token }}", block)
