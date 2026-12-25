@@ -439,7 +439,8 @@ class WorkflowShapeTest(unittest.TestCase):
         block = self.text[start:]
         self.assertIn("timeout-minutes:", block)
         self.assertIn("contents: read", block)
-        self.assertIn("GH_TOKEN: ${{ secrets.GH_TOKEN }}", block)
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", block)
+        self.assertNotIn("secrets.GH_TOKEN", block)
         self.assertIn(
             "python3 scripts/process_guard.py --organizer config/organizer.json", block
         )

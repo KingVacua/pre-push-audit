@@ -490,5 +490,7 @@ jobs:
 
       - name: Process guard
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          # The built-in token is always set and needs only contents: read;
+          # this repository has no GH_TOKEN secret.
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/process_guard.py --organizer config/organizer.json
