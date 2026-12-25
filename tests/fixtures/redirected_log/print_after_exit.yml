@@ -1,0 +1,30 @@
+name: fixture apply
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run set -uo pipefail
+        shell: /usr/bin/bash -e {0}
+        run: |
+          set -uo pipefail
+          set +e
+          (
+            echo work
+          ) > /tmp/apply.log 2>&1
+          code=$?
+          if [ "$code" -ne 0 ]; then
+            exit "$code"
+          fi
+          cat /tmp/apply.log
