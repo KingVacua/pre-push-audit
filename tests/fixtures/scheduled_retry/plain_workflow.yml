@@ -1,0 +1,11 @@
+# Purpose: Fixture for a workflow that is not the adaptive schedule.
+# State: live
+name: plain workflow
+on:
+  workflow_dispatch:
+jobs:
+  plain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo plain
