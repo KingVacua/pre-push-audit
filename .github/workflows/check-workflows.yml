@@ -158,6 +158,9 @@ jobs:
       - name: Check test requirements
         run: python3 scripts/check_test_requirements.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check organizer commit lookup
+        run: python3 scripts/check_organizer_commit_guard.py . --repo-name KingVacua/pre-push-audit
+
       - name: Check workflow arguments
         run: python3 scripts/check_workflow_arguments.py . --repo-name KingVacua/pre-push-audit
 

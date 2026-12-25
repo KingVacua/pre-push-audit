@@ -262,8 +262,8 @@ class OnReportTest(unittest.TestCase):
             if "/issues?" in url:
                 return []
             if "/branches?" in url:
-                return [{"name": "main"}, {"name": "fix/old#1"}]
-            if "/commits?sha=fix%2Fold%231&per_page=1" in url:
+                return [{"name": "main"}, {"name": "fix/old#1+2"}]
+            if "/commits?sha=fix%2Fold%231%2B2&per_page=1" in url:
                 return [{"commit": {"committer": {"date": "2026-10-01T10:00:00Z"}}}]
             if "/contents/" in url or url.endswith("/readme"):
                 return None
@@ -275,9 +275,9 @@ class OnReportTest(unittest.TestCase):
                 ["--settings", path, "--dry-run", "--today", TODAY], fetch=fetch
             )
         self.assertEqual(code, 0, lines)
-        self.assertIn("fix/old#1", "\n".join(lines))
+        self.assertIn("fix/old#1+2", "\n".join(lines))
         self.assertTrue(
-            any("/commits?sha=fix%2Fold%231&per_page=1" in url for url in seen)
+            any("/commits?sha=fix%2Fold%231%2B2&per_page=1" in url for url in seen)
         )
 
     def test_clean_repository_reports_none_for_every_item(self):
