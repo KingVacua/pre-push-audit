@@ -4,6 +4,7 @@
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -644,6 +645,30 @@ class RenderTest(unittest.TestCase):
             }]}, handle)
         with self.assertRaises(SystemExit):
             self.render()
+
+
+class RepoWorkflowDispatchTest(unittest.TestCase):
+    def test_every_scheduled_workflow_declares_workflow_dispatch(self):
+        # self_check.py dispatches a late scheduled workflow by file name. A
+        # workflow with `schedule:` and no `workflow_dispatch` makes GitHub
+        # answer HTTP 422, so the self-check fails and can never heal it.
+        folder = os.path.join(HERE, "..", ".github", "workflows")
+        missing = []
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith((".yml", ".yaml")):
+                continue
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                text = handle.read()
+            if re.search(r"(?m)^\s*schedule\s*:", text) and not re.search(
+                r"(?m)^\s*workflow_dispatch\s*:", text
+            ):
+                missing.append(name)
+        self.assertEqual(
+            missing,
+            [],
+            "scheduled workflow(s) cannot be dispatched by self-check: %s"
+            % ", ".join(missing),
+        )
 
 
 if __name__ == "__main__":

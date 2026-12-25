@@ -2109,3 +2109,43 @@ Guard: P99 - `scripts/process_guard.py` reads every non-frozen repository's root
 
 Prevention (K-108): pin every direct requirement in `requirements.txt` with `==`; never leave a bare or ranged requirement; add or change a pin only with evidence of the version (workflow log, lock file or a throwaway install). Run `python3 scripts/check_requirements.py` in `KingVacua/Stocks-Financial`, and `python3 -m unittest tests.test_process_guard tests.test_guard_breaks`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/knowledge_check.py`, `python3 scripts/runbook_check.py` and `python3 scripts/operations_check.py` after changing this rule.
 
+## 2026-12-25 - canon-index workflow pushed straight to protected main (K-109) - VacuaInterval-Canon
+
+Seen: 2026-12-25
+
+Symptom: `KingVacua/VacuaInterval-Canon` `.github/workflows/canon-index.yml` committed `docs/CANON-INDEX.md` and ran `git push origin HEAD:main` after a push to `main`. `main` is protected, so GitHub refuses a `GITHUB_TOKEN` push with GH006 and the index stops updating.
+
+Status: closed.
+
+Cause (K-109): `canon-index.yml` wrote the regenerated index straight to protected `main`, which process rule P88 forbids for an unknown writer. The workflow already had a no-change gate and a non-cancelling concurrency group, so it passed every older check and only the protected-branch rule failed it.
+
+Evidence: process guard reported `KingVacua/VacuaInterval-Canon: pushes to protected branch main: .github/workflows/canon-index.yml` before P100; the workflow had `concurrency: group: canon-index-main` with `cancel-in-progress: false` and still targeted `HEAD:main`. The fix merged as `KingVacua/VacuaInterval-Canon` PR #45 (`c74d0e08b2b8bb255470c838ccb5aab2f220f163`); after it, process guard reported `KingVacua/VacuaInterval-Canon: ok`.
+
+Fixed by: `canon-index.yml` now exits when the index is unchanged, commits the regenerated index to a run-scoped branch and opens a pull request with `gh pr create` using the built-in token. It keeps the non-cancelling concurrency group, adds `pull-requests: write` for the job and leaves the index audit logic alone. `AGENTS.md` states what the repository is and where the knowledge entries live.
+
+Did not work: changing branch protection, adding a bypass or a secret, keeping the direct `HEAD:main` push, or weakening the process guard rule.
+
+Guard: P88 - `scripts/process_guard.py` rule 4 fails any unknown workflow that pushes to a protected branch, and `tests/test_process_guard.py::ProcessGuardTest.test_push_to_protected_main_fails` proves it.
+
+Prevention (K-109): never push directly to protected `main`; a scheduled or push-triggered writer commits to a branch and opens a pull request, and keeps `cancel-in-progress: false` when it writes. Never weaken the guard or add a bypass. Run `python3 scripts/process_guard.py --organizer config/organizer.json` and `python3 -m unittest tests.test_process_guard tests.test_guard_breaks` after changing a writer.
+
+## 2026-12-25 - self-check could not dispatch a schedule-only workflow (K-110) - pre-push-audit
+
+Seen: 2026-12-25
+
+Symptom: the scheduled `self-check` run 51785472818 on `main` at `c82651e` failed in job `Self-check and heal` step `Re-run, enable or dispatch this repository's own workflows` with `RuntimeError: HTTP 422 on POST /repos/KingVacua/pre-push-audit/actions/workflows/stale-recycler.yml/dispatches`. The stale recycler job could never be healed, and every later self-check would fail on the same call.
+
+Status: closed.
+
+Cause (K-110): `self_check.py` dispatches every late scheduled workflow by file name. Its client treats only HTTP 404 on a write as a skip (`NotFound`), and `heal()` catches only `NotFound`, with a comment that says a workflow without `workflow_dispatch` cannot be dispatched. GitHub answers HTTP 422 `Unprocessable Entity` for `POST .../dispatches` on a workflow with no `workflow_dispatch` trigger, so the 422 became a hard error and exited 1. `.github/workflows/stale-recycler.yml` had `on: schedule:` only (Monday 05:00 UTC, P98). It had no run on `main` yet, so `assess()` marked it late and `heal()` tried to dispatch it. No guard required a scheduled workflow to declare `workflow_dispatch`.
+
+Evidence: job 160094493556 log ended with `urllib.error.HTTPError: HTTP Error 422: Unprocessable Entity`, then `RuntimeError: HTTP 422 on POST /repos/KingVacua/pre-push-audit/actions/workflows/stale-recycler.yml/dispatches` and `Process completed with exit code 1.` The workflow file on main `c82651e` had `on:` with `schedule:` only and no `workflow_dispatch`. `.github/self-check/self_check.py` raises `RuntimeError` for HTTP 422 and catches only `NotFound` for a dispatch. All other 22 scheduled workflow files in `.github/workflows` already had `workflow_dispatch`; only `stale-recycler.yml` did not.
+
+Fixed by: added `workflow_dispatch:` to `.github/workflows/stale-recycler.yml`; the Monday 05:00 UTC cron, `permissions: {}`, concurrency group, timeout and steps are unchanged, so the self-check can now dispatch it and a person can run it by hand. Added `tests/test_self_check.py::RepoWorkflowDispatchTest.test_every_scheduled_workflow_declares_workflow_dispatch`, which fails on the old workflow and passes on the fix. Added the schedule-trigger rule to `scripts/process_guard.py` and `tests/test_process_guard.py::ProcessGuardTest.test_schedule_without_workflow_dispatch_fails` and `test_schedule_with_workflow_dispatch_passes`. Updated the README and `docs/OPERATIONS.md` lines that said the recycler was schedule only, and regenerated `docs/RUNBOOK.md`.
+
+Did not work: making `self_check.py` skip a workflow that has no `workflow_dispatch` (the late job would stay unhealed and the check would pass by skipping the work it was meant to do); treating HTTP 422 as a 404 skip; removing the recycler schedule or deleting the workflow; weakening the self-check.
+
+Guard: P88 - `scripts/process_guard.py` fails any workflow with a `schedule:` trigger and no `workflow_dispatch` trigger; `tests/test_process_guard.py::ProcessGuardTest.test_schedule_without_workflow_dispatch_fails` and `test_schedule_with_workflow_dispatch_passes` prove both shapes; `tests/test_self_check.py::RepoWorkflowDispatchTest.test_every_scheduled_workflow_declares_workflow_dispatch` checks every workflow in this repository.
+
+Prevention (K-110): every workflow that has a `schedule:` trigger must also declare `workflow_dispatch`, so the self-check can heal it and a person can run it by hand; never make the self-check pass by skipping a workflow it cannot dispatch, and keep the HTTP 422 an error. Treat GitHub dispatch validation errors as validation errors, not 404s. Run `python3 -m unittest tests.test_self_check tests.test_process_guard tests.test_guard_breaks`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/knowledge_check.py`, `python3 scripts/runbook_check.py` and `python3 scripts/operations_check.py` after changing a scheduled workflow or the self-check.
+
