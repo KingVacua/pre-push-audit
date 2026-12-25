@@ -155,6 +155,9 @@ jobs:
       - name: Check workflow timeouts
         run: python3 scripts/check_workflow_timeouts.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check test requirements
+        run: python3 scripts/check_test_requirements.py . --repo-name KingVacua/pre-push-audit
+
       - name: Check workflow arguments
         run: python3 scripts/check_workflow_arguments.py . --repo-name KingVacua/pre-push-audit
 

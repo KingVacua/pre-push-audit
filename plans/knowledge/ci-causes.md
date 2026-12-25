@@ -2201,11 +2201,31 @@ Cause (K-113): `ci.yml` had an explicit `pip install pytest==9.2.0` step and wen
 
 Evidence: newest green CI run on main before the fix was run 51778024132 at `6c8e0cb051ab4fc14ee60a1e8909c553052770d8` (PR #31 merge); the `test` job log ran `pip install pytest==9.2.0` then `pytest -q` and never installed `requirements.txt` or `alpaca-py`. Fixed in `KingVacua/Stocks-Financial` PR #32 (`f450bce2401a5ec1d7d5ea926fbaf107f2a21867`); its PR test job 160154863861 on Python 3.11.18 ran `python -m pip install -r requirements.txt`, collected `alpaca-py==0.45.0` and passed `pytest -q`. Newest main runs 51804610570 (CI) and 51804610556 (pre-push audit) succeeded.
 
-Fixed by: added one step, `python -m pip install -r requirements.txt`, to the `test` job in `.github/workflows/ci.yml` before `pytest -q`, reusing the existing Python 3.11 setup and pinned actions. Added `docs/audits/requirements-install.md` (the repo has no `plans/knowledge/ci-causes.md`). No other workflow changed and no check was weakened or skipped.
+Fixed by: added one step, `python -m pip install -r requirements.txt`, to the `test` job in `.github/workflows/ci.yml` before `pytest -q`, reusing the existing Python 3.11 setup and pinned actions. Added `docs/audits/requirements-install.md` (the repo has no `plans/knowledge/ci-causes.md`). No other workflow changed and no check was weakened or skipped. P106 (`scripts/check_test_requirements.py`) now automates the prevention rule for this repository's workflows.
 
 Did not work: relying on `pip install pytest==9.2.0` alone; faking `alpaca` in tests and assuming the requirements were covered; replacing or weakening the test step; fixing unrelated workflow or process-guard findings.
 
-Guard: manual - no automated rule yet requires a test job to install `requirements.txt`; P99 checks the pins and P41 checks the test runner only. Add that rule next.
+Guard: P106 - `scripts/check_test_requirements.py` scans the workflows in `KingVacua/pre-push-audit` itself and fails a job that runs `pytest` when no earlier step in the same job installs `requirements.txt`; P99 still checks the pins and P41 still checks the test runner.
 
 Prevention (K-113): a CI test job that runs `pytest` must install the repository's pinned `requirements.txt` in the same Python environment before the test command (`python -m pip install -r requirements.txt`), and reuse the existing Python setup and pinned actions. Keep `requirements.txt` exact with `==` and run `python3 scripts/check_requirements.py` when it changes. Run `python3 scripts/knowledge_check.py --write-report`, `python3 scripts/make_runbook.py`, `python3 scripts/knowledge_check.py` and `python3 scripts/runbook_check.py` after changing this note.
+
+## 2026-12-25 - requirements install rule stayed manual because no guard scanned pre-push-audit workflows (K-114) - pre-push-audit
+
+Seen: 2026-12-25.
+
+Symptom: the K-113 prevention rule (a test job that runs `pytest` must install `requirements.txt` first) was the first manual item in `reports/no-automated-guard.md`. A new test job in this repository could run `pytest` after installing only the runner, and no audit check failed.
+
+Status: closed.
+
+Cause (K-114): P99 checked only exact pins in `requirements.txt` and P41 checked only that the test runner was installed; no rule inspected the workflows in `KingVacua/pre-push-audit` themselves for a `requirements.txt` install step before `pytest`. K-113 was recorded with `Guard: manual` and stayed in `reports/no-automated-guard.md`.
+
+Evidence: `reports/no-automated-guard.md` named K-113 first with reason `no automated rule yet requires a test job to install requirements.txt; P99 checks the pins and P41 checks the test runner only`; no script in `scripts/` read `requirements.txt` install steps in this repository's workflows, and `scripts/check_all.py` had no rule for it.
+
+Fixed by: added `scripts/check_test_requirements.py` (rule P106) and `tests/test_test_requirements.py` with fixture `tests/fixtures/test_requirements/ci_pytest_without_requirements.yml`; wired P106 into `scripts/check_all.py`, `.github/workflows/pre-push-audit.yml` and `.github/workflows/check-workflows.yml`; added README rule and script rows, `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` notes, and a row in `reports/guard-breaks-2026-12-17.md`; updated K-113 to `Guard: P106` and regenerated `reports/no-automated-guard.md` and `docs/RUNBOOK.md`.
+
+Did not work: leaving K-113 manual; checking only that pytest is installed; skipping an unreadable or malformed workflow; weakening P41 or P99.
+
+Guard: P106 - `scripts/check_test_requirements.py` scans the workflows in `KingVacua/pre-push-audit` itself, fails a job that runs `pytest` with no earlier `requirements.txt` install step in the same job, fails loud when a workflow file cannot be read, parsed or checked, and prints 0 findings on a clean tree; `tests/test_test_requirements.py::TestRequirementsP106Test` proves the failing fixture, the passing workflow, the install-order cases, unreadable and malformed files, and `check_all` wiring.
+
+Prevention (K-114): every test job that runs `pytest` must install the repository's pinned `requirements.txt` in an earlier step in the same job (`python -m pip install -r requirements.txt`) before `pytest`, and P106 must run in the normal audit path. Never leave a numbered prevention rule manual in `reports/no-automated-guard.md` once its guard is built; delete the item only after the guard runs in `scripts/check_all.py` and the audit workflow. Run `python3 scripts/check_test_requirements.py . --repo-name KingVacua/pre-push-audit`, `python3 -m unittest tests.test_test_requirements tests.test_guard_breaks`, `python3 scripts/knowledge_check.py --write-report`, `python3 scripts/make_runbook.py`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/knowledge_check.py`, `python3 scripts/runbook_check.py`, `python3 scripts/operations_check.py` and `python3 scripts/check_doc_commands.py . --repo-name KingVacua/pre-push-audit` after changing this rule or the guard.
 
