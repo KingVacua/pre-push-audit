@@ -34,6 +34,7 @@ name: workflow checker
 on:
   push:
     branches: [main]
+  pull_request:
   schedule:
     # Twice a day at 03:23 and 15:23 UTC (21:23 and 09:23 in America/Chicago),
     # off the busy :00 minute. The twice-daily copy checks are P10, P21, P22
@@ -50,6 +51,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read   # check the repository and read-only clone the contract repos
     runs-on: ubuntu-latest
@@ -467,3 +469,26 @@ jobs:
           python3 scripts/check_missing_secrets.py . \
             --repo-name KingVacua/pre-push-audit \
             --clones clones
+
+  process-guard:
+    # Rule P88 (K-105): checks all 18 organizer repositories on the schedule
+    # and on pull requests to this repository only. Watch-only for now: it
+    # reports one line per repository and fails while findings are open.
+    if: github.event_name != 'push'
+    permissions:
+      contents: read   # read the 18 organizer repositories through the API with GET requests only
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Process guard
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: python3 scripts/process_guard.py --organizer config/organizer.json

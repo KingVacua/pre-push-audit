@@ -61,6 +61,28 @@ Method:
 | `vacua-prompt-library` | `pre-push-audit.yml` uses `github.sha` with cancel true; `ci.yml` has a ref-keyed group with `cancel-in-progress: false` (no stale-run cancel); `ci.yml` pip installs `pytest==9.2.0` (13 s, no lock file); timeouts on all jobs. | CodeQL `Analyze (python)` 44 s, `Analyze (actions)` 40 s; `test` job 26 s (pip install pytest 13 s, tests 3 s, prompt checks and `propel.py` 2 s). | `main` requires `test`, `audit`; run on push and PR; no AGENTS/CONTRIBUTING; no direct push to `main`; no repeated red runs. | 8 stale branches (oldest `chore/keepalive`, 10 d); 1 fresh Dependabot PR (#23, 2026-12-24); no deleted script names in docs. | README names `pytest -q`; no single command for every check; no runbook failure line. |
 | `vacua-site` (skipped this round) | 14 workflows; no missing concurrency; no cache; `ci.yml` runs the full suite on every push; timeouts on all jobs. | `ci.yml` `Unit tests` 504 s (the full test pass); `audit` 397 s (`Run audit gates` 384 s); `Launch rehearsal` 86 s; `Real Postgres` 63 s. | `main` requires 7 checks (`Unit tests`, `Real Postgres`, `Launch rehearsal`, `Container start`, `Signup end to end`, `Rehearsal`, `audit`); run on push and PR; no AGENTS/CONTRIBUTING; `heal-schedules.yml` pushes only to `status`; no repeated red runs. | 40 stale branches (oldest `chore/keepalive`, 10 d); 2 open PRs (#10 Dependabot 2026-12-16, another Dependabot requirements PR); README accurate; docs have a failed-job line. | No single local command; runbook failure line present. |
 
+## Round 1 verified (2026-12-25)
+
+Verified 2026-12-25 08:00-08:10 UTC: each of the 15 repositories merged in round 1 still had its P95 merge commit as `main` and the newest run on `main` for that commit was green. The three skipped repositories are not in this table; the new process guard (P88, K-105) reports their open findings.
+
+| Repo | Newest main SHA | Newest run on `main` | Result |
+| --- | --- | --- | --- |
+| `ApollyonCore` | `22189e476ea13340194b5601948c844b8362e77f` | push (`pre-push audit`) | success |
+| `Helios` | `6c0bc26b79dd0b1ef89dc065657dec87aa11cc94` | push | success |
+| `Orca` | `f08017d092e9b98dd03836734f350adbbf7847cc` | workflow_dispatch (`self-check`) | success |
+| `StepOne` | `f4b30b3068840e9950ae9a4e61c3e9dbfcf26a27` | push | success |
+| `Stocks-Financial` | `585773ed42e00f64c7b81d0061ec3628fc0739c8` | workflow_dispatch (heal) | success |
+| `VacuaInterval-Canon` | `a48c99733c8349132aa8bbe4ebf54bdc523985eb` | push (`ci`) | success |
+| `VacuaInterval-GraphicNovel` | `fa891b85d803f8ed1e32cd4671bbc4d9453307ac` | dynamic CodeQL (push) | success |
+| `apollyon-core` | `bd4b4c3fcddf49dd143a6c72009c526a066953f9` | push (`ci`) | success |
+| `automations` | `ff6085902ac641069575f0115b7ffaccfed475aa` | push (`events`) | success |
+| `db-hygiene-audit` | `f0683abefac831c1a7f7ad2337123caf869b6b1a` | dynamic CodeQL (push) | success |
+| `my-device` | `e20a232c193a985190a55f6d8b7d3f4685d214be` | push (`workflow-check`) | success |
+| `pre-push-audit` | `0591deb86eb060e304138f99fc6f63078235c24a` | workflow_dispatch (`schedule health`) | success |
+| `vacua-bridge` | `aaa35d6ac1014630112f1d4ee237c2b2b02014a3` | push | success |
+| `vacua-inbox` | `a80fba155de7c3a9732898e3988a4e7b1217a268` | push | success |
+| `vacua-prompt-library` | `587990c47206921b5a2121a7cd20c3d26e23441f` | dynamic CodeQL (push) | success |
+
 ## Skips and items for Jermont
 
 Skipped by instruction (owner chats mid-piece): `vacua-site`, `VacuaInterval` (book repo), `VacuaInterval-RiftWardens` (Unacceptable Online).
@@ -69,12 +91,10 @@ Not changed because they need Jermont's word:
 
 - Delete stale branches (267 branches older than 7 days, listed per repository in the table). `pre-push-audit` has 10 merged branches left behind.
 - Close or merge old pull requests: Helios #4, Stocks-Financial #9, VacuaInterval #46 and #47, VacuaInterval-RiftWardens #30 and #48, apollyon-core #1, vacua-site #10 and its requirements PR.
-- Fix the remaining direct-to-`main` writers outside this round's brief:
-  `VacuaInterval-Canon/.github/workflows/canon-index.yml` (`HEAD:main` on push to
-  `main`), `VacuaInterval-GraphicNovel/.github/workflows/status.yml` (`git push` to
-  the checked-out branch on push to `main`), and the manual
-  `pre-push-audit` jobs `customer-intake.yml`, `customer-monthly.yml`,
-  `customer-onboard.yml` and `customer-scan.yml` (`HEAD:main`).
+- Fix the remaining direct-to-`main` writers outside this round's brief, in priority order (not changed):
+  1. `VacuaInterval-Canon/.github/workflows/canon-index.yml` (`HEAD:main` on push to `main`): protected `main` refuses the push with GH006, so the canon index stops updating after a source change and the job goes red until someone regenerates it by hand.
+  2. `VacuaInterval-GraphicNovel/.github/workflows/status.yml` (bare `git push` on push to `main`): protected `main` refuses the `docs/STATUS.md` commit with GH006, so the status page stays stale and the `status` job goes red on every push to `main`.
+  3. `pre-push-audit` manual jobs `customer-intake.yml`, `customer-monthly.yml`, `customer-onboard.yml` and `customer-scan.yml` (`HEAD:main`): protected `main` refuses the customer folder or report commit with GH006, so intake, onboarding, monthly reports and scans fail and no customer data lands.
 - `VacuaInterval` still has three book workflows with no concurrency group and
   seven jobs with no timeout; `VacuaInterval-RiftWardens` README names the old
   `tools/take_shots.sh` path.
