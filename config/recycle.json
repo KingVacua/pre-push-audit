@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "purpose": "Repositories swept once a week by scripts/stale_recycler.py (P98, K-107). Nothing is deleted.",
+  "branch_stale_days": 30,
+  "branch_report_days": 7,
+  "pr_inactive_days": 14,
+  "repositories": [
+    {"repo": "KingVacua/pre-push-audit", "read_only": false, "write_path": true},
+    {"repo": "KingVacua/vacua-site", "read_only": true, "frozen": true},
+    {"repo": "KingVacua/VacuaInterval", "read_only": true, "frozen": true},
+    {"repo": "KingVacua/VacuaInterval-RiftWardens", "read_only": true, "frozen": true},
+    {"repo": "KingVacua/VacuaInterval-Canon", "read_only": true, "frozen": true},
+    {"repo": "KingVacua/VacuaInterval-GraphicNovel", "read_only": true, "frozen": true},
+    {"repo": "KingVacua/ApollyonCore", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/Helios", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/Orca", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/StepOne", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/Stocks-Financial", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/apollyon-core", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/automations", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/db-hygiene-audit", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/my-device", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/vacua-bridge", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/vacua-inbox", "read_only": false, "write_path": false},
+    {"repo": "KingVacua/vacua-prompt-library", "read_only": false, "write_path": false}
+  ]
+}
