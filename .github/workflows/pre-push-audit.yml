@@ -38,6 +38,9 @@ jobs:
       - name: Check time fragility
         run: python3 scripts/check_time_fragility.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check test requirements
+        run: python3 scripts/check_test_requirements.py . --repo-name KingVacua/pre-push-audit
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 
