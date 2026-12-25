@@ -13,7 +13,7 @@
     {"repository": "KingVacua/VacuaInterval-RiftWardens", "enabled": false, "host": "github"},
     {"repository": "KingVacua/apollyon-core", "enabled": false, "host": "github"},
     {"repository": "KingVacua/automations", "enabled": false, "host": "github"},
-    {"repository": "KingVacua/db-hygiene-audit", "enabled": false, "host": "github"},
+    {"repository": "KingVacua/db-hygiene-audit", "enabled": true, "host": "github"},
     {"repository": "KingVacua/my-device", "enabled": false, "host": "github"},
     {"repository": "KingVacua/pre-push-audit", "enabled": true, "host": "github"},
     {"repository": "KingVacua/vacua-bridge", "enabled": false, "host": "github"},
