@@ -566,7 +566,7 @@ class GitHubClient:
         return body
 
     def graphql(self, query, variables):
-        url = self.base + "/graphql" if self.base.endswith("api.github.com") else self.base + "/graphql"
+        url = self.base.rstrip("/") + "/graphql"
         result = self.request("POST", url, {"query": query, "variables": variables})
         if isinstance(result, dict) and result.get("errors"):
             raise RecycleError("GraphQL error: %s" % redact(str(result["errors"])[:160]))
