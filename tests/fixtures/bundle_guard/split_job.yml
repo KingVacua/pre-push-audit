@@ -1,0 +1,46 @@
+# Purpose: Build a bundle in one job and fetch it in another.
+# State: live
+name: split bundle jobs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the bundle
+        run: |
+          set -Eeuo pipefail
+          if ! compgen -G "p50-parts/part-*" > /dev/null; then
+            echo "No bundle part files found." >&2
+            exit 1
+          fi
+          for f in p50-parts/part-*; do tail -n +2 "$f"; done | base64 -d > /tmp/p50.bundle
+          if [ ! -s /tmp/p50.bundle ]; then
+            echo "Decoded bundle is empty." >&2
+            exit 1
+          fi
+  apply:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the bundle
+        run: |
+          set -Eeuo pipefail
+          git bundle verify /tmp/p50.bundle
+          git fetch /tmp/p50.bundle refs/heads/fix/example:refs/heads/source-example

@@ -1,0 +1,19 @@
+# Purpose: Build fixture without a git bundle.
+# State: live
+name: build fixture
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Build
+        run: echo build ok
