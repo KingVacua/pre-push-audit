@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-25T05:11:10Z",
+  "changed_at": "2026-12-25T07:07:46Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,45 +10,45 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "self-check",
-        "sha": "dd5433b",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-25T05:10:54Z"
+        "workflow": "live breaks",
+        "sha": "bf3ec7d",
+        "conclusion": "queued",
+        "started_at": "2026-12-25T07:07:41Z"
       },
       "late": [
         {
-          "workflow": "money watchdog",
-          "file": "money-watchdog.yml",
+          "workflow": "security alert guard",
+          "file": "alert-guard.yml",
           "last": null,
           "reason": "no run on main"
         },
         {
-          "workflow": "repository organizer report",
-          "file": "organizer-report.yml",
+          "workflow": "workflow checker",
+          "file": "check-workflows.yml",
           "last": null,
           "reason": "no run on main"
         },
         {
-          "workflow": "owner dues",
-          "file": "owner-dues.yml",
+          "workflow": "pr preflight",
+          "file": "pr-preflight.yml",
           "last": null,
           "reason": "no run on main"
         },
         {
-          "workflow": "red runs audit",
-          "file": "red-runs.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "schedule health",
-          "file": "schedule-health.yml",
+          "workflow": "pre-push audit",
+          "file": "pre-push-audit.yml",
           "last": null,
           "reason": "no run on main"
         },
         {
           "workflow": "schedule-reliability",
           "file": "schedule-reliability.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "site payload drift",
+          "file": "site-payload-drift.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -64,32 +64,37 @@
           "workflow": "flake ledger",
           "run_id": 51697390424,
           "conclusion": "failure"
+        },
+        {
+          "workflow": "schedule health",
+          "run_id": 51729886100,
+          "conclusion": "failure"
         }
       ],
       "healed": [
         {
-          "workflow": "flake ledger",
-          "action": "rerun",
-          "run_id": 51697390424
-        },
-        {
-          "workflow": "money watchdog",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "repository organizer report",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "owner dues",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "red runs audit",
-          "action": "dispatch"
-        },
-        {
           "workflow": "schedule health",
+          "action": "rerun",
+          "run_id": 51729886100
+        },
+        {
+          "workflow": "security alert guard",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "workflow checker",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "pr preflight",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "pre-push audit",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "schedule-reliability",
           "action": "dispatch"
         }
       ],
@@ -97,9 +102,13 @@
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-25T05:11:10Z",
+      "checked_at": "2026-12-25T07:07:46Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
