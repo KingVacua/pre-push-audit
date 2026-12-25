@@ -1,0 +1,35 @@
+# Purpose: Apply a branch from git bundle parts.
+# State: live
+name: apply bundle fixture
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Rebuild verify and fetch the bundle
+        run: |
+          set -Eeuo pipefail
+          if ! compgen -G "p50-parts/part-*" > /dev/null; then
+            echo "No bundle part files found in p50-parts/part-*." >&2
+            exit 1
+          fi
+          for f in p50-parts/part-*; do tail -n +2 "$f"; done | base64 -d > /tmp/p50.bundle
+          if [ ! -s /tmp/p50.bundle ]; then
+            echo "Decoded bundle /tmp/p50.bundle is empty." >&2
+            exit 1
+          fi
+          git bundle verify /tmp/p50.bundle
+          git fetch /tmp/p50.bundle refs/heads/fix/example:refs/heads/source-example
