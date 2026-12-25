@@ -1,0 +1,183 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-25",
+  "summary": {
+    "repositories_read": 1,
+    "repositories_off": 17,
+    "findings": 8
+  },
+  "repositories": [
+    {
+      "repository": "KingVacua/ApollyonCore",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/ApollyonCore: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/Helios",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/Helios: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/Orca",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/Orca: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/StepOne",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/StepOne: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/Stocks-Financial",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/Stocks-Financial: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/VacuaInterval",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/VacuaInterval-Canon",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval-Canon: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/VacuaInterval-GraphicNovel",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval-GraphicNovel: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/VacuaInterval-RiftWardens",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval-RiftWardens: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/apollyon-core",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/apollyon-core: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/automations",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/automations: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/db-hygiene-audit",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/db-hygiene-audit: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/my-device",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/my-device: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/pre-push-audit",
+      "host": "github",
+      "state": "on",
+      "findings": 8,
+      "lines": [
+        "KingVacua/pre-push-audit: on - dry run report; no changes written.",
+        "  host: github",
+        "  labels to add: none",
+        "  issues with no label: #66, #89, #103, #134, #194, #202",
+        "  quiet issues (30 days or more): none",
+        "  quiet branches (30 days or more): none",
+        "  missing templates: issue template, pull request template",
+        "  missing plain README: no",
+        "  README how to run section: present",
+        "  top-level files with no clear place: none"
+      ]
+    },
+    {
+      "repository": "KingVacua/vacua-bridge",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-bridge: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/vacua-inbox",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-inbox: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/vacua-prompt-library",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-prompt-library: off - repository switch is off; nothing to do."
+      ]
+    },
+    {
+      "repository": "KingVacua/vacua-site",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-site: off - repository switch is off; nothing to do."
+      ]
+    }
+  ],
+  "guard_lines": []
+}
