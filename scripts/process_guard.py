@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check the process rules in every repository of config/organizer.json (P88/P99, K-105/K-108).
+"""Check the process rules in every repository of config/organizer.json (P88/P99, K-105/K-110).
 
 For every repository in the organizer list (all 18, including a repository
 that is switched off), the guard reads the default branch through the GitHub
-API with GET requests only and checks four rules:
+API with GET requests only and checks five rules:
 
 1. Every workflow file in `.github/workflows/` has a `concurrency:` group,
    except a deploy or release workflow (the file name or the workflow name
@@ -19,6 +19,9 @@ API with GET requests only and checks four rules:
    `customers-watch.yml` and `customer-trial.yml`). A push with a branch
    variable in the refspec (`$branch`) is dynamic and is skipped; a bare
    `git push` or a push of `HEAD` targets the default branch.
+5. Every workflow with a `schedule:` trigger also declares
+   `workflow_dispatch`, so the repository's self-check can dispatch it and a
+   person can run it by hand (P88, K-110).
 
 The guard prints one line per repository, then `ok (N repos)` when every
 repository is clean. It exits 1 on any finding and 2 when the check itself
@@ -207,6 +210,18 @@ def missing_timeouts(data):
     return missing
 
 
+def workflow_events(data):
+    """Return the trigger names of a parsed workflow."""
+    triggers = data.get("on") if isinstance(data, dict) else None
+    if isinstance(triggers, str):
+        return {triggers}
+    if isinstance(triggers, list):
+        return {item for item in triggers if isinstance(item, str)}
+    if isinstance(triggers, dict):
+        return set(triggers)
+    return set()
+
+
 def unpinned_requirements(text):
     """Return P99 findings for unpinned or ranged lines in requirements.txt."""
     findings = []
@@ -387,6 +402,11 @@ def check_repo(repo, token, api_url=DEFAULT_API, fetch=None):
         for job_id in missing_timeouts(data):
             findings.append(
                 'missing timeout-minutes: %s job "%s"' % (path, job_id)
+            )
+        events = workflow_events(data)
+        if "schedule" in events and "workflow_dispatch" not in events:
+            findings.append(
+                "scheduled workflow has no workflow_dispatch trigger: %s" % path
             )
         if repo == CUSTOMER_WRITER_REPO and filename in KNOWN_CUSTOMER_WRITERS:
             continue

@@ -152,6 +152,7 @@ PUSH_DYNAMIC_WORKFLOW = """name: report
 on:
   schedule:
     - cron: '11 4 * * 2'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -162,6 +163,40 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: git push --quiet origin "HEAD:refs/heads/$branch"
+"""
+
+
+SCHEDULE_ONLY_WORKFLOW = """name: stale recycler
+on:
+  schedule:
+    - cron: '0 5 * * 1'
+permissions: {}
+concurrency:
+  group: stale-recycler-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  recycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - run: echo ok
+"""
+
+SCHEDULE_DISPATCH_WORKFLOW = """name: stale recycler
+on:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: stale-recycler-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  recycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - run: echo ok
 """
 
 
@@ -444,6 +479,24 @@ class ProcessGuardTest(unittest.TestCase):
         files = clean_files()
         files["requirements.txt"] = "fastapi>=0.1\n"
         code, lines, _fetch = self.run_guard({"KingVacua/vacua-site": {"files": files}})
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[-1], "ok (1 repos)")
+
+    def test_schedule_without_workflow_dispatch_fails(self):
+        files = clean_files()
+        files[".github/workflows/stale-recycler.yml"] = SCHEDULE_ONLY_WORKFLOW
+        code, lines, _fetch = self.run_guard({REPO: {"files": files}})
+        self.assertEqual(code, 1, lines)
+        self.assertIn(
+            "scheduled workflow has no workflow_dispatch trigger: "
+            ".github/workflows/stale-recycler.yml",
+            lines[0],
+        )
+
+    def test_schedule_with_workflow_dispatch_passes(self):
+        files = clean_files()
+        files[".github/workflows/stale-recycler.yml"] = SCHEDULE_DISPATCH_WORKFLOW
+        code, lines, _fetch = self.run_guard({REPO: {"files": files}})
         self.assertEqual(code, 0, lines)
         self.assertEqual(lines[-1], "ok (1 repos)")
 
