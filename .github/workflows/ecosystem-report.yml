@@ -2,10 +2,13 @@
 # State: live
 # Reads each repo's newest main run, failed runs in the last 7 days, P24 and
 # P25 findings, open Dependabot pull requests and late scheduled workflows.
-# It writes status/ecosystem-report.md and status/ecosystem-report.json and
-# commits them to main. After the report, it opens one issue in each repo where
-# a workflow failed on main two or more times in the last 7 days. A repo that
-# cannot be read is marked "not read" with the reason, and the rest still runs.
+# It writes status/ecosystem-report.md and status/ecosystem-report.json to a
+# dated report branch, opens one pull request and merges it only when every
+# check passed (scripts/organizer_report_merge.py --kind ecosystem-report). It
+# never pushes to main and never merges a red pull request. After the report,
+# it opens one issue in each repo where a workflow failed on main two or more
+# times in the last 7 days. A repo that cannot be read is marked "not read"
+# with the reason, and the rest still runs.
 name: ecosystem report
 
 on:
@@ -17,8 +20,8 @@ on:
 
 permissions: {}
 
-# One run at a time, in the same group as the other writer to main
-# (self-check and uptime). A second run waits, so the commits never race.
+# One run at a time, in the same group as the other report writers, so two
+# report pull requests never race.
 concurrency:
   group: status-writers-main
   cancel-in-progress: false
@@ -37,10 +40,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      actions: read       # read workflow runs
-      contents: write     # commit the two report files
-      issues: write       # open issues for repeat failures
-      pull-requests: read # count open Dependabot pull requests
+      actions: write       # read workflow runs and approve the report PR runs
+      checks: read         # read check runs on the report pull request
+      contents: write      # commit the two report files to the PR branch
+      issues: write        # open issues for repeat failures
+      pull-requests: write # open and merge the report pull request
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -49,18 +53,26 @@ jobs:
       - name: Build the report
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
+        run: |-
           set -Eeuo pipefail
           python3 scripts/ecosystem_report.py \
             --contract contract/contract.json \
             --out-md "$ECOSYSTEM_REPORT_MD" \
             --out-json "$ECOSYSTEM_REPORT_JSON"
 
-      - name: Commit the report when it changed
+      - name: Open the report pull request and merge it on green
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |-
           set -Eeuo pipefail
+          date="$(date -u +%Y-%m-%d)"
+          branch="ecosystem-report-$date"
+          git checkout -B "$branch"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            git fetch --quiet origin "$branch"
+            git reset --hard --quiet FETCH_HEAD
+          fi
           git add -- "$ECOSYSTEM_REPORT_MD" "$ECOSYSTEM_REPORT_JSON"
           if git diff --cached --quiet; then
             echo "No change to the ecosystem report."
@@ -70,41 +82,28 @@ jobs:
           # The token reaches git through a local config file, never argv.
           git config --local http.https://github.com/.extraheader \
             "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          # The self-check or uptime heartbeat may have pushed first; take its
-          # commit before pushing.
-          git pull --rebase --quiet origin main
-          if git push --quiet origin HEAD:main; then
-            echo "Report pushed."
-          else
-            # Main moved while this job ran. Re-sync with main, keep this run's
-            # report, and try once more.
-            echo "Push rejected; re-syncing with origin/main and retrying once."
-            cp "$ECOSYSTEM_REPORT_MD" "$RUNNER_TEMP/ecosystem-report.md"
-            cp "$ECOSYSTEM_REPORT_JSON" "$RUNNER_TEMP/ecosystem-report.json"
-            git fetch --quiet origin main
-            git reset --hard --quiet origin/main
-            mkdir -p "$(dirname "$ECOSYSTEM_REPORT_MD")" "$(dirname "$ECOSYSTEM_REPORT_JSON")"
-            cp "$RUNNER_TEMP/ecosystem-report.md" "$ECOSYSTEM_REPORT_MD"
-            cp "$RUNNER_TEMP/ecosystem-report.json" "$ECOSYSTEM_REPORT_JSON"
-            git add -- "$ECOSYSTEM_REPORT_MD" "$ECOSYSTEM_REPORT_JSON"
-            if git diff --cached --quiet; then
-              echo "The report on main is already current."
-            else
-              git commit -q -m "ecosystem-report: refresh the weekly report"
-              if ! git push --quiet origin HEAD:main; then
-                echo "::error title=Report not written::The ecosystem report could not be pushed to main after one retry."
-                git config --local --unset http.https://github.com/.extraheader
-                exit 1
-              fi
-              echo "Report pushed on the second try."
-            fi
-          fi
+          git push --quiet origin "HEAD:refs/heads/$branch"
           git config --local --unset http.https://github.com/.extraheader
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
+            gh pr create --base main --head "$branch" \
+              --title "Weekly ecosystem report for $date" \
+              --body "Weekly ecosystem report for $date: status/ecosystem-report.md and status/ecosystem-report.json. Merge on green, never red. <!-- ecosystem-report:auto-merge -->"
+          else
+            echo "The ecosystem report pull request is already open."
+          fi
+          pr="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$pr" ]; then
+            echo "The report pull request number could not be read." >&2
+            exit 1
+          fi
+          python3 scripts/organizer_report_merge.py --kind ecosystem-report \
+            --repo "$GITHUB_REPOSITORY" --pr "$pr" --branch "$branch" \
+            --timeout 600 --interval 10
 
       - name: Open issues for repeat failures
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
+        run: |-
           set -Eeuo pipefail
           python3 scripts/open_repeat_issues.py \
             --contract contract/contract.json \

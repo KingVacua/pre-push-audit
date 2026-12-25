@@ -3,7 +3,10 @@
 # Reads the newest completed main runs and failing job logs for every repo in
 # the contract, appends same-commit red-then-green flakes to
 # plans/knowledge/flakes.json, and keeps one issue updated in place when a test
-# flaked twice or more in the last 30 days. It never changes the nightly checker.
+# flaked twice or more in the last 30 days. The ledger change goes to a dated
+# report branch, opens one pull request and merges only when every check passed
+# (scripts/organizer_report_merge.py --kind flake-ledger). It never pushes to
+# main and never changes the nightly checker.
 name: flake ledger
 
 on:
@@ -16,8 +19,8 @@ on:
 
 permissions: {}
 
-# One run at a time, in the same group as the other writer to main. A second
-# run waits, so the commits never race.
+# One run at a time, in the same group as the other report writers. A second
+# run waits, so two ledger pull requests never race.
 concurrency:
   group: status-writers-main
   cancel-in-progress: false
@@ -35,9 +38,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      actions: read       # read workflow runs and job logs
-      contents: write     # commit plans/knowledge/flakes.json
-      issues: write       # create or update one flake issue
+      actions: write       # read runs and logs and approve the report PR runs
+      checks: read         # read check runs on the report pull request
+      contents: write      # commit plans/knowledge/flakes.json to the PR branch
+      issues: write        # create or update one flake issue
+      pull-requests: write # open and merge the report pull request
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,11 +58,19 @@ jobs:
             --contract contract/contract.json \
             --ledger "$FLAKE_LEDGER"
 
-      - name: Commit the flake ledger when it changed
+      - name: Open the report pull request and merge it on green
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |-
           set -Eeuo pipefail
+          date="$(date -u +%Y-%m-%d)"
+          branch="flake-ledger-$date"
+          git checkout -B "$branch"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            git fetch --quiet origin "$branch"
+            git reset --hard --quiet FETCH_HEAD
+          fi
           git add -- "$FLAKE_LEDGER"
           if git diff --cached --quiet; then
             echo "No change to the flake ledger."
@@ -67,30 +80,20 @@ jobs:
           # The token reaches git through a local config file, never argv.
           git config --local http.https://github.com/.extraheader \
             "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          # Another status writer may have pushed first; take its commit before pushing.
-          git pull --rebase --quiet origin main
-          if git push --quiet origin HEAD:main; then
-            echo "Flake ledger pushed."
-          else
-            # Main moved while this job ran. Re-sync with main, keep this run's
-            # ledger, and try once more.
-            echo "Push rejected; re-syncing with origin/main and retrying once."
-            cp "$FLAKE_LEDGER" "$RUNNER_TEMP/flakes.json"
-            git fetch --quiet origin main
-            git reset --hard --quiet origin/main
-            mkdir -p "$(dirname "$FLAKE_LEDGER")"
-            cp "$RUNNER_TEMP/flakes.json" "$FLAKE_LEDGER"
-            git add -- "$FLAKE_LEDGER"
-            if git diff --cached --quiet; then
-              echo "The flake ledger on main is already current."
-            else
-              git commit -q -m "flake-ledger: record new flakes"
-              if ! git push --quiet origin HEAD:main; then
-                echo "::error title=Flake ledger not written::The flake ledger could not be pushed to main after one retry."
-                git config --local --unset http.https://github.com/.extraheader
-                exit 1
-              fi
-              echo "Flake ledger pushed on the second try."
-            fi
-          fi
+          git push --quiet origin "HEAD:refs/heads/$branch"
           git config --local --unset http.https://github.com/.extraheader
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
+            gh pr create --base main --head "$branch" \
+              --title "Weekly flake ledger update for $date" \
+              --body "Weekly flake ledger update for $date: plans/knowledge/flakes.json. Merge on green, never red. <!-- flake-ledger:auto-merge -->"
+          else
+            echo "The flake ledger pull request is already open."
+          fi
+          pr="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$pr" ]; then
+            echo "The flake ledger pull request number could not be read." >&2
+            exit 1
+          fi
+          python3 scripts/organizer_report_merge.py --kind flake-ledger \
+            --repo "$GITHUB_REPOSITORY" --pr "$pr" --branch "$branch" \
+            --timeout 600 --interval 10

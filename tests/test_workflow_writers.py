@@ -228,5 +228,43 @@ jobs:
         self.assertEqual(main_writer_findings(text, "sample.yml"), [])
 
 
+class ReportWriterPullRequestTests(unittest.TestCase):
+    """K-103: the three scheduled report writers never push to main or status."""
+
+    WRITERS = (
+        ("customers-watch.yml", "customers-watch"),
+        ("ecosystem-report.yml", "ecosystem-report"),
+        ("flake-ledger.yml", "flake-ledger"),
+    )
+
+    def test_report_writers_open_a_pull_request_and_merge_only_on_green(self):
+        for filename, kind in self.WRITERS:
+            path = os.path.join(ROOT, ".github", "workflows", filename)
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertNotIn("HEAD:main", text, filename)
+            self.assertNotIn("HEAD:status", text, filename)
+            self.assertIn('git push --quiet origin "HEAD:refs/heads/$branch"', text, filename)
+            self.assertIn("gh pr create", text, filename)
+            self.assertIn(
+                "scripts/organizer_report_merge.py --kind %s" % kind, text, filename
+            )
+            self.assertEqual(main_writer_findings(text, filename), [])
+
+    def test_pre_push_audit_cancels_only_pull_request_runs(self):
+        path = os.path.join(ROOT, ".github", "workflows", "pre-push-audit.yml")
+        with open(path, encoding="utf-8") as handle:
+            doc = load_yaml(handle.read())
+        block = doc.data.get("concurrency")
+        self.assertIsInstance(block, dict)
+        self.assertEqual(
+            _group(block), "${{ github.workflow }}-${{ github.ref }}"
+        )
+        self.assertEqual(
+            str(block.get("cancel-in-progress") or "").strip(),
+            "${{ github.event_name == 'pull_request' }}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -262,5 +262,55 @@ class QuietDayWorkflowTest(unittest.TestCase):
             )
 
 
+class ReportKindTests(unittest.TestCase):
+    """K-103: each report kind has its own strict branch, title and marker."""
+
+    def test_group_report_pr_merges_only_for_its_own_kind(self):
+        pr = report_pr(
+            title="Monthly customer reports for 2026-12-25",
+            body="Report. <!-- customers-watch:auto-merge -->",
+            head={"ref": "customers-watch-2026-12-25", "sha": HEAD_SHA},
+        )
+        self.assertFalse(merge.is_organizer_report_pr(pr))
+        self.assertFalse(merge.is_report_pr(pr, kind="flake-ledger"))
+        self.assertTrue(
+            merge.is_report_pr(pr, "customers-watch-2026-12-25", kind="customers-watch")
+        )
+        api = FakeApi(pr=pr, checks=[check("audit")])
+        lines = []
+        code = merge.main(
+            [
+                "--repo", REPO, "--pr", "301", "--branch", "customers-watch-2026-12-25",
+                "--kind", "customers-watch", "--timeout", "30",
+            ],
+            api_call=api,
+            sleep=lambda _seconds: None,
+            out=lines.append,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(api.merges), 1)
+
+    def test_other_kind_matrix_row_is_not_merged(self):
+        pr = report_pr(
+            title="Weekly ecosystem report for 2026-12-25",
+            body="Report. <!-- ecosystem-report:auto-merge -->",
+            head={"ref": "ecosystem-report-2026-12-25", "sha": HEAD_SHA},
+        )
+        api = FakeApi(pr=pr)
+        lines = []
+        code = merge.main(
+            [
+                "--repo", REPO, "--pr", "301", "--branch", "ecosystem-report-2026-12-25",
+                "--kind", "flake-ledger", "--timeout", "30",
+            ],
+            api_call=api,
+            sleep=lambda _seconds: None,
+            out=lines.append,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(api.merges, [])
+        self.assertTrue(any("not a" in line for line in lines))
+
+
 if __name__ == "__main__":
     unittest.main()
