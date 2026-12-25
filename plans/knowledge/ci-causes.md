@@ -1988,3 +1988,44 @@ Did not work: retrying the workflow on the old host code; reading branch commits
 Guard: manual - `tests/test_repo_organizer.py::OnReportTest.test_branch_names_with_slashes_are_url_encoded` requires the encoded `/commits?sha=...&per_page=1` URL and rejects any other URL, `tests/test_repo_organizer.py::ShippedSettingsTest.test_shipped_settings_turn_on_only_the_pilot_repository` requires only the pilot repository on, and `tests/test_repo_organizer_report.py::WorkflowRulesTest.test_workflow_prints_the_report_error_when_the_report_command_fails` requires the captured output print before exiting 2.
 
 Prevention (K-102): for any GitHub host lookup, read branch commits from `GET /repos/{owner}/{repo}/commits?sha=<branch>&per_page=1` and URL-encode the branch name with `urllib.parse.quote(name, safe="")`; never assume `/commits/{branch}` returns a list. In a workflow, never put a command whose error line must be seen inside a bare `$(...)` under `set -e`: capture it with `if ! output=$(...); then printf '%s\n' "$output"; exit 2; fi` and test that print path. Keep a fake-transport test that raises on unexpected URLs and includes a branch with `/`, `#` and `+` so wrong endpoints or raw path segments fail in CI, and run the real pilot workflow after any change. Before merging the report, the merge script must see every check green; never merge a red pull request and never weaken a check. Run `python3 -m unittest tests.test_repo_organizer tests.test_repo_organizer_report tests.test_repo_organizer_report_merge tests.test_guard_breaks`, `python3 scripts/knowledge_check.py`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/operations_check.py` and `python3 scripts/runbook_check.py` after changing the organizer host, its workflow or this rule.
+
+## 2026-12-25 - three scheduled report writers pushed straight to protected main (K-103) - pre-push-audit
+
+Seen: 2026-12-25.
+
+Symptom: `customers-watch.yml`, `ecosystem-report.yml` and `flake-ledger.yml` ran `git push --quiet origin HEAD:main` from a schedule. `main` is protected and requires `audit` and `Render the template and compare`, and a `GITHUB_TOKEN` push cannot satisfy required checks on its own new commit, so the first report that changed would be refused with GH006. The push also bypassed the pull request rule every other change follows.
+
+Status: closed.
+
+Cause (K-103): the three writers were written before `main` gained protection, on the model of the old status writers. K-98 moved the self-check, heal and heartbeat snapshots to the `status` branch, and K-101 moved the Orca heartbeat, but these three scheduled report workflows still committed straight to `main`. No test failed because `tests/test_workflow_writers.py` (P29) only checks that a scheduled writer to `main` or `status` uses the shared group and a second try; it did not fail on the write to `main` itself.
+
+Evidence: `tests/test_workflow_writers.py` passed on the old workflows; the yaml read from the three files on 2026-12-25 showed `git push --quiet origin HEAD:main` and `contents: write` only; GitHub branch protection for `main` showed `enforce: non_admins` and the two required checks.
+
+Fixed by: each writer now writes the same files to a dated report branch (`customers-watch-YYYY-MM-DD`, `ecosystem-report-YYYY-MM-DD`, `flake-ledger-YYYY-MM-DD`), reuses that branch when it already exists, opens one pull request with `gh pr create` and merges only when every check run passed through `scripts/organizer_report_merge.py --kind <kind>`. `organizer_report_merge.py` gained a `--kind` profile table with a strict branch pattern, title prefix and body marker per report kind; the default `organizer` kind is unchanged. Job permissions gained `actions: write`, `checks: read` and `pull-requests: write`; the jobs keep `group: status-writers-main` and `cancel-in-progress: false`. `docs/OPERATIONS.md`, `README.md` and `tests/test_workflow_writers.py` were updated.
+
+Did not work: changing branch protection, adding a bypass or a secret, keeping the direct `HEAD:main` push and adding a second try, or opening a pull request without approving its own `action_required` runs (a `GITHUB_TOKEN` pull request does not start its checks until approved).
+
+Guard: P29 - `tests/test_workflow_writers.py` fails when `customers-watch.yml`, `ecosystem-report.yml` or `flake-ledger.yml` contains `HEAD:main` or `HEAD:status`, and requires each to push to a dated report branch, open a pull request and call `scripts/organizer_report_merge.py --kind <kind>`; `tests/test_repo_organizer_report_merge.py` locks each profile to its own branch, title and marker.
+
+Prevention (K-103): a scheduled writer must never push to `main` or the `status` branch; it writes a dated branch, opens one pull request with a body marker and merges only when every check run passed. Never weaken branch protection or a required check to make a bot push pass. Run `python3 -m unittest tests.test_workflow_writers tests.test_repo_organizer_report_merge`, `python3 scripts/check_workflows.py . --repo-name KingVacua/pre-push-audit`, `python3 scripts/operations_check.py`, `python3 scripts/knowledge_check.py` and `python3 scripts/runbook_check.py` after changing a report writer.
+
+## 2026-12-25 - concurrency group keyed on the commit id cancelled nothing (K-104) - pre-push-audit
+
+Seen: 2026-12-25.
+
+Symptom: workflows with `group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}` and `cancel-in-progress: true` kept every stale run burning minutes after a new push, because each new commit made a new group. The P95 survey found the same shape in 24 workflows across 15 repositories.
+
+Status: closed.
+
+Cause (K-104): P74 (K-90) requires a commit id in a ref-keyed group when `cancel-in-progress` is true, so that a duplicate run for the same commit cannot cancel the attempt that matters. That guard stopped a same-commit cancel but left `cancel-in-progress: true` on a group no other commit can join, so nothing ever cancels. The old shape passed P13 and P74 and looked like cancellation was configured.
+
+Evidence: `docs/repo-process-audit.md` lists the 24 workflows; `scripts/check_workflows.py` and `scripts/check_run_cancellation.py` accept both shapes; the workflow in `pre-push-audit.yml` on 2026-12-25 had the sha group with `cancel-in-progress: true`.
+
+Fixed by: `pre-push-audit.yml` now uses `group: ${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`: a new pull request push cancels the stale run on the same ref, and a push to `main` or a schedule never cancels a run. `tests/test_workflow_writers.py` locks this shape for this repository.
+
+Did not work: changing only the group without changing `cancel-in-progress` (P13 and P74 fail or the main run is cancelled), or cancelling on every event (a push to `main` would lose its audit result).
+
+Guard: P74 - `check_run_cancellation.py` still fails any `cancel-in-progress: true` on a ref-keyed group without a commit id, P13 still fails a writing job that cancels a run, and `tests/test_workflow_writers.py` fails when `pre-push-audit.yml` uses the sha group or cancels more than `pull_request`.
+
+Prevention (K-104): cancel stale runs with `group: ${{ github.workflow }}-${{ github.ref }}` and `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` on a read-only job; never put `github.sha` in the group together with `cancel-in-progress: true`, and never cancel a required check on `main`. Run `python3 scripts/check_workflows.py . --repo-name KingVacua/pre-push-audit`, `python3 scripts/check_run_cancellation.py .`, `python3 -m unittest tests.test_workflow_writers` and `python3 scripts/knowledge_check.py` after changing a concurrency block.
+

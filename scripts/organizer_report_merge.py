@@ -41,6 +41,36 @@ NOT_REPORT_LINE = (
 BRANCH_RE = re.compile(r"^organizer-report-\d{4}-\d{2}-\d{2}$")
 TITLE_PREFIX = "Repository Organizer daily report for "
 BODY_MARKER = "<!-- organizer-report:auto-merge -->"
+
+# Each scheduled report writer opens a dated branch and a pull request with its
+# own branch prefix, title prefix and body marker. The merge path accepts only
+# the exact shape of the kind it was asked to merge.
+PROFILES = {
+    "organizer": {
+        "name": "organizer report",
+        "branch_re": BRANCH_RE,
+        "title_prefix": TITLE_PREFIX,
+        "marker": BODY_MARKER,
+    },
+    "customers-watch": {
+        "name": "customers watch report",
+        "branch_re": re.compile(r"^customers-watch-\d{4}-\d{2}-\d{2}$"),
+        "title_prefix": "Monthly customer reports for ",
+        "marker": "<!-- customers-watch:auto-merge -->",
+    },
+    "flake-ledger": {
+        "name": "flake ledger report",
+        "branch_re": re.compile(r"^flake-ledger-\d{4}-\d{2}-\d{2}$"),
+        "title_prefix": "Weekly flake ledger update for ",
+        "marker": "<!-- flake-ledger:auto-merge -->",
+    },
+    "ecosystem-report": {
+        "name": "ecosystem report",
+        "branch_re": re.compile(r"^ecosystem-report-\d{4}-\d{2}-\d{2}$"),
+        "title_prefix": "Weekly ecosystem report for ",
+        "marker": "<!-- ecosystem-report:auto-merge -->",
+    },
+}
 GREEN_CONCLUSIONS = ("success", "neutral", "skipped")
 
 
@@ -48,24 +78,32 @@ class ApiError(RuntimeError):
     """The GitHub API call did not give a usable answer."""
 
 
-def is_organizer_report_pr(pr, branch=None):
-    """Return True only for a pull request opened by the organizer workflow."""
+def is_report_pr(pr, branch=None, kind="organizer"):
+    """Return True only for a pull request opened by the report workflow kind."""
+    profile = PROFILES.get(kind)
+    if profile is None:
+        return False
     if not isinstance(pr, dict):
         return False
     head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
     base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
     ref = str(head.get("ref") or "")
-    if not BRANCH_RE.match(ref):
+    if not profile["branch_re"].match(ref):
         return False
     if branch is not None and ref != branch:
         return False
     if str(base.get("ref") or "") != "main":
         return False
-    if not str(pr.get("title") or "").startswith(TITLE_PREFIX):
+    if not str(pr.get("title") or "").startswith(profile["title_prefix"]):
         return False
-    if BODY_MARKER not in str(pr.get("body") or ""):
+    if profile["marker"] not in str(pr.get("body") or ""):
         return False
     return True
+
+
+def is_organizer_report_pr(pr, branch=None):
+    """Return True only for a pull request opened by the organizer workflow."""
+    return is_report_pr(pr, branch, kind="organizer")
 
 
 def check_state(check_runs):
@@ -171,11 +209,18 @@ def merge_report_pr(
     sleep=time.sleep,
     clock=time.monotonic,
     out=print,
+    kind="organizer",
 ):
     """Check one report pull request and merge it only when every check passed."""
     pr = api_call("GET", "/repos/%s/pulls/%d" % (repo, int(pr_number)), None)
-    if not is_organizer_report_pr(pr, branch):
-        out(NOT_REPORT_LINE % int(pr_number))
+    if not is_report_pr(pr, branch, kind=kind):
+        if kind == "organizer":
+            out(NOT_REPORT_LINE % int(pr_number))
+        else:
+            out(
+                "Pull request #%d is not a %s pull request; this path will not merge it."
+                % (int(pr_number), PROFILES[kind]["name"])
+            )
         return 0
     if pr.get("merged") or pr.get("merged_at"):
         out(ALREADY_MERGED_LINE)
@@ -236,11 +281,17 @@ def merge_report_pr(
 
 def main(argv=None, api_call=None, sleep=time.sleep, clock=time.monotonic, out=print):
     parser = argparse.ArgumentParser(
-        description="Merge the organizer daily report pull request when every check passed."
+        description="Merge a scheduled report pull request when every check passed."
     )
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--pr", required=True, type=int)
     parser.add_argument("--branch", default=None)
+    parser.add_argument(
+        "--kind",
+        default="organizer",
+        choices=sorted(PROFILES.keys()),
+        help="report pull request kind (default: organizer)",
+    )
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--interval", type=int, default=10)
     parser.add_argument("--token", default=os.environ.get("GH_TOKEN", ""))
@@ -255,6 +306,7 @@ def main(argv=None, api_call=None, sleep=time.sleep, clock=time.monotonic, out=p
             args.repo,
             args.pr,
             branch=args.branch,
+            kind=args.kind,
             timeout=args.timeout,
             interval=args.interval,
             sleep=sleep,

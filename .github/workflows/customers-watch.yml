@@ -1,10 +1,13 @@
-# Purpose: Write one monthly report for every active customer folder.
+# Purpose: Write the monthly customer reports and open one pull request.
 # State: live
 # Runs by hand and on day 1 of each month at 07:13 UTC. Scans each customer
-# repository except the made-up EXAMPLE- folder, writes only
+# repository except the made-up EXAMPLE- folder, writes
 # customers/<owner>-<repo>/reports/<YYYY-MM>.md, .json, and -mail.txt with the
-# comparison against the previous monthly report, and commits the result to
-# main. It never sends mail and never takes payment.
+# comparison against the previous monthly report, and commits them to a dated
+# report branch. It opens one pull request and merges it only when every check
+# passed (scripts/organizer_report_merge.py --kind customers-watch). It never
+# pushes to main and never merges a red pull request. It never sends mail and
+# never takes payment.
 name: customers watch
 
 on:
@@ -16,7 +19,7 @@ on:
 
 permissions: {}
 
-# Shared with the other writers to main so only one runs at a time.
+# Shared with the other report writers so only one runs at a time.
 concurrency:
   group: status-writers-main
   cancel-in-progress: false
@@ -33,7 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write   # commit the monthly customer reports
+      actions: write       # approve the report pull request's own workflow runs
+      checks: read         # read check runs on the report pull request
+      contents: write      # commit the monthly customer reports to the PR branch
+      pull-requests: write # open and merge the report pull request
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -42,15 +48,23 @@ jobs:
       - name: Write one monthly report per customer
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
+        run: |-
           set -Eeuo pipefail
           python3 scripts/customers_watch.py --customers-dir customers
 
-      - name: Commit and push the monthly reports
+      - name: Open the report pull request and merge it on green
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |-
           set -Eeuo pipefail
+          date="$(date -u +%Y-%m-%d)"
+          branch="customers-watch-$date"
+          git checkout -B "$branch"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            git fetch --quiet origin "$branch"
+            git reset --hard --quiet FETCH_HEAD
+          fi
           git add -- customers
           if git diff --cached --quiet; then
             echo "No customer monthly report change to commit."
@@ -60,18 +74,20 @@ jobs:
           # The token reaches git through a local config file, never argv.
           git config --local http.https://github.com/.extraheader \
             "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git pull --rebase --quiet origin main
-          if git push --quiet origin HEAD:main; then
-            echo "Monthly reports pushed."
-          else
-            # Main moved while this job ran. Re-sync and try once more.
-            echo "Push rejected; re-syncing with origin/main and retrying once."
-            git pull --rebase --quiet origin main
-            if ! git push --quiet origin HEAD:main; then
-              echo "::error title=Monthly reports not written::The customer monthly reports could not be pushed to main after one retry."
-              git config --local --unset http.https://github.com/.extraheader
-              exit 1
-            fi
-            echo "Monthly reports pushed on the second try."
-          fi
+          git push --quiet origin "HEAD:refs/heads/$branch"
           git config --local --unset http.https://github.com/.extraheader
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
+            gh pr create --base main --head "$branch" \
+              --title "Monthly customer reports for $date" \
+              --body "Monthly customer reports written by the customers watch workflow. Merge on green, never red. <!-- customers-watch:auto-merge -->"
+          else
+            echo "The customers watch pull request is already open."
+          fi
+          pr="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$pr" ]; then
+            echo "The customers watch pull request number could not be read." >&2
+            exit 1
+          fi
+          python3 scripts/organizer_report_merge.py --kind customers-watch \
+            --repo "$GITHUB_REPOSITORY" --pr "$pr" --branch "$branch" \
+            --timeout 600 --interval 10
