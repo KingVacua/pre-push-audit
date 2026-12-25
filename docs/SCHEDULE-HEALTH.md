@@ -8,7 +8,7 @@ P61 reuses `schedule_map`'s one cron expansion. `schedule_health.expected_gap_mi
 
 Each scheduled workflow gets one plain line with its repository, workflow file, cron, expected gap, last run time, last success time and state:
 
-- `OK`: a run happened within 2 expected gaps plus grace, and the last 3 runs are not all failed. A weekly workflow that has not reached its first scheduled time since the file landed on `main` is also `OK`.
+- `OK`: a run happened within 2 expected gaps plus grace, and the last 3 runs are not all failed. A weekly workflow that has not reached its first scheduled time since the file landed on `main` is also `OK`. A workflow marked `# State: gated` with a `# Gate:` line is also `OK` when its newest run was `skipped`, because the gate kept the job off and no run is expected until the gate is on; if its last 3 runs all failed, it is still `FAILING`.
 - `STALE`: the last run is older than 2 expected gaps plus grace. Grace is 1 hour, but never less than 2 hours for gaps of 1 hour or under. A 15 minute job is `STALE` after 2 hours 30 minutes of silence, not after 30 minutes; a daily job after 2 days 1 hour. The line names how old the last run is and the threshold.
 - `FAILING`: the last 3 runs all failed (`failure`, `timed_out` or `startup_failure`).
 - `NEVER RAN`: the workflow has no run on `main` and at least one scheduled time has already passed since the workflow file first landed on `main`. P61 computes the last scheduled time before now from the same cron expansion and compares it with the first commit date on `main`. A weekly job that runs on Monday is not `NEVER RAN` before its first Monday.
@@ -73,7 +73,7 @@ Allow-list hid 0 workflows.
 
 The exit code is 0 only when every scheduled workflow is `OK` or hidden by a matching allow-list entry, and there are no parse, API or allow-list errors. It is 1 for any visible `STALE`, `FAILING`, `NEVER RAN`, `UNKNOWN`, parse error, API error or allow-list error, and 2 for a usage or contract error.
 
-`--json` prints one object for the ledger with `schema_version`, `rule` (`P61`), `cause` (`K-80`), `generated_at`, `repos`, `allowlist` and `summary`. Each workflow entry has repo, workflow, cron, expected gap in minutes and text, grace, stale threshold, last run time, last success time, first commit time, last scheduled time, state, reason, allow-listed flags and the checked runs. `summary` has `hidden_by_allowlist` and `allowlist_errors`, and its state counts exclude hidden workflows. `--repo owner/name` scans one repository through the API. A positional checkout path scans one local checkout's workflow files and still uses the API for run history. `--allow-list PATH` reads another allow-list file.
+`--json` prints one object for the ledger with `schema_version`, `rule` (`P61`), `cause` (`K-80`), `generated_at`, `repos`, `allowlist` and `summary`. Each workflow entry has repo, workflow, cron, expected gap in minutes and text, grace, stale threshold, last run time, last success time, first commit time, last scheduled time, state, reason, a `gated` flag, allow-listed flags and the checked runs. `summary` has `hidden_by_allowlist` and `allowlist_errors`, and its state counts exclude hidden workflows. `--repo owner/name` scans one repository through the API. A positional checkout path scans one local checkout's workflow files and still uses the API for run history. `--allow-list PATH` reads another allow-list file.
 
 ## Commands
 

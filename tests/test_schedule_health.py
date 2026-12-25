@@ -196,6 +196,75 @@ class ScheduleHealthTest(unittest.TestCase):
         self.assertEqual(schedule_health.stale_grace_minutes(1440), 60)
         self.assertEqual(schedule_health.stale_threshold_minutes(1440), 2940)
 
+    def gated_entry(self, state="gated", gate=True):
+        header = "# Purpose: Fixture workflow for schedule health.\n# State: %s\n" % state
+        if gate:
+            header += "# Gate: vars.POLLING_ENABLED\n"
+        text = (
+            header
+            + "name: gated\non:\n  schedule:\n    - cron: \"*/15 * * * *\"\n"
+            + "permissions:\n  contents: read\njobs:\n  run:\n"
+            + "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+            + "    steps:\n      - run: echo ok\n"
+        )
+        now = schedule_health.parse_time("2026-12-25T07:00:00Z")
+        entries, errors = schedule_health._workflow_entries(
+            "KingVacua/Fixture",
+            {".github/workflows/frequent.yml": text.encode("utf-8")},
+            [],
+            now,
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(len(entries), 1)
+        return entries[0], now
+
+    @staticmethod
+    def run_list(*pairs):
+        return [
+            {
+                "id": index,
+                "status": "completed",
+                "conclusion": conclusion,
+                "event": "schedule",
+                "head_branch": "main",
+                "created_at": when,
+                "updated_at": when,
+            }
+            for index, (when, conclusion) in enumerate(pairs)
+        ]
+
+    def test_gated_workflow_with_old_skipped_run_is_ok(self):
+        entry, now = self.gated_entry()
+        runs = self.run_list(("2026-12-25T03:28:06Z", "skipped"))
+        record = schedule_health.classify_runs(entry, runs, now)
+        self.assertTrue(record["gated"])
+        self.assertEqual(record["state"], "OK")
+        self.assertIn("gated workflow", record["reason"])
+
+    def test_gated_workflow_with_three_failures_still_fails(self):
+        entry, now = self.gated_entry()
+        runs = self.run_list(
+            ("2026-12-25T03:28:06Z", "failure"),
+            ("2026-12-25T03:18:06Z", "failure"),
+            ("2026-12-25T03:08:06Z", "failure"),
+        )
+        record = schedule_health.classify_runs(entry, runs, now)
+        self.assertEqual(record["state"], "FAILING")
+
+    def test_live_workflow_with_old_skipped_run_is_still_stale(self):
+        entry, now = self.gated_entry(state="live", gate=False)
+        runs = self.run_list(("2026-12-25T03:28:06Z", "skipped"))
+        record = schedule_health.classify_runs(entry, runs, now)
+        self.assertFalse(record["gated"])
+        self.assertEqual(record["state"], "STALE")
+
+    def test_gated_workflow_without_a_gate_line_is_not_excused(self):
+        entry, now = self.gated_entry(gate=False)
+        runs = self.run_list(("2026-12-25T03:28:06Z", "skipped"))
+        record = schedule_health.classify_runs(entry, runs, now)
+        self.assertFalse(record["gated"])
+        self.assertEqual(record["state"], "STALE")
+
     def test_grace_window_constants_are_not_widened(self):
         self.assertEqual(schedule_health.GRACE_MINUTES, 60)
         self.assertEqual(schedule_health.SHORT_GAP_GRACE_MINUTES, 120)

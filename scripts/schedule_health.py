@@ -78,6 +78,8 @@ COMMIT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 DEFAULT_ALLOWLIST = os.path.join(HERE, "..", "contract", "schedule-health-allow.json")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 WORKFLOW_RE = re.compile(r"^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$")
+STATE_LINE_RE = re.compile(r"^\s*#\s*State\s*:\s*(.*?)\s*$", re.IGNORECASE | re.MULTILINE)
+GATE_LINE_RE = re.compile(r"^\s*#\s*Gate\s*:\s*\S", re.IGNORECASE | re.MULTILINE)
 FAILED_CONCLUSIONS = {"failure", "timed_out", "startup_failure"}
 STATES = ("OK", "STALE", "FAILING", "NEVER RAN", "UNKNOWN")
 ALLOWED_STATES = ("STALE", "FAILING", "NEVER RAN")
@@ -135,6 +137,12 @@ def format_time(moment):
 
 
 # --- cron expected gap (uses schedule_map's one expansion) -----------------
+
+
+def _is_gated_workflow(text):
+    """Return True when the workflow header marks it gated with a named gate."""
+    states = [match.group(1).strip().lower() for match in STATE_LINE_RE.finditer(text)]
+    return states == ["gated"] and bool(GATE_LINE_RE.search(text))
 
 
 def _cron_occurrences(cron, start, days, until=None):
@@ -310,6 +318,7 @@ def _workflow_entries(repo, files, read_errors, now):
                 "workflow": rel,
                 "line": int(crons[0]["line"]) if crons else 1,
                 "crons": crons,
+                "gated": _is_gated_workflow(text),
             }
         )
     return entries, parse_errors
@@ -593,6 +602,7 @@ def _base_record(entry):
         "last_scheduled": None,
         "state": "UNKNOWN",
         "reason": None,
+        "gated": bool(entry.get("gated")),
         "runs_checked": 0,
         "runs": [],
         "allowlisted": False,
@@ -693,6 +703,12 @@ def classify_runs(
     ):
         record["state"] = "FAILING"
         record["reason"] = "last 3 runs all failed"
+        return record
+    if entry.get("gated") and readable[0][1] == "skipped":
+        record["state"] = "OK"
+        record["reason"] = (
+            "gated workflow; newest run was skipped while its gate is off"
+        )
         return record
     gap = record["expected_gap_minutes"]
     if gap > 0:
