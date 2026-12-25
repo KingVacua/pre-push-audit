@@ -47,6 +47,9 @@ jobs:
       - name: Check launch gate
         run: python3 scripts/check_launch_gate.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check redirected logs
+        run: python3 scripts/check_redirected_log_guard.py . --repo-name KingVacua/pre-push-audit
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 

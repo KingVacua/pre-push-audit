@@ -1,0 +1,37 @@
+name: fixture apply
+on:
+  push:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fixture-apply-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run set -uo pipefail
+        shell: /usr/bin/bash -e {0}
+        run: |
+          set -uo pipefail
+          set +e
+          (
+            set -euo pipefail
+            set -x
+            echo work
+          ) > /tmp/apply.log 2>&1
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            cat /tmp/apply.log
+            exit "$code"
+          fi
