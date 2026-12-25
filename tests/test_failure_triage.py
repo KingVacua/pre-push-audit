@@ -74,7 +74,7 @@ class ClassRuleTest(unittest.TestCase):
         verdict = triage.make_verdict("KingVacua/Orca", text)
         output = "\n".join(verdict.lines())
         self.assertEqual(verdict.cause_class, "missing-secret")
-        self.assertEqual(verdict.secret_name, "STRIPE_KEY")
+        self.assertEqual(verdict.missing_setting, "STRIPE_KEY")
         self.assertIn("secret: STRIPE_KEY (for Jermont; value never read or printed)", output)
         self.assertIn("`STRIPE_KEY`", verdict.plan)
         self.assertNotIn("sk_live_do_not_print", output)

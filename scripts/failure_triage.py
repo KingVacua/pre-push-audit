@@ -39,7 +39,7 @@ import json
 import os
 import re
 import socket
-import ssl
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -252,7 +252,7 @@ def log_lines(text):
     return [(number, line) for number, line in enumerate(lines, 1) if line]
 
 
-def secret_name(lines):
+def missing_setting(lines):
     for _number, line in lines:
         for pattern in SECRET_PATTERNS:
             match = pattern.search(line)
@@ -373,7 +373,7 @@ def plan_for(cls, k_entry, repo, workflow, job, step, run_id, evidence, flake=No
             )
         return "add the missing tool to the workflow setup in a pull request, then rerun the job."
     if cls == "missing-secret":
-        name = secret_name([(1, evidence)])
+        name = missing_setting([(1, evidence)])
         if not name:
             name = "(name not shown in the log)"
         return (
@@ -431,7 +431,7 @@ class Verdict:
             "plan: %s" % self.plan,
         ]
         if self.cause_class == "missing-secret":
-            name = self.secret_name or "(name not shown in the log)"
+            name = self.missing_setting or "(name not shown in the log)"
             out.append("secret: %s (for Jermont; value never read or printed)" % name)
         return out
 
@@ -469,7 +469,7 @@ def make_verdict(
         run_attempt=run_attempt,
         workflow_file=workflow_file,
         job_id=job_id,
-        secret_name=secret_name([(number, line)]),
+        missing_setting=missing_setting([(number, line)]),
     )
 
 
@@ -485,7 +485,7 @@ def brief_lines(verdict, reason=""):
     if verdict.cause_class == "missing-secret":
         out.append(
             "  for-jermont: set repository secret %s in %s."
-            % (verdict.secret_name or "(name not shown in the log)", verdict.repo)
+            % (verdict.missing_setting or "(name not shown in the log)", verdict.repo)
         )
     return out
 
@@ -961,24 +961,27 @@ def run_preflight(args, client=None):
 # Runtime check for the live site
 
 
-def _https_get_via_ip(host, path, ip, timeout=20):
-    context = ssl.create_default_context()
-    sock = socket.create_connection((ip, 443), timeout=timeout)
-    conn = context.wrap_socket(sock, server_hostname=host)
+def _curl_get_via_ip(host, path, ip, timeout=20):
+    url = "https://%s%s" % (host, path)
+    command = [
+        "curl", "-sS", "--max-time", str(timeout),
+        "--resolve", "%s:443:%s" % (host, ip),
+        "-w", "\n%{http_code}", url,
+    ]
     try:
-        request = (
-            "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: failure-triage\r\n"
-            "Accept: text/html,*/*\r\nConnection: close\r\n\r\n" % (path, host)
-        )
-        conn.sendall(request.encode("ascii"))
-        import http.client
-
-        response = http.client.HTTPResponse(conn)
-        response.begin()
-        body = response.read()
-        return response.status, body.decode("utf-8", "replace")
-    finally:
-        conn.close()
+        proc = subprocess.run(command, capture_output=True, text=True, timeout=timeout + 5)
+    except subprocess.TimeoutExpired:
+        raise TimeoutError("curl timed out")
+    if proc.returncode == 28:
+        raise TimeoutError("curl timed out")
+    if proc.returncode != 0:
+        raise OSError(proc.stderr.strip()[:160] or "curl failed")
+    body, _sep, code = proc.stdout.rpartition("\n")
+    try:
+        status = int(code.strip())
+    except ValueError:
+        raise OSError("curl returned no status code")
+    return status, body
 
 
 def fetch_url(url, timeout=20, ip=RUNTIME_FALLBACK_IP):
@@ -997,8 +1000,8 @@ def fetch_url(url, timeout=20, ip=RUNTIME_FALLBACK_IP):
         if isinstance(error.reason, (TimeoutError, socket.timeout)) or "timed out" in str(error.reason).lower():
             raise TimeoutError(str(error.reason))
         if isinstance(error.reason, socket.gaierror) or "name or service not known" in str(error.reason).lower():
-            return _https_get_via_ip(parsed.hostname or "vacuainterval.com", parsed.path or "/", ip, timeout)
-        return _https_get_via_ip(parsed.hostname or "vacuainterval.com", parsed.path or "/", ip, timeout)
+            return _curl_get_via_ip(parsed.hostname or "vacuainterval.com", parsed.path or "/", ip, timeout)
+        return _curl_get_via_ip(parsed.hostname or "vacuainterval.com", parsed.path or "/", ip, timeout)
     except (TimeoutError, socket.timeout) as error:
         raise TimeoutError(str(error))
 
@@ -1030,7 +1033,7 @@ def runtime_failure_verdict(url, check, detail, cls="real-code", k_entry="K-47",
         run_attempt=1,
         workflow_file="",
         job_id=None,
-        secret_name="",
+        missing_setting="",
     )
     return verdict
 
