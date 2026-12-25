@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-25T07:07:46Z",
+  "changed_at": "2026-12-25T13:34:37Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "live breaks",
-        "sha": "bf3ec7d",
-        "conclusion": "queued",
-        "started_at": "2026-12-25T07:07:41Z"
+        "workflow": "self-check",
+        "sha": "3d4c345",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-25T13:34:26Z"
       },
       "late": [
         {
@@ -23,8 +23,74 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "workflow checker",
-          "file": "check-workflows.yml",
+          "workflow": "customer-trial",
+          "file": "customer-trial.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "customers watch",
+          "file": "customers-watch.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "ecosystem report",
+          "file": "ecosystem-report.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "flake ledger",
+          "file": "flake-ledger.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": "2026-12-25T12:31:03Z",
+          "reason": "quiet for 63 minutes"
+        },
+        {
+          "workflow": "uptime",
+          "file": "heartbeat.yml",
+          "last": "2026-12-25T12:31:17Z",
+          "reason": "quiet for 63 minutes"
+        },
+        {
+          "workflow": "learn-causes",
+          "file": "learn-causes.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "live breaks",
+          "file": "live-breaks.yml",
+          "last": "2026-12-25T12:31:20Z",
+          "reason": "quiet for 63 minutes"
+        },
+        {
+          "workflow": "money summary",
+          "file": "money-summary.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "money watchdog",
+          "file": "money-watchdog.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "repository organizer report",
+          "file": "organizer-report.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "owner dues",
+          "file": "owner-dues.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -35,8 +101,14 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "pre-push audit",
-          "file": "pre-push-audit.yml",
+          "workflow": "red runs audit",
+          "file": "red-runs.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "schedule health",
+          "file": "schedule-health.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -47,8 +119,8 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "site payload drift",
-          "file": "site-payload-drift.yml",
+          "workflow": "stale recycler",
+          "file": "stale-recycler.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -59,42 +131,14 @@
           "reason": "no run on main"
         }
       ],
-      "failed": [
-        {
-          "workflow": "flake ledger",
-          "run_id": 51697390424,
-          "conclusion": "failure"
-        },
-        {
-          "workflow": "schedule health",
-          "run_id": 51729886100,
-          "conclusion": "failure"
-        }
-      ],
+      "failed": [],
       "healed": [
         {
-          "workflow": "schedule health",
-          "action": "rerun",
-          "run_id": 51729886100
-        },
-        {
-          "workflow": "security alert guard",
+          "workflow": "stale recycler",
           "action": "dispatch"
         },
         {
-          "workflow": "workflow checker",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "pr preflight",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "pre-push audit",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "schedule-reliability",
+          "workflow": "weekly-audit",
           "action": "dispatch"
         }
       ],
@@ -106,9 +150,21 @@
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-25T07:07:46Z",
+      "checked_at": "2026-12-25T13:34:37Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
