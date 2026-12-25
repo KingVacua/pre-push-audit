@@ -53,6 +53,9 @@ jobs:
       - name: Check bundle guard
         run: python3 scripts/check_bundle_guard.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check scheduled retry guard
+        run: python3 scripts/check_scheduled_retry_guard.py . --repo-name KingVacua/pre-push-audit
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 

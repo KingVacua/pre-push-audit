@@ -1,0 +1,26 @@
+# Purpose: Fixture for P111 that retries a test failure in a loop.
+# State: live
+name: BOOK-VACUA adaptive operations
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,27,37,52 * * * *'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  adapt:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: working
+          persist-credentials: false
+      - name: Execute fixed automated validation loop
+        run: |
+          for attempt in 1 2 3; do
+            python3 -m unittest discover -s working/projects/BOOK-VACUA/adaptive -p 'test_*.py' -v && break
+          done
