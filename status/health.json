@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-25T00:53:37Z",
+  "changed_at": "2026-12-25T05:11:10Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,51 +10,21 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "live breaks",
+        "workflow": "self-check",
         "sha": "dd5433b",
-        "conclusion": "queued",
-        "started_at": "2026-12-25T00:53:31Z"
+        "conclusion": "in_progress",
+        "started_at": "2026-12-25T05:10:54Z"
       },
       "late": [
         {
-          "workflow": "customer-trial",
-          "file": "customer-trial.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "customers watch",
-          "file": "customers-watch.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "ecosystem report",
-          "file": "ecosystem-report.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "flake ledger",
-          "file": "flake-ledger.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "learn-causes",
-          "file": "learn-causes.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "money summary",
-          "file": "money-summary.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
           "workflow": "money watchdog",
           "file": "money-watchdog.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "repository organizer report",
+          "file": "organizer-report.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -89,30 +59,37 @@
           "reason": "no run on main"
         }
       ],
-      "failed": [],
-      "healed": [
-        {
-          "workflow": "customer-trial",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "customers watch",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "ecosystem report",
-          "action": "dispatch"
-        },
+      "failed": [
         {
           "workflow": "flake ledger",
+          "run_id": 51697390424,
+          "conclusion": "failure"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "flake ledger",
+          "action": "rerun",
+          "run_id": 51697390424
+        },
+        {
+          "workflow": "money watchdog",
           "action": "dispatch"
         },
         {
-          "workflow": "learn-causes",
+          "workflow": "repository organizer report",
           "action": "dispatch"
         },
         {
-          "workflow": "money summary",
+          "workflow": "owner dues",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "red runs audit",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "schedule health",
           "action": "dispatch"
         }
       ],
@@ -120,17 +97,9 @@
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
-        },
-        {
-          "workflow": "-",
-          "reason": "skipped a run with an unreadable workflow path"
-        },
-        {
-          "workflow": "-",
-          "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-25T00:53:37Z",
+      "checked_at": "2026-12-25T05:11:10Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
