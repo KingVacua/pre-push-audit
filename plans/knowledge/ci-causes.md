@@ -2069,3 +2069,23 @@ Guard: P97 - `scripts/failure_triage.py` classifies one evidence line to one K e
 
 Prevention (K-106): when a run or pull request fails, read the log and run `python3 scripts/failure_triage.py --repo <owner/name> --run-id <id>` to get one evidence line, K entry and plan before acting. Heal only `flake-timing` (one rerun), `timeout` (one-job PR, never global) and `missing-tool` (PR adding the recorded install before the failing step); otherwise write the fix brief with the exact evidence line and run link, and for a missing secret tell Jermont the exact secret name without its value. Never edit `main` directly, never touch the five frozen guard-flagged repos, and never weaken a check to turn a run green. Run `python3 -m unittest tests.test_failure_triage tests.test_guard_breaks`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/knowledge_check.py`, `python3 scripts/runbook_check.py`, `python3 scripts/operations_check.py` and `python3 scripts/check_doc_commands.py . --repo-name KingVacua/pre-push-audit` after changing the triage tool, its workflow jobs or this rule.
 
+## 2026-12-25 - stale work had no weekly recycle path (P98) (K-107) - all 18 repos
+
+Seen: 2026-12-25.
+
+Symptom: merged and old branches, old open pull requests, docs whose commands or links no longer existed, old-format files and closed knowledge entries with only a manual guard sat unused instead of becoming salvage notes, triage lines or knowledge drafts; a person had to find and rewrite them by hand.
+
+Status: closed.
+
+Cause (K-107): there was no weekly sweep across the 18 organizer repositories that turned stale work into useful material without deleting anything. The P95 survey was a one-time report, and no rule kept the five frozen guard-flagged repositories read-only while a sweep reads them.
+
+Evidence: the real-state run on 2026-12-25 read the 18 local checkouts and live open PR list: 483 remote branches older than 7 days, 16 open PRs, and wrote `docs/salvage/2026-12-25.md` with 89 items: 35 salvage notes, 12 triage lines, 26 knowledge entry drafts and 16 safe-to-delete mentions. The older baseline named 267 branches older than 7 days and 12 old open PRs; the first note records both the baseline and the fresh measured count. No branch, PR, file or issue was deleted.
+
+Fixed by: added `scripts/stale_recycler.py`, `config/recycle.json`, `tests/test_stale_recycler.py`, `.github/workflows/stale-recycler.yml` (Monday 05:00 UTC schedule only, top-level `permissions: {}`, job scopes `contents: write`, `pull-requests: write` and `issues: write`, timeout 45 minutes), rule P98 in `README.md`, the P98 and `scripts/stale_recycler.py` rows in `reports/guard-breaks-2026-12-17.md`, the weekly row in `docs/OPERATIONS.md`, regenerated `docs/RUNBOOK.md`, and the first real note `docs/salvage/2026-12-25.md`.
+
+Did not work: deleting stale branches, PRs, files or issues; editing or opening PRs in the five frozen repositories; stopping after a failed route instead of taking the next; repeating the older 267/12 baseline as if it were measured today.
+
+Guard: P98 - `scripts/stale_recycler.py` reads `config/recycle.json`, turns every stale item into a salvage note, triage line, knowledge draft or safe-to-delete mention, never calls a DELETE endpoint, never edits the frozen five, catches each route failure and takes the next, and writes the real measured counts; `.github/workflows/stale-recycler.yml` runs it weekly on the schedule only; `tests/test_stale_recycler.py::PublishTest.test_frozen_repo_is_never_edited_or_opened`, `tests/test_stale_recycler.py::PublishTest.test_no_delete_endpoint_exists_in_the_script` and `tests/test_stale_recycler.py::PublishTest.test_combined_prepush_pr_contains_other_repo_items` fail when a frozen repo is edited, anything is deleted, or another repo's items are dropped from the single pre-push-audit note.
+
+Prevention (K-107): recycle stale work weekly into useful material; never delete a branch, PR, file or issue; keep the five frozen guard-flagged repositories read-only except for plain comments allowed by the token; take the next route after a failed one; write the measured real counts and keep the older baseline as context only. Run `python3 -m unittest tests.test_stale_recycler tests.test_guard_breaks`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/knowledge_check.py`, `python3 scripts/runbook_check.py`, `python3 scripts/operations_check.py` and `python3 scripts/check_doc_commands.py . --repo-name KingVacua/pre-push-audit` after changing the recycler, its config or its workflow.
+

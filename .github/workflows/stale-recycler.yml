@@ -1,0 +1,45 @@
+# Purpose: Recycle stale branches, old pull requests, stale docs, old formats and closed knowledge entries into salvage notes, triage lines and knowledge drafts once a week without deleting anything.
+# State: live
+# Runs every Monday at 05:00 UTC only (P98, K-107). Reads the 18 organizer
+# repositories listed in config/recycle.json. The five frozen guard-flagged
+# repositories (vacua-site, VacuaInterval, VacuaInterval-RiftWardens,
+# VacuaInterval-Canon, VacuaInterval-GraphicNovel) are read-only: no file,
+# branch or pull request there is changed. A single pull request in this
+# repository carries the new salvage note (docs/salvage/<date>.md), and the
+# script may post one plain comment on each old pull request when the token
+# allows it. It uses the built-in github.token and never prints it.
+name: stale recycler
+
+on:
+  schedule:
+    # Monday at 05:00 UTC only. No other workflow uses minute 00 (P17).
+    - cron: '0 5 * * 1'
+
+permissions: {}
+
+# One sweep at a time. The ref key keeps a manual branch run in its own queue
+# (P78), and cancel-in-progress is false so a weekly run is never cancelled.
+concurrency:
+  group: stale-recycler-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  recycle:
+    name: Recycle stale work into useful material
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write       # create the salvage branch and write docs/salvage/<date>.md in this repo
+      pull-requests: write  # open the single pre-push-audit pull request and read open PRs
+      issues: write         # post one plain comment on old pull requests when allowed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sweep stale work and keep it as useful material
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/stale_recycler.py --config config/recycle.json --open-pr --comment
