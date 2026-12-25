@@ -4,7 +4,7 @@
   "summary": {
     "repositories_read": 2,
     "repositories_off": 16,
-    "findings": 10
+    "findings": 12
   },
   "repositories": [
     {
@@ -110,7 +110,7 @@
       "repository": "KingVacua/db-hygiene-audit",
       "host": "github",
       "state": "on",
-      "findings": 2,
+      "findings": 3,
       "lines": [
         "KingVacua/db-hygiene-audit: on - dry run report; no changes written.",
         "  host: github",
@@ -121,7 +121,7 @@
         "  missing templates: issue template, pull request template",
         "  missing plain README: no",
         "  README how to run section: present",
-        "  top-level files with no clear place: none"
+        "  top-level files with no clear place: AGENTS.md"
       ]
     },
     {
@@ -137,7 +137,7 @@
       "repository": "KingVacua/pre-push-audit",
       "host": "github",
       "state": "on",
-      "findings": 8,
+      "findings": 9,
       "lines": [
         "KingVacua/pre-push-audit: on - dry run report; no changes written.",
         "  host: github",
@@ -148,7 +148,7 @@
         "  missing templates: issue template, pull request template",
         "  missing plain README: no",
         "  README how to run section: present",
-        "  top-level files with no clear place: none"
+        "  top-level files with no clear place: AGENTS.md"
       ]
     },
     {
