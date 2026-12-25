@@ -91,10 +91,10 @@ Not changed because they need Jermont's word:
 
 - Delete stale branches (267 branches older than 7 days, listed per repository in the table). `pre-push-audit` has 10 merged branches left behind.
 - Close or merge old pull requests: Helios #4, Stocks-Financial #9, VacuaInterval #46 and #47, VacuaInterval-RiftWardens #30 and #48, apollyon-core #1, vacua-site #10 and its requirements PR.
+- Fixed in P100 (2026-12-25): `VacuaInterval-Canon/.github/workflows/canon-index.yml` now exits when the index is unchanged and opens a pull request instead of pushing `HEAD:main` (PR #45, main `c74d0e08b2b8bb255470c838ccb5aab2f220f163`). Process guard reports `KingVacua/VacuaInterval-Canon: ok` and known guard findings drop from 8 in 5 repositories to 7 in 4.
 - Fix the remaining direct-to-`main` writers outside this round's brief, in priority order (not changed):
-  1. `VacuaInterval-Canon/.github/workflows/canon-index.yml` (`HEAD:main` on push to `main`): protected `main` refuses the push with GH006, so the canon index stops updating after a source change and the job goes red until someone regenerates it by hand.
-  2. `VacuaInterval-GraphicNovel/.github/workflows/status.yml` (bare `git push` on push to `main`): protected `main` refuses the `docs/STATUS.md` commit with GH006, so the status page stays stale and the `status` job goes red on every push to `main`.
-  3. `pre-push-audit` manual jobs `customer-intake.yml`, `customer-monthly.yml`, `customer-onboard.yml` and `customer-scan.yml` (`HEAD:main`): protected `main` refuses the customer folder or report commit with GH006, so intake, onboarding, monthly reports and scans fail and no customer data lands.
+  1. `VacuaInterval-GraphicNovel/.github/workflows/status.yml` (bare `git push` on push to `main`): protected `main` refuses the `docs/STATUS.md` commit with GH006, so the status page stays stale and the `status` job goes red on every push to `main`.
+  2. `pre-push-audit` manual jobs `customer-intake.yml`, `customer-monthly.yml`, `customer-onboard.yml` and `customer-scan.yml` (`HEAD:main`): protected `main` refuses the customer folder or report commit with GH006, so intake, onboarding, monthly reports and scans fail and no customer data lands.
 - `VacuaInterval` still has three book workflows with no concurrency group and
   seven jobs with no timeout; `VacuaInterval-RiftWardens` README names the old
   `tools/take_shots.sh` path.
