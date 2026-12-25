@@ -2149,3 +2149,43 @@ Guard: P88 - `scripts/process_guard.py` fails any workflow with a `schedule:` tr
 
 Prevention (K-110): every workflow that has a `schedule:` trigger must also declare `workflow_dispatch`, so the self-check can heal it and a person can run it by hand; never make the self-check pass by skipping a workflow it cannot dispatch, and keep the HTTP 422 an error. Treat GitHub dispatch validation errors as validation errors, not 404s. Run `python3 -m unittest tests.test_self_check tests.test_process_guard tests.test_guard_breaks`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/knowledge_check.py`, `python3 scripts/runbook_check.py` and `python3 scripts/operations_check.py` after changing a scheduled workflow or the self-check.
 
+## 2026-12-25 - process guard stayed red on post-merge main after the self-check fix (K-111) - pre-push-audit
+
+Seen: 2026-12-25.
+
+Symptom: after P102 merged as `3d4c3457`, `process_guard.py` on main still exited 1 and the `process-guard` job stayed red. The guard reported 6 findings in 3 of 18 repositories: `VacuaInterval` (no `AGENTS.md`; no concurrency group in `book-vacua-ci-lane.yml`, `book-vacua-review-watch.yml` and `book-vacua-security-audit.yml`), `VacuaInterval-GraphicNovel` (`.github/workflows/status.yml` pushes to protected `main`) and `vacua-site` (no `AGENTS.md`). `pre-push-audit` itself was `ok`.
+
+Status: open.
+
+Cause (K-111): P102 cleared the only `pre-push-audit` finding (the schedule-only stale recycler, K-110), but `process_guard.py` (P88) is watch-only and still checks all 18 organizer repositories. The remaining 6 findings are in the three repositories that P95 left for their owner chats and that need edits in their own repositories (`VacuaInterval` and `vacua-site` `AGENTS.md` and workflow concurrency; `VacuaInterval-GraphicNovel` protected-branch push in `status.yml`). The guard exits 1 while any finding is open, so main's guard cannot be green until those owner repositories are fixed; no pre-push-audit-only change can make it exit 0 without skipping repositories or weakening the check.
+
+Evidence: workflow_dispatch run 51801188999 on main `3d4c345731c9bbf8b1a99ac2ca23395891a71688`, job `process-guard` 160144573947, printed `KingVacua/pre-push-audit: ok`, then the three repository lines, `process guard: 6 finding(s) in 3 of 18 repos.` and `Process completed with exit code 1.` The earlier PR #263 process-guard job 160111187251 had 7 findings in 4 repos including the pre-push-audit stale-recycler finding; that finding cleared after merge.
+
+Fixed by: no change to `process_guard.py` or the owner workflows; the guard was not weakened and no repository was skipped. P102's schedule rule is clean for `pre-push-audit`. The remaining findings stay assigned to their owner repositories. P103 did not edit `VacuaInterval`, `VacuaInterval-GraphicNovel` or `vacua-site` because the brief says to leave other workflows alone and prior rounds left them for their owner chats.
+
+Did not work: expecting P102 to clear all process-guard findings; treating the pre-push-audit `ok` line as a green 18-repo guard; adding a baseline, skip list or frozen-repo exemption to force exit 0 (that would weaken P88).
+
+Guard: P88 - `scripts/process_guard.py` checks all 18 organizer repositories and exits 1 while any finding is open; `tests/test_process_guard.py` proves each rule and `WorkflowShapeTest` locks the job; the `process-guard` job runs on schedule, workflow_dispatch and pull requests in `.github/workflows/check-workflows.yml`.
+
+Prevention (K-111): a watch-only guard job that is red on main is an open work item for the repository that owns each finding, not a pass. Fix each finding in its owner repository with a PR, or record the owner decision; never add a baseline, skip a repository or edit unrelated workflows to make the guard exit 0. Check the post-merge guard run on main, not only the pull request run.
+
+## 2026-12-25 - a site fetch 503 was reported as site payload drift (K-112) - pre-push-audit
+
+Seen: 2026-12-25.
+
+Symptom: issue #262 was opened as `Site payload drift found (2026-12-25)` with `Changed key: none reported` after the live site payload check failed to fetch the public site file with `HTTP Error 503: Backend.max_conn reached`. The site had no drift; a later passing run closed the issue with a fixed comment.
+
+Status: closed.
+
+Cause (K-112): `scripts/check_site_payload.py` raised the generic `PayloadError` for a fetch failure and exited 2. `scripts/site_payload_drift_issue.py` treated every nonzero `--check-exit-code` as a drift failure and opened or updated the drift issue, so an infrastructure fetch error became false site drift. `scripts/check_site_payload_guard.py` (P71) required the fetch-error test only to fail closed; it did not require a separate infrastructure failure result or forbid an issue on exit 2.
+
+Evidence: issue #262 body had `Check output: Site payload check failed: contract service-request cannot fetch https://raw.githubusercontent.com/KingVacua/vacua-site/main/app/intake.py: HTTP Error 503: Backend.max_conn reached.` and `Changed key: none reported`; the comment on 2026-12-25T12:31:32Z said the drift was fixed. `scripts/check_site_payload.py` had one `PayloadError` path for `fetch_url`; `scripts/site_payload_drift_issue.py` had `if exit_code == 0` pass and treated every other exit code as drift.
+
+Fixed by: `scripts/check_site_payload.py` now raises `FetchError` from `fetch_url` and prints `Site payload infrastructure failure: ...` with exit code 2, never a stale-fixture or mismatch drift line. `scripts/site_payload_drift_issue.py` now treats only exit code 0 as pass and exit code 1 as drift; any other exit code prints one infrastructure failure line, makes no GitHub API call, opens, updates or closes no issue, and exits 1. Added `tests/test_site_payload.py::SitePayloadTest.test_live_fetch_error_reports_infrastructure_failure_not_drift` (a real `HTTPError 503: Backend.max_conn reached` through `fetch_url`) and updated `test_live_mode_fetch_error_fails_closed`; added `tests/test_site_payload_drift_issue.py::SitePayloadDriftIssueTest.test_fetch_error_is_infrastructure_failure_and_never_drift_issue` and `test_exit_two_without_marker_is_infrastructure_failure_not_drift`. Extended P71 (`scripts/check_site_payload_guard.py` and `tests/test_site_payload_guard.py`) to require the infrastructure failure path and the new break test. Updated README, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md` and regenerated `docs/RUNBOOK.md`.
+
+Did not work: treating all nonzero check exit codes as drift; printing a stale-fixture or mismatch line on a fetch error; opening or closing the drift issue on an infrastructure failure.
+
+Guard: P71 - `scripts/check_site_payload_guard.py` requires `scripts/check_site_payload.py` to keep the `Site payload infrastructure failure` path and `raise FetchError(`, and requires `tests/test_site_payload.py::SitePayloadTest.test_live_fetch_error_reports_infrastructure_failure_not_drift`; `tests/test_site_payload_guard.py::SitePayloadGuardP71Test.test_check_script_missing_infrastructure_failure_fails_p71` and `test_payload_tests_missing_fetch_infrastructure_test_fails_p71` prove the guard fails when either is removed.
+
+Prevention (K-112): keep drift and infrastructure failure separate. Only exit code 1 from `scripts/check_site_payload.py --live` means site drift and may open or update the drift issue. A fetch or check error must print `Site payload infrastructure failure: ...`, exit 2 and never produce a drift line or change an issue; `scripts/site_payload_drift_issue.py` must exit nonzero and make no API call for any exit code other than 0 or 1. Run `python3 -m unittest tests.test_site_payload tests.test_site_payload_drift_issue tests.test_site_payload_guard`, `python3 scripts/check_site_payload_guard.py . --repo-name KingVacua/pre-push-audit`, `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26`, `python3 scripts/knowledge_check.py` and `python3 scripts/runbook_check.py` after changing the payload check or drift issue script.
+

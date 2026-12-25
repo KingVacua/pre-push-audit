@@ -24,8 +24,10 @@ Usage:
 
 Output: plain lines, one match line per contract, or one line per missing or
 extra key. A stale fixture names the site repo, site file, branch and fixture.
-Exit 0 when every check matches, 1 on a mismatch or stale fixture, and 2 when
-a manifest, file, pin or fetch cannot be read or parsed.
+A fetch error is reported as `Site payload infrastructure failure:` and never
+as a drift line. Exit 0 when every check matches, 1 on a mismatch or stale
+fixture, and 2 when a manifest, file or pin cannot be read or parsed or a fetch
+fails.
 
 To add another cross-repo payload, add one entry to `contracts` in
 `config/site_payload.json`. No new script is needed.
@@ -83,6 +85,10 @@ CONTRACT_OPTIONAL = ("description",)
 
 class PayloadError(RuntimeError):
     """A manifest, pin, file or payload source cannot be read or parsed."""
+
+
+class FetchError(PayloadError):
+    """A public file fetch failed; this is an infrastructure failure, not drift."""
 
 
 def _resolve(root, value):
@@ -496,7 +502,7 @@ def fetch_url(url, timeout=FETCH_TIMEOUT):
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.read()
     except (urllib.error.URLError, OSError) as error:
-        raise PayloadError("cannot fetch %s: %s" % (url, error)) from error
+        raise FetchError("cannot fetch %s: %s" % (url, error)) from error
 
 
 def live_url(contract):
@@ -662,6 +668,12 @@ def main(argv=None):
                 result = _check_fixture_contract(
                     contract, site_override, intake_override
                 )
+        except FetchError as error:
+            message = str(error)
+            if not message.startswith("contract %s" % contract["name"]):
+                message = "contract %s %s" % (contract["name"], message)
+            print("Site payload infrastructure failure: %s." % message)
+            result = 2
         except PayloadError as error:
             message = str(error)
             if not message.startswith("contract %s" % contract["name"]):

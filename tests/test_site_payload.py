@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -210,12 +211,30 @@ class SitePayloadTest(unittest.TestCase):
         self.assertNotIn("matches customer intake", output)
 
     def test_live_mode_fetch_error_fails_closed(self):
-        error = check_site_payload.PayloadError("cannot fetch test URL: offline")
+        error = check_site_payload.FetchError("cannot fetch test URL: offline")
         with mock.patch.object(check_site_payload, "fetch_url", side_effect=error):
             code, output = self.run_in_process("--live")
         self.assertEqual(code, 2, output)
-        self.assertIn("Site payload check failed", output)
+        self.assertIn("Site payload infrastructure failure", output)
         self.assertIn("cannot fetch test URL", output)
+        self.assertNotIn("Site payload drift", output)
+        self.assertNotIn("Site payload fixture stale", output)
+        self.assertNotIn("Site payload mismatch", output)
+
+    def test_live_fetch_error_reports_infrastructure_failure_not_drift(self):
+        url = check_site_payload.live_url(check_site_payload.load_manifest()[0])
+        error = urllib.error.HTTPError(
+            url, 503, "Backend.max_conn reached", {}, None
+        )
+        with mock.patch("urllib.request.urlopen", side_effect=error):
+            code, output = self.run_in_process("--live")
+        self.assertEqual(code, 2, output)
+        self.assertIn("Site payload infrastructure failure", output)
+        self.assertIn("HTTP Error 503: Backend.max_conn reached", output)
+        self.assertNotIn("Site payload drift", output)
+        self.assertNotIn("Site payload fixture stale", output)
+        self.assertNotIn("Site payload mismatch", output)
+        self.assertNotIn("drift", output.lower())
 
     def test_live_mode_rejects_site_file_override(self):
         code, output = self.run_in_process("--live", "--site-file", FIXTURE)
