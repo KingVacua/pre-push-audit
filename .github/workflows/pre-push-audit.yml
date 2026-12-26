@@ -59,6 +59,9 @@ jobs:
       - name: Check bridge readiness guard
         run: python3 scripts/check_bridge_ready_guard.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check pytest no-tests skip guard
+        run: python3 scripts/check_godot_pytest_skip_guard.py . --repo-name KingVacua/pre-push-audit
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 
