@@ -45,6 +45,21 @@
       "failing_test": "",
       "assertion_text": "",
       "status": "open"
+    },
+    {
+      "repo": "KingVacua/vacua-site",
+      "commit": "77bd6a31322b638b38c793a9280c6affd31de110",
+      "workflow": "owner digest",
+      "run_ids": [
+        51623150307,
+        51623911523
+      ],
+      "first_failure_time": "2026-12-24T16:17:56Z",
+      "later_success_time": "2026-12-24T16:22:31Z",
+      "minutes_lost": 4.58,
+      "failing_test": "",
+      "assertion_text": "",
+      "status": "open"
     }
   ]
 }
