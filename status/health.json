@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-26T00:11:19Z",
+  "changed_at": "2026-12-26T03:19:08Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -11,47 +11,11 @@
       "repo": "KingVacua/pre-push-audit",
       "newest": {
         "workflow": "self-check",
-        "sha": "23f8cd3",
+        "sha": "6199dbb",
         "conclusion": "in_progress",
-        "started_at": "2026-12-26T00:11:01Z"
+        "started_at": "2026-12-26T03:18:52Z"
       },
       "late": [
-        {
-          "workflow": "security alert guard",
-          "file": "alert-guard.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "customer-trial",
-          "file": "customer-trial.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "customers watch",
-          "file": "customers-watch.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "ecosystem report",
-          "file": "ecosystem-report.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "flake ledger",
-          "file": "flake-ledger.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "learn-causes",
-          "file": "learn-causes.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
         {
           "workflow": "money summary",
           "file": "money-summary.yml",
@@ -77,14 +41,14 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "pr preflight",
-          "file": "pr-preflight.yml",
+          "workflow": "red runs audit",
+          "file": "red-runs.yml",
           "last": null,
           "reason": "no run on main"
         },
         {
-          "workflow": "red runs audit",
-          "file": "red-runs.yml",
+          "workflow": "schedule health",
+          "file": "schedule-health.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -107,36 +71,30 @@
           "reason": "no run on main"
         }
       ],
-      "failed": [
-        {
-          "workflow": "schedule health",
-          "run_id": 51836271211,
-          "conclusion": "failure"
-        }
-      ],
+      "failed": [],
       "healed": [
         {
-          "workflow": "security alert guard",
+          "workflow": "money summary",
           "action": "dispatch"
         },
         {
-          "workflow": "customer-trial",
+          "workflow": "money watchdog",
           "action": "dispatch"
         },
         {
-          "workflow": "customers watch",
+          "workflow": "repository organizer report",
           "action": "dispatch"
         },
         {
-          "workflow": "ecosystem report",
+          "workflow": "owner dues",
           "action": "dispatch"
         },
         {
-          "workflow": "flake ledger",
+          "workflow": "red runs audit",
           "action": "dispatch"
         },
         {
-          "workflow": "learn-causes",
+          "workflow": "schedule health",
           "action": "dispatch"
         }
       ],
@@ -154,7 +112,7 @@
           "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-26T00:11:19Z",
+      "checked_at": "2026-12-26T03:19:08Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
