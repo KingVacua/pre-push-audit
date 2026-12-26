@@ -190,3 +190,85 @@ class HookFailureOutputTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PytestNoTestsHookTest(unittest.TestCase):
+    def setUp(self):
+        if not shutil.which("bash"):
+            self.skipTest("bash is not available")
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(self.repo)
+        run(["git", "init", "-q"], self.repo)
+        run(["git", "config", "user.name", "Test"], self.repo)
+        run(["git", "config", "user.email", "test@example.com"], self.repo)
+        os.makedirs(os.path.join(self.repo, "tests"))
+        shutil.copy2(HOOK, os.path.join(self.tmp, "hook.sh"))
+        self.hook = os.path.join(self.tmp, "hook.sh")
+
+    def fake_pytest(self, code):
+        bin_dir = os.path.join(self.tmp, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        path = os.path.join(bin_dir, "pytest")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("#!/usr/bin/env bash\nexit %d\n" % code)
+        os.chmod(path, 0o755)
+        return bin_dir
+
+    def commit(self, content=""):
+        path = os.path.join(self.repo, "tests", "test_sample.py")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        run(["git", "add", "tests/test_sample.py"], self.repo)
+        result = run(["git", "commit", "-q", "-m", "t"], self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def run_hook(self, pytest_code, extra_env=None):
+        bin_dir = self.fake_pytest(pytest_code)
+        env = os.environ.copy()
+        env.pop("GODOT_BIN", None)
+        env["PATH"] = bin_dir + ":" + env.get("PATH", "")
+        if extra_env:
+            env.update(extra_env)
+        self.commit()
+        return run(["bash", self.hook, "--check"], self.repo, env=env)
+
+    def test_pytest_exit_5_skips_and_allows(self):
+        result = self.run_hook(5)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("no Python tests were found", result.stdout)
+        self.assertIn("PUSH ALLOWED", result.stdout)
+
+    def test_pytest_exit_1_blocks(self):
+        result = self.run_hook(1)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("PUSH BLOCKED", result.stdout)
+
+    def test_pytest_exit_2_blocks(self):
+        result = self.run_hook(2)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("PUSH BLOCKED", result.stdout)
+
+    def test_pytest_exit_4_blocks(self):
+        result = self.run_hook(4)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("PUSH BLOCKED", result.stdout)
+
+    def test_missing_pytest_with_tests_blocks_via_unittest(self):
+        # remove pytest from PATH; unittest fallback runs the committed failing test
+        bin_dir = os.path.join(self.tmp, "emptybin")
+        os.makedirs(bin_dir, exist_ok=True)
+        env = os.environ.copy()
+        env.pop("GODOT_BIN", None)
+        env["PATH"] = bin_dir + ":/usr/bin:/bin"
+        # ensure no pytest
+        self.assertIsNone(shutil.which("pytest", path=env["PATH"]))
+        os.makedirs(os.path.join(self.repo, "tests"), exist_ok=True)
+        with open(os.path.join(self.repo, "tests", "test_sample.py"), "w") as handle:
+            handle.write("import unittest\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.fail('boom')\n")
+        run(["git", "add", "tests/test_sample.py"], self.repo)
+        run(["git", "commit", "-q", "-m", "t"], self.repo)
+        result = run(["bash", self.hook, "--check"], self.repo, env=env)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("PUSH BLOCKED", result.stdout)

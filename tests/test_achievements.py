@@ -166,7 +166,9 @@ class ScoreTest(AchievementCase):
     def test_a_ready_repo_earns_its_applicable_achievements(self):
         self.ready(self.one)
         self.write(os.path.join(self.one, ".github", "workflows", "ci.yml"), CLEAN)
-        self.write(os.path.join(self.one, "hooks", "pre-push-audit.sh"), "#!/bin/sh\n")
+        with open(os.path.join(ROOT, "hooks", "pre-push-audit.sh"), encoding="utf-8") as _hook_file:
+            _hook_text = _hook_file.read()
+        self.write(os.path.join(self.one, "hooks", "pre-push-audit.sh"), _hook_text)
         self.write(os.path.join(self.one, "src", "app.py"), "print('hi')\n")
         self.write(
             os.path.join(self.one, "tests", "test_app.py"),
