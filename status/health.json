@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-26T17:52:16Z",
+  "changed_at": "2026-12-26T20:41:56Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "live breaks",
-        "sha": "c7351d4",
-        "conclusion": "queued",
-        "started_at": "2026-12-26T17:52:09Z"
+        "workflow": "self-check",
+        "sha": "22d4bee",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-26T20:41:24Z"
       },
       "late": [
         {
@@ -77,12 +77,6 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "schedule health",
-          "file": "schedule-health.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
           "workflow": "schedule-reliability",
           "file": "schedule-reliability.yml",
           "last": null,
@@ -101,19 +95,37 @@
           "reason": "no run on main"
         }
       ],
-      "failed": [],
-      "healed": [],
-      "skipped": [
+      "failed": [
         {
-          "workflow": "-",
-          "reason": "skipped a run with an unreadable workflow path"
+          "workflow": "workflow checker",
+          "run_id": 52001167360,
+          "conclusion": "failure"
         },
+        {
+          "workflow": "schedule health",
+          "run_id": 51988769099,
+          "conclusion": "failure"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "workflow checker",
+          "action": "rerun",
+          "run_id": 52001167360
+        },
+        {
+          "workflow": "schedule health",
+          "action": "rerun",
+          "run_id": 51988769099
+        }
+      ],
+      "skipped": [
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-26T17:52:16Z",
+      "checked_at": "2026-12-26T20:41:56Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
