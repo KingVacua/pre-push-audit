@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-26T12:51:55Z",
+  "changed_at": "2026-12-26T16:37:39Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "live breaks",
+        "workflow": "self-check",
         "sha": "c7351d4",
-        "conclusion": "queued",
-        "started_at": "2026-12-26T12:51:50Z"
+        "conclusion": "in_progress",
+        "started_at": "2026-12-26T16:37:22Z"
       },
       "late": [
         {
@@ -87,6 +87,12 @@
           "file": "schedule-health.yml",
           "last": null,
           "reason": "no run on main"
+        },
+        {
+          "workflow": "schedule-reliability",
+          "file": "schedule-reliability.yml",
+          "last": null,
+          "reason": "no run on main"
         }
       ],
       "failed": [],
@@ -101,7 +107,7 @@
           "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-26T12:51:55Z",
+      "checked_at": "2026-12-26T16:37:39Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
