@@ -2389,3 +2389,23 @@ Did not work: reusing one SSH deploy key across repositories (GitHub rejects a k
 Guard: P57 - `scripts/check_shared_drift.py` compares every shared file byte-for-byte against canonical `KingVacua/pre-push-audit` main and fails on any drift, missing copy, or unlisted copy; runs as step 38 "Check every repository" in `.github/workflows/check-workflows.yml`.
 
 Prevention (K-122): whenever `hooks/pre-push-audit.sh` changes on canonical main, sync the canonical copy to every repository that ships it and rerun `python3 scripts/check_shared_drift.py <canonical-root> --clones clones` (or the workflow checker step 38) before declaring the change done; a repository whose hook differs from canonical by even one byte blocks the push. Run `python3 scripts/check_shared_drift.py . --repo-name KingVacua/pre-push-audit --skip-p26` and `python3 scripts/knowledge_check.py` after editing this file.
+
+## 2026-12-26 - site PR #174 failed the permission allowlist test on two new daily workflows (K-123) - vacua-site
+
+Seen: 2026-12-26.
+
+Symptom: site PR #174 failed the site's Unit tests job and the pre-push audit job on tests/test_live_watch.py::test_other_workflows_have_no_write_permissions with AssertionError ('fix-library-stale.yml', 'issues', 'write').
+
+Status: closed.
+
+Cause (K-123): the two new daily workflows needed write scopes, and the site's permission test allows write scopes only through explicit named maps per workflow. The new workflows were not in that map, so the whole suite failed. The general rule: a new workflow with any write scope breaks a strict permission allowlist until it is named.
+
+Evidence: vacua-site PR #174 run 51994712000 job 160760776810 (Unit tests) and run 51994712011 job 160760776897 (audit); local pytest of that test failed with the assertion above.
+
+Fixed by: an exact named permissions map for the two new workflows in tests/test_live_watch.py, every other workflow left strict; merged in site PR #174, site main 8fb05076dd748cdd0e86f029e11aad8a0cca9fa1.
+
+Did not work: widening the allowlist globally; dropping the needed write scopes; skipping the failure.
+
+Guard: manual - `tests/test_live_watch.py::test_other_workflows_have_no_write_permissions`
+
+Prevention (K-123): when adding a workflow that needs a write scope, add its exact job permissions to the named map in the same change and run the permission test, then the full site tests and the pre-push audit, before merging; never loosen the default read rule for other workflows.
