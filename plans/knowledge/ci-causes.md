@@ -2409,3 +2409,23 @@ Did not work: widening the allowlist globally; dropping the needed write scopes;
 Guard: manual - `tests/test_live_watch.py::test_other_workflows_have_no_write_permissions`
 
 Prevention (K-123): when adding a workflow that needs a write scope, add its exact job permissions to the named map in the same change and run the permission test, then the full site tests and the pre-push audit, before merging; never loosen the default read rule for other workflows.
+
+## 2026-12-26 - vacua-site commit step ran git commit without identity set in that step (K-124) - vacua-site
+
+Seen: 2026-12-26.
+
+Symptom: P45 (K-37) flagged `KingVacua/vacua-site/.github/workflows/fix-library-sync.yml:77`: "runs git commit/rebase without full git identity" on the `Compare and update the copy` step, which ran `git commit` while the identity was set only in an earlier step.
+
+Status: closed.
+
+Cause (K-124): the workflow set `git config user.name` and `git config user.email` in an earlier step ("Prepare the sync branch") but ran `git commit` in a later step ("Compare and update the copy"). P45 checks each step on its own, so the commit step had no identity in its own text and no workflow, job or step env identity, and failed. This is the cross-step form of K-37: setting identity in an earlier step does not carry into a later step for P45's per-step check.
+
+Evidence: vacua-site PR #174 added fix-library-sync.yml with identity in the prepare step; pre-push-audit run 52001167360 step 38 reported 1 P45 finding on vacua-site line 77; vacua-site PR #176 (site main 2634e030) moved `git config user.name` and `git config user.email` into the same step before `git commit`, taking the guard from 1 finding to 0 across all four main runs.
+
+Fixed by: vacua-site PR #176 sets `git config user.name` and `git config user.email` inside the commit step, immediately before `git commit`; P45 passes (0 findings) on the site.
+
+Did not work: setting identity only in the earlier "Prepare the sync branch" step; relying on it to carry into the later commit step.
+
+Guard: P45
+
+Prevention (K-124): if a step runs `git commit`, `git rebase` or `git pull --rebase`, set the identity in that same step (via `git config user.name` and `git config user.email` before the command, or the four `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` env keys in workflow, job or step env); never set it only in an earlier step. Run `python3 scripts/check_workflow_git.py <repo-root> --repo-name KingVacua/<repo>` after an identity change.
