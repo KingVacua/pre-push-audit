@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-26T16:37:39Z",
+  "changed_at": "2026-12-26T17:52:16Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "self-check",
+        "workflow": "live breaks",
         "sha": "c7351d4",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-26T16:37:22Z"
+        "conclusion": "queued",
+        "started_at": "2026-12-26T17:52:09Z"
       },
       "late": [
         {
@@ -65,12 +65,6 @@
           "reason": "no run on main"
         },
         {
-          "workflow": "repository organizer report",
-          "file": "organizer-report.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
           "workflow": "owner dues",
           "file": "owner-dues.yml",
           "last": null,
@@ -93,6 +87,18 @@
           "file": "schedule-reliability.yml",
           "last": null,
           "reason": "no run on main"
+        },
+        {
+          "workflow": "stale recycler",
+          "file": "stale-recycler.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "weekly-audit",
+          "file": "weekly-audit.yml",
+          "last": null,
+          "reason": "no run on main"
         }
       ],
       "failed": [],
@@ -107,7 +113,7 @@
           "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-26T16:37:39Z",
+      "checked_at": "2026-12-26T17:52:16Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
