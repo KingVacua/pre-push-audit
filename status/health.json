@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-27T00:36:04Z",
+  "changed_at": "2026-12-27T06:21:14Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -11,44 +11,14 @@
       "repo": "KingVacua/pre-push-audit",
       "newest": {
         "workflow": "self-check",
-        "sha": "f557348",
+        "sha": "1886875",
         "conclusion": "in_progress",
-        "started_at": "2026-12-27T00:35:41Z"
+        "started_at": "2026-12-27T06:20:58Z"
       },
       "late": [
         {
-          "workflow": "money summary",
-          "file": "money-summary.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "money watchdog",
-          "file": "money-watchdog.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "repository organizer report",
-          "file": "organizer-report.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "owner dues",
-          "file": "owner-dues.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "red runs audit",
-          "file": "red-runs.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "schedule health",
-          "file": "schedule-health.yml",
+          "workflow": "workflow checker",
+          "file": "check-workflows.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -71,30 +41,33 @@
           "reason": "no run on main"
         }
       ],
-      "failed": [],
-      "healed": [
-        {
-          "workflow": "money summary",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "money watchdog",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "repository organizer report",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "owner dues",
-          "action": "dispatch"
-        },
+      "failed": [
         {
           "workflow": "red runs audit",
+          "run_id": 52032416948,
+          "conclusion": "failure"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "red runs audit",
+          "action": "rerun",
+          "run_id": 52032416948
+        },
+        {
+          "workflow": "workflow checker",
           "action": "dispatch"
         },
         {
-          "workflow": "schedule health",
+          "workflow": "schedule-reliability",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "stale recycler",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "weekly-audit",
           "action": "dispatch"
         }
       ],
@@ -102,9 +75,13 @@
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-27T00:36:04Z",
+      "checked_at": "2026-12-27T06:21:14Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
