@@ -3,6 +3,8 @@
 name: Temporary apply knowledge patch
 
 on:
+  push:
+    branches: [knowledge-sync-game-work]
   workflow_dispatch:
 
 permissions:
