@@ -1157,7 +1157,7 @@ Fixed by: rewording `KingVacua/apollyon-core` `README.md` to say `Its scope docu
 
 Did not work: rerunning the checker did not change the README wording or add the missing doc.
 
-Guard: manual - the workflow checker already runs P42 across all contract repositories; `KingVacua/apollyon-core` now describes the scope document in `KingVacua/ApollyonCore` without a bare path that points at the placeholder repository.
+Guard: P42 - the workflow checker runs P42 across all contract repositories; `KingVacua/apollyon-core` now describes the scope document in `KingVacua/ApollyonCore` without a bare path that points at the placeholder repository.
 
 Prevention (K-59): in a README that points to another repository, name the other repository with the file or describe it without a bare repository-relative path; before linking a repository file from README, add the file in the same change, and run `python3 scripts/check_all.py <repo> --repo-name KingVacua/<name> --skip-p26` or `python3 scripts/check_doc_commands.py . --repo-name KingVacua/<name>` after moving, renaming or rewording docs.
 
@@ -2429,3 +2429,23 @@ Did not work: setting identity only in the earlier "Prepare the sync branch" ste
 Guard: P45
 
 Prevention (K-124): if a step runs `git commit`, `git rebase` or `git pull --rebase`, set the identity in that same step (via `git config user.name` and `git config user.email` before the command, or the four `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` env keys in workflow, job or step env); never set it only in an earlier step. Run `python3 scripts/check_workflow_git.py <repo-root> --repo-name KingVacua/<repo>` after an identity change.
+
+## 2026-12-27 - GitHub installation rate limit failed jobs that were fine (K-125) - pre-push-audit
+
+Seen: 2026-12-27.
+
+Symptom: PR #284 checks failed with HTTP 403 `API rate limit exceeded for installation` while the change was correct.
+
+Status: closed.
+
+Cause (K-125): the GitHub App installation that runs the workflow and its API calls hit the GitHub API installation rate limit. Jobs that call the API failed with `API rate limit exceeded for installation`. The diff was not the cause, and no code change could fix it.
+
+Evidence: PR #284 head `2c4783453db23dc1a2fc106f52d889848caef91f`: workflow checker run 52072615388 jobs 161010664923 and 161010664670 and CodeQL run 52072611335 jobs 161010657621 and 161010657202 all showed HTTP 403 `API rate limit exceeded for installation`; pre-push audit run 52072615333 audit job 161010663976 and self-check template run 52072615365 job 161010664115 passed on the same head.
+
+Fixed by: retry the failed jobs on the same head after the installation rate limit clears; no code change, no weakened check, and no secret or token change. `scripts/quota_failure.py` already marks rate-limit-only failed logs as quota so live-break and repeat reports do not call them a code break.
+
+Did not work: changing code or weakening checks to get past the rate limit; the jobs failed on the GitHub API before reading the change.
+
+Guard: manual - the branch owner checks the failed job log for an installation rate limit and reruns only the failed jobs; `scripts/quota_failure.py` keeps quota failures out of live-break and repeat reports.
+
+Prevention (K-125): when a job fails with an installation rate limit (HTTP 403 `API rate limit exceeded for installation`, or a secondary rate limit), retry the failed job; never "fix" it by changing code, weakening a check, or changing secrets or tokens. CI must not treat that failure as a code break.

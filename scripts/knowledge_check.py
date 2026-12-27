@@ -6,12 +6,17 @@ prevention rules table in `README.md` (P1 to P26 and any later rule).
 
 It fails when:
 - a K entry is missing any of Seen, Symptom, Cause, Evidence, Fixed by,
-  Did not work, Prevention or Status;
+  Did not work, Prevention or Status (an entry with no prevention rule);
 - Status is not open or closed;
 - the P rule list has a gap or a duplicate;
 - a K entry neither names a checker rule (P number) nor says
   `Guard: manual - <one-line reason>`;
 - a named checker rule is not in the P rule list;
+- a K entry Guard names a check script that does not exist in `scripts/`;
+- a `scripts/check_*.py` check script is named by no K entry and is not in
+  `CHECK_SCRIPTS_WITHOUT_ENTRY`;
+- a manual guard note names a P rule that is already an automated guard, or a
+  check script that exists in `scripts/`;
 - the report `reports/no-automated-guard.md` is out of date.
 
 The report lists causes with `Guard: manual`, newest first, so the next rule
@@ -62,6 +67,19 @@ RULE_ROW_RE = re.compile(r"^\|\s*P(?P<num>\d+)\s*\|\s*(?P<text>.*?)\s*\|\s*$")
 RESERVED_K_RE = re.compile(r"(?mi)^Reserved K numbers:\s*(?P<value>.+)$")
 RESERVED_P_RE = re.compile(r"(?mi)^Reserved P numbers:\s*(?P<value>.+)$")
 PY_TOKEN_RE = re.compile(r"(?:[A-Za-z0-9_.@+-]+/)*[A-Za-z0-9_.@+-]+\.py\b")
+GUARD_SCRIPT_RE = re.compile(
+    r"(?<![A-Za-z0-9_./-])(scripts/[A-Za-z0-9_]+\.py|check_[A-Za-z0-9_]+\.py)\b"
+)
+CHECK_SCRIPT_NAME_RE = re.compile(r"\bcheck_[A-Za-z0-9_]+\.py\b")
+
+# Check scripts in scripts/ that no K entry names yet. Each one is a known gap
+# from reports/knowledge-gaps-2026-12-26.md. Do not add a script here without a
+# reason: a new scripts/check_*.py must be named by a K entry.
+CHECK_SCRIPTS_WITHOUT_ENTRY = {
+    "check_ci_audit_drift.py": "P23 root ci-audit.yml action-pin guard; no K entry records a cause for it yet",
+    "check_money_cycle.py": "money-watchdog workflow script; it reports the monthly money cycle, not a cause guard",
+    "check_pytest_no_tests_guard.py": "byte-identical duplicate of check_godot_pytest_skip_guard.py (P113, K-121); only tests/test_pytest_no_tests_guard.py uses it",
+}
 
 # Scripts that run inside check_all.py for rules whose README row does not name
 # a checker script. The checker reads check_all.py and requires the script to
@@ -458,6 +476,81 @@ def _guard_findings(entry, numbers, causes_label):
     return findings
 
 
+def _repo_script_names(repo_root):
+    scripts = os.path.join(repo_root, "scripts")
+    if not os.path.isdir(scripts):
+        return []
+    return sorted(
+        name
+        for name in os.listdir(scripts)
+        if name.startswith("check_") and name.endswith(".py")
+    )
+
+
+def _script_findings(entries, numbers, causes_label, repo_root):
+    """Return findings for guard scripts missing, unlisted scripts and stale manual notes."""
+    findings = []
+    scripts = os.path.join(repo_root, "scripts")
+    check_scripts = _repo_script_names(repo_root)
+    named_by_entries = set()
+    for entry in entries:
+        label = entry_label(entry)
+        fields = entry.get("fields", {})
+        text = " ".join([entry.get("title") or ""] + list(fields.values()))
+        named_by_entries.update(CHECK_SCRIPT_NAME_RE.findall(text))
+        guard = str(fields.get("guard", "")).strip()
+        guard_line = entry.get("field_line", {}).get("guard", entry["line"])
+        for token in GUARD_SCRIPT_RE.findall(guard):
+            rel = token if token.startswith("scripts/") else os.path.join("scripts", token)
+            if not os.path.isfile(os.path.join(repo_root, rel)):
+                findings.append(
+                    (
+                        causes_label,
+                        guard_line,
+                        "%s: guard names script `%s`, but `scripts/%s` does not exist."
+                        % (label, token, os.path.basename(token)),
+                    )
+                )
+        reason = _manual_reason(guard)
+        if reason is not None:
+            rule_match = re.search(r"\bP(\d+)\b", reason)
+            if rule_match and numbers is not None and int(rule_match.group(1)) in numbers:
+                number = int(rule_match.group(1))
+                findings.append(
+                    (
+                        causes_label,
+                        guard_line,
+                        "%s: manual guard names P%d, which is an automated rule; "
+                        "write 'Guard: P%d' instead." % (label, number, number),
+                    )
+                )
+            else:
+                for token in CHECK_SCRIPT_NAME_RE.findall(reason):
+                    if os.path.isfile(os.path.join(scripts, token)):
+                        findings.append(
+                            (
+                                causes_label,
+                                guard_line,
+                                "%s: manual guard names `%s`, which is an automated check script; "
+                                "name its P rule instead." % (label, token),
+                            )
+                        )
+                        break
+    for name in check_scripts:
+        if name in named_by_entries or name in CHECK_SCRIPTS_WITHOUT_ENTRY:
+            continue
+        findings.append(
+            (
+                causes_label,
+                1,
+                "check script `scripts/%s` is named by no K entry; add a K entry that "
+                "records the cause, or list it in CHECK_SCRIPTS_WITHOUT_ENTRY with a reason."
+                % name,
+            )
+        )
+    return findings
+
+
 def check_findings(
     causes_text,
     rules_text,
@@ -528,6 +621,8 @@ def check_findings(
                 )
             )
         findings.extend(_guard_findings(entry, numbers, causes_label))
+    if repo_root is not None:
+        findings.extend(_script_findings(entries, numbers, causes_label, repo_root))
     return findings
 
 
