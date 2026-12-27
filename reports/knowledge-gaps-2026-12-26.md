@@ -169,3 +169,9 @@ Totals: 120 entries; prevention rule present 120, missing 0; enforced by an auto
 | VacuaInterval-RiftWardens | 9 | (no K ids) | hardening cause sections | no | no | Separate hardening table; no K entries and no Prevention/Guard fields. Re-sync or fold into the K format. |
 
 The synced copies were read from the audit snapshots under `work/audit/` in this workspace. No other repository was edited.
+
+## Addendum 2026-12-27 - K-125
+
+Added K-125 (GitHub installation rate limit failed jobs that were fine) with `Guard: manual` and the prevention rule: retry a job that fails with an installation rate limit; never "fix" it by changing code or weaken a check, and CI must not treat that failure as a code break.
+
+Counts after K-125: 121 entries; prevention rule present 121, missing 0; enforced by an automated guard 101; manual 20.
