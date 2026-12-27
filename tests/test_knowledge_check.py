@@ -471,11 +471,56 @@ class KnowledgeCheckTest(unittest.TestCase):
         self.assertIn("scripts/check_ok.py", text)
         self.assertIn("scripts/check_orphan.py", text)
         self.assertIn("named by no K entry", text)
+        self.assertIn("KNOWN_DUPLICATE_CHECK_SCRIPTS", text)
 
     def test_listed_check_script_without_entry_is_allowed(self):
-        listed = sorted(kc.CHECK_SCRIPTS_WITHOUT_ENTRY)[0]
+        listed = sorted(kc.NON_GUARD_CHECK_SCRIPTS)[0]
         self.write(os.path.join(self.tmp, "scripts", listed), "RULE = 'P1'\n")
         self.assertEqual(kc.check_findings(GOOD, RULES, repo_root=self.tmp), [])
+
+    def test_known_duplicate_check_script_is_allowed(self):
+        listed = sorted(kc.KNOWN_DUPLICATE_CHECK_SCRIPTS)[0]
+        self.write(os.path.join(self.tmp, "scripts", listed), "RULE = 'P1'\n")
+        self.assertEqual(kc.check_findings(GOOD, RULES, repo_root=self.tmp), [])
+
+    def test_old_format_synced_copy_fails_with_plan_hint(self):
+        old = (
+            "# CI causes\n\n"
+            "## 2026-12-14 - old cause (K-7 / P9) - StepOne\n\n"
+            "Cause (K-7): no workflow.\n\n"
+            "Evidence: old run.\n\n"
+            "Fix: add a workflow.\n\n"
+            "Rule (P9): run a check on workflow changes.\n"
+        )
+        findings = kc.check_findings(old, RULES)
+        text = "\n".join(message for _label, _line, message in findings)
+        self.assertIn("old-format synced copy", text)
+        self.assertIn("knowledge-sync-plan-2026-12-27.md", text)
+
+    def test_hardening_only_synced_copy_fails(self):
+        old = (
+            "# CI Failure Causes and Prevention Rules\n\n"
+            "## Cause: report checks passed on missing input\n\n"
+            "- Prevention rule: a check must fail on missing input.\n"
+        )
+        findings = kc.check_findings(old, RULES)
+        text = "\n".join(message for _label, _line, message in findings)
+        self.assertIn("old-format synced copy", text)
+        table = (
+            "# CI causes and prevention rules\n\n"
+            "## Helper hardening\n\n"
+            "| ID | Cause | Prevention rule | Check |\n"
+            "| --- | --- | --- | --- |\n"
+            "| PY-1 | helpers trusted input | fail loudly | test |\n"
+        )
+        table_findings = kc.check_findings(table, RULES)
+        table_text = "\n".join(message for _label, _line, message in table_findings)
+        self.assertIn("old-format synced copy", table_text)
+        self.assertIn("hardening table", table_text)
+
+    def test_current_format_has_no_old_format_finding(self):
+        findings = kc.check_findings(GOOD, RULES)
+        self.assertFalse(any("old-format" in message for _l, _n, message in findings))
 
     def test_manual_guard_for_automated_rule_fails(self):
         self.write(os.path.join(self.tmp, "scripts", "check_ok.py"), "RULE = 'P1'\n")

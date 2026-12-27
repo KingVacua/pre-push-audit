@@ -14,7 +14,11 @@ It fails when:
 - a named checker rule is not in the P rule list;
 - a K entry Guard names a check script that does not exist in `scripts/`;
 - a `scripts/check_*.py` check script is named by no K entry and is not in
-  `CHECK_SCRIPTS_WITHOUT_ENTRY`;
+  `CHECK_SCRIPTS_WITHOUT_ENTRY`, `NON_GUARD_CHECK_SCRIPTS` or
+  `KNOWN_DUPLICATE_CHECK_SCRIPTS`;
+- a synced copy of the cause file uses the old format (no Prevention or Guard
+  field, `Rule:` or `Fix:` fields, an old `(K-n / Pn)` heading, or `## Cause:`
+  hardening sections with no K entries);
 - a manual guard note names a P rule that is already an automated guard, or a
   check script that exists in `scripts/`;
 - the report `reports/no-automated-guard.md` is out of date.
@@ -75,9 +79,19 @@ CHECK_SCRIPT_NAME_RE = re.compile(r"\bcheck_[A-Za-z0-9_]+\.py\b")
 # Check scripts in scripts/ that no K entry names yet. Each one is a known gap
 # from reports/knowledge-gaps-2026-12-26.md. Do not add a script here without a
 # reason: a new scripts/check_*.py must be named by a K entry.
-CHECK_SCRIPTS_WITHOUT_ENTRY = {
-    "check_ci_audit_drift.py": "P23 root ci-audit.yml action-pin guard; no K entry records a cause for it yet",
+CHECK_SCRIPTS_WITHOUT_ENTRY = {}
+
+# Check-prefixed scripts that are not cause guards. check_money_cycle.py lives
+# in scripts/ because the money-watchdog workflow runs it, but it reports the
+# monthly money cycle and opens one issue; it is not in the guard list.
+NON_GUARD_CHECK_SCRIPTS = {
     "check_money_cycle.py": "money-watchdog workflow script; it reports the monthly money cycle, not a cause guard",
+}
+
+# Known duplicate check scripts, kept only until Jermont approves deletion.
+# This is the single place the duplicate is listed; once he says yes, delete
+# scripts/check_pytest_no_tests_guard.py and move its test to the remaining script.
+KNOWN_DUPLICATE_CHECK_SCRIPTS = {
     "check_pytest_no_tests_guard.py": "byte-identical duplicate of check_godot_pytest_skip_guard.py (P113, K-121); only tests/test_pytest_no_tests_guard.py uses it",
 }
 
@@ -536,19 +550,51 @@ def _script_findings(entries, numbers, causes_label, repo_root):
                             )
                         )
                         break
+    exempt = (
+        set(CHECK_SCRIPTS_WITHOUT_ENTRY)
+        | set(NON_GUARD_CHECK_SCRIPTS)
+        | set(KNOWN_DUPLICATE_CHECK_SCRIPTS)
+    )
     for name in check_scripts:
-        if name in named_by_entries or name in CHECK_SCRIPTS_WITHOUT_ENTRY:
+        if name in named_by_entries or name in exempt:
             continue
         findings.append(
             (
                 causes_label,
                 1,
                 "check script `scripts/%s` is named by no K entry; add a K entry that "
-                "records the cause, or list it in CHECK_SCRIPTS_WITHOUT_ENTRY with a reason."
+                "records the cause, or list it in CHECK_SCRIPTS_WITHOUT_ENTRY, "
+                "NON_GUARD_CHECK_SCRIPTS or KNOWN_DUPLICATE_CHECK_SCRIPTS with a reason."
                 % name,
             )
         )
     return findings
+
+
+OLD_FORMAT_PATTERNS = (
+    (re.compile(r"(?m)^##\s+.*\(K-\d+\s*/\s*P\d+\)"), "old K/P heading"),
+    (re.compile(r"(?m)^Rule\s*(?:\(K-\d+\))?\s*:"), "Rule field instead of Prevention"),
+    (re.compile(r"(?m)^Fix\s*:"), "Fix field instead of Fixed by"),
+    (re.compile(r"(?m)^##\s+Cause\s*:"), "hardening Cause section with no K entry"),
+    (re.compile(r"(?m)^\|\s*ID\s*\|\s*Cause\s*\|\s*Prevention rule\b"), "hardening table with no K entry"),
+)
+
+
+def _old_format_findings(causes_text, causes_label):
+    """Return one finding when a synced copy uses the old cause-file format."""
+    markers = [name for pattern, name in OLD_FORMAT_PATTERNS if pattern.search(causes_text)]
+    if not markers:
+        return []
+    return [
+        (
+            causes_label,
+            1,
+            "old-format synced copy (%s); it has no Prevention and Guard fields and can "
+            "hold K-number collisions. Re-sync it from KingVacua/pre-push-audit main and "
+            "resolve collisions in the owning repository; see "
+            "reports/knowledge-sync-plan-2026-12-27.md." % ", ".join(markers),
+        )
+    ]
 
 
 def check_findings(
@@ -572,6 +618,7 @@ def check_findings(
         findings = _check_rules(rules_text, rules_label, repo_root=repo_root)
         numbers = rule_numbers(rules_text)
     entries = parse_entries(causes_text)
+    findings.extend(_old_format_findings(causes_text, causes_label))
     seen_numbers = {}
     for entry in entries:
         number = entry["number"]
