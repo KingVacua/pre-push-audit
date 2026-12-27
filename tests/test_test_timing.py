@@ -28,6 +28,13 @@ class TestTimingTest(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(text)
 
+    def write_gd_test(self, text):
+        folder = os.path.join(self.root, "game", "tests")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "load_check.gd")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
     def findings(self):
         return ctt.check_repo(self.root, "KingVacua/Fixture")
 
@@ -86,6 +93,30 @@ class TestTimingTest(unittest.TestCase):
         self.write_test("import time\n\ndef test_x():\n    time.sleep(0.1)  # P58 allowed:\n")
         findings = self.findings()
         self.assertEqual(len(findings), 1, findings)
+        self.assertIn("no reason", findings[0][3])
+
+    def test_gdscript_wall_clock_measurement_is_a_finding(self):
+        self.write_gd_test(
+            "extends SceneTree\n\nfunc _run():\n"
+            "\tvar start := Time.get_ticks_msec()\n"
+            "\tif Time.get_ticks_msec() - start > 50:\n\t\tquit(1)\n"
+        )
+        findings = self.findings()
+        self.assertEqual(len(findings), 2, findings)
+        self.assertTrue(all(item[2] == "P58" for item in findings))
+        self.assertTrue(all(item[1] in (4, 5) for item in findings))
+        self.assertIn("wall-clock", findings[0][3])
+        self.assertIn("K-150", findings[0][3])
+
+    def test_gdscript_sleep_and_reviewed_marker(self):
+        self.write_gd_test(
+            "extends SceneTree\n\nfunc _run():\n"
+            "\tOS.delay_msec(10)  # P58 allowed: reviewed soak step\n"
+            "\tTime.get_ticks_usec()  # P58 allowed:\n"
+        )
+        findings = self.findings()
+        self.assertEqual(len(findings), 1, findings)
+        self.assertEqual(findings[0][1], 5)
         self.assertIn("no reason", findings[0][3])
 
     def test_canonical_tests_pass_p58(self):
