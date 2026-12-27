@@ -1,0 +1,54 @@
+# Purpose: Apply the knowledge gaps audit patch on its branch, regenerate the manual-guard report, remove this temporary workflow and push once.
+# State: live
+# Temporary apply-branch workflow for the knowledge-gaps-2026-12-26 branch only.
+# It decodes knowledge-gaps.patch.b64 and applies the patch, regenerates
+# reports/no-automated-guard.md, writes reports/knowledge-gaps-2026-12-26.md,
+# removes the temporary files and itself, then pushes one commit. It changes no
+# workflow time budget and no billing or token setting.
+name: tmp apply knowledge gaps
+
+on:
+  push:
+    branches: [knowledge-gaps-2026-12-26]
+    paths:
+      - knowledge-gaps.patch.b64
+      - knowledge-gaps-report.md.b64
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: tmp-apply-knowledge-gaps-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply knowledge gaps patch and push
+    if: github.ref == 'refs/heads/knowledge-gaps-2026-12-26'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: knowledge-gaps-2026-12-26
+          persist-credentials: true
+
+      - name: Apply patch, regenerate report, remove temporary files, commit and push
+        run: |
+          set -Eeuo pipefail
+          if [ ! -f knowledge-gaps.patch.b64 ] || [ ! -f knowledge-gaps-report.md.b64 ]; then
+            echo "Waiting for both payload files; nothing to do yet."
+            exit 0
+          fi
+          base64 -d knowledge-gaps.patch.b64 | gunzip > knowledge-gaps.patch
+          git apply knowledge-gaps.patch
+          python3 scripts/knowledge_check.py --write-report
+          base64 -d knowledge-gaps-report.md.b64 | gunzip > reports/knowledge-gaps-2026-12-26.md
+          rm -f knowledge-gaps.patch knowledge-gaps.patch.b64 knowledge-gaps-report.md.b64 .github/workflows/tmp-apply-knowledge-gaps.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A README.md docs/OPERATIONS.md plans/knowledge/ci-causes.md scripts/knowledge_check.py tests/test_knowledge_check.py reports/no-automated-guard.md reports/knowledge-gaps-2026-12-26.md knowledge-gaps.patch knowledge-gaps.patch.b64 knowledge-gaps-report.md.b64 .github/workflows/tmp-apply-knowledge-gaps.yml
+          git commit -m "knowledge gaps: apply K-59 P42 guard, new knowledge checks and report"
+          git push origin HEAD:knowledge-gaps-2026-12-26
