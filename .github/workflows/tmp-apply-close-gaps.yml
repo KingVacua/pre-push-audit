@@ -1,0 +1,51 @@
+# Purpose: Apply the knowledge close-gaps patch on its branch, remove the payload and this temporary workflow, and push once.
+# State: live
+# Temporary apply-branch workflow for the knowledge-gaps-close-2026-12-27 branch.
+# It waits for payload.done, joins payload.partNN.b64, decodes and applies
+# close-gaps.patch, removes the payload files and itself, then pushes one
+# commit. It changes no workflow time budget and no billing or token setting.
+name: tmp apply close gaps
+
+on:
+  push:
+    branches: [knowledge-gaps-close-2026-12-27]
+    paths:
+      - .github/workflows/tmp-apply-close-gaps.yml
+      - payload.done
+
+permissions: {}
+
+concurrency:
+  group: tmp-apply-close-gaps-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply close-gaps patch and push
+    if: github.ref == 'refs/heads/knowledge-gaps-close-2026-12-27'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: knowledge-gaps-close-2026-12-27
+          persist-credentials: true
+
+      - name: Apply close-gaps patch, remove temporary files, commit and push
+        run: |
+          set -Eeuo pipefail
+          if [ ! -f payload.done ]; then
+            echo "payload not complete yet; waiting for payload.done"
+            exit 0
+          fi
+          cat payload.part*.b64 > close-gaps.patch.b64
+          base64 -d close-gaps.patch.b64 | gunzip > close-gaps.patch
+          git apply close-gaps.patch
+          rm -f close-gaps.patch close-gaps.patch.b64 payload.part*.b64 payload.done .github/workflows/tmp-apply-close-gaps.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "knowledge gaps: close P-rule causes, sync plan and old-format check (2026-12-27)"
+          git push origin HEAD:knowledge-gaps-close-2026-12-27
