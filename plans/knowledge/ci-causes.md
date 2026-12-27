@@ -2830,3 +2830,123 @@ Guard: P65
 Prevention (K-144): for every path in canonical `config/shared-files.json`, keep every contract repository's copy byte-identical to canonical `KingVacua/pre-push-audit` main (or rendered from the canonical self-check template), list every repository that carries the file in that entry, never auto-edit another repository from this check, and sync through a PR after `python3 scripts/check_all.py <repo> --repo-name KingVacua/<name> --skip-p26` passes; run `P65` weekly and before merging a shared-file change.
 
 Status: closed.
+
+## 2026-12-27 - weapon forging server is the likely cause of a later forge failure (K-145) - VacuaInterval-RiftWardens
+
+Seen: 2026-12-27
+
+Symptom: a later Godot or audit job fails while loading weapon data, rolling a forged weapon, checking the gun rule, or checking weapon-smithing skill gain, and the failure traces to the server-side weapon forging piece that landed today.
+
+Cause (K-145): the server-side weapon forging and gun rule piece landed on `VacuaInterval-RiftWardens` main in PR #128. It added `game/world/weapons.json` and `game/server/world_weapons.gd` with 90,720,000 forgeable builds, three parts, three materials, heat, quench, maker marks, forge quality, hardening, three forge designs, the gun rule, wear, repair, enhance and weapon-smithing skill gain. No failure was recorded when the piece landed. This entry points a later failure in that area at the PR and the evidence run.
+
+Evidence: PR #128 (`Add server-side weapon forging and gun rule`), head a5e1ccb34ee48c7371b3963e86dc212a784a1f6e, merge 98e38434e8263655e42f150d625bae6c425871f9; PR workflow runs 52073193666 (`audit`), 52073193625 (`render3d`) and 52073193662 (`godot`) all completed success. Main push runs 52074210176 (`godot`), 52074210067 (`audit`) and 52074210135 (`render3d`) all completed success.
+
+Fixed by: no repair was needed at landing; PR #128 merged with every job green. Read the failing forge or world check output first and compare it with PR #128 before changing any other game system.
+
+Did not work: guessing from an older weapon or skill failure did not identify the forge piece, and a red rerun without checking the forge log did not separate a regression from a flake.
+
+Guard: manual - a later Godot check failure in weapon forging points to PR #128; read the forge check log first.
+
+Prevention (K-145): when a weapon forging check fails after this piece, read the forge, world and contract logs first, confirm whether the failure names `game/world/weapons.json` or `game/server/world_weapons.gd`, and run the same check locally before you edit an unrelated system.
+
+Status: closed.
+
+## 2026-12-27 - forge station and weapon panel is the likely cause of a later forge UI failure (K-146) - VacuaInterval-RiftWardens
+
+Seen: 2026-12-27
+
+Symptom: a later Godot or render job fails while opening the town forge station, loading the forge, weapons, enhance or harden panel, checking the gun law refusal, or comparing the four 3d-forge screenshots.
+
+Cause (K-146): the town forge station and weapon panel landed on `VacuaInterval-RiftWardens` main in PR #129. It added the hearth, anvil and quench barrel station from palette shapes, opened the forge view from the use prompt, and added the forge, weapons, enhance and harden panel with plain stat words, trait lists, cost and risk lines, gun law refusal, no guns in shops or forge designs, eight 3d-forge screenshots under `docs/screenshots/3d` and headless panel and world checks. No failure was recorded when the piece landed.
+
+Evidence: PR #129 (`Add the town forge station and weapon panel`), head bb4a8c951c69b91ace6ce314209b6be2a961bbf6, merge 057cda491809d29578610ae901131f08eed469b5; PR workflow runs 52080234391 (`audit`), 52080234418 (`render3d`) and 52080234419 (`godot`) all completed success. Main push runs 52081381585 (`render3d`), 52081373223 (`godot`) and 52081372991 (`audit`) all completed success.
+
+Fixed by: no repair was needed at landing; PR #129 merged with every job green. Read the panel or screenshot check output first and compare it with PR #129.
+
+Did not work: assuming a panel failure is a server forge failure did not separate the station and panel piece from the server piece in K-145.
+
+Guard: manual - a later Godot check failure in the forge station or weapon panel points to PR #129; read the panel check log first.
+
+Prevention (K-146): when a forge station, weapon panel, gun refusal or 3d-forge screenshot check fails, read the panel log first, confirm whether the failure names the forge panel or station files, and compare the screenshot or panel output with PR #129 before you edit the server forge rules.
+
+Status: closed.
+
+## 2026-12-27 - pet house and pets is the likely cause of a later pet failure (K-147) - VacuaInterval-RiftWardens
+
+Seen: 2026-12-27
+
+Symptom: a later Godot, render or audit job fails while loading the pet house outside town, checking loyalty or bond over time, taming or capturing a stray, opening the pet panel, or saving a pet with a character.
+
+Cause (K-147): the pets piece landed on `VacuaInterval-RiftWardens` main in PR #130. It added `game/world/pets.json`, `game/server/world_pets.gd`, the pet house outside town on the wild map, pet records with owner, loyalty, bond and state, stray timers, tame steps, capture rolls, catching another player's stray with a journal line for the old owner, six intelligence ranks, the pet panel with My Pets, Tame, Capture and Catch Stray tabs, and pet checks in the pet, panel, world and 3D suites. No failure was recorded when the piece landed.
+
+Evidence: PR #130 (`Add the pet house, pets, tame, capture and pet panel`), head d474bdebb9280c2217dc2cc58f41ab74a409d979, merge c4152405feaddbf8800cf3ea50ad8ae92dc88f4f; PR workflow runs 52087804079 (`audit`), 52087804003 (`render3d`) and 52087804000 (`godot`) all completed success. Main push runs 52088859225 (`audit`), 52088859166 (`godot`) and 52088859154 (`render3d`) all completed success.
+
+Fixed by: no repair was needed at landing; PR #130 merged with every job green. Read the pet, pet panel or world check output first and compare it with PR #130.
+
+Did not work: treating a pet panel failure as a panel-only bug did not check the server pet record, stray timer or save path added in the same PR.
+
+Guard: manual - a later Godot check failure in pets, the pet house or the pet panel points to PR #130; read the pet check log first.
+
+Prevention (K-147): when a pet check fails, read the pet, pet panel, world or 3D check log first, confirm whether the failure names `game/world/pets.json`, `game/server/world_pets.gd` or the pet panel, and compare the failing case with PR #130 before you edit another system.
+
+Status: closed.
+
+## 2026-12-27 - hidden magic ways and spells is the likely cause of a later magic failure (K-148) - VacuaInterval-RiftWardens
+
+Seen: 2026-12-27
+
+Symptom: a later Godot, render or audit job fails while checking a hidden way into magic, a study roll, a rank-gated spell, the magic panel, a 3D magic site, or the magic playthrough check.
+
+Cause (K-148): the magic piece landed on `VacuaInterval-RiftWardens` main in PR #131. It added `game/world/magic.json` with three hidden ways in, the hidden mark on the shore, the wood teacher and the wild old text, `game/server/world_magic.gd` with hour, price and risk checks, study rolls, failed lessons, practice steps, rank proof gates and four spells (lock, light, wound and sound), the magic panel opened at a hidden way, 3D sites and active effect shapes, no trainer in town and no magic menu, and `game/tests/magic_playthrough_check.gd` with panel, world and 3D checks. No failure was recorded when the piece landed.
+
+Evidence: PR #131 (`Add hidden magic ways, four rank-gated spells and the magic panel`), head d93c86b8a16f8fcfc65f82b915dfa65e746f5e24, merge a2f381a14c1d45c55d63ca7b80df718458d7edd0; PR workflow runs 52096797371 (`audit`), 52096797316 (`render3d`) and 52096797362 (`godot`) all completed success. Main push runs 52097771520 (`render3d`), 52097771542 (`godot`) and 52097771543 (`audit`) all completed success.
+
+Fixed by: no repair was needed at landing; PR #131 merged with every job green. Read the magic playthrough, panel or world check output first and compare it with PR #131.
+
+Did not work: checking only the magic panel did not cover the hidden ways, study rolls, rank proof gates, spell prices or cooldowns added on the server.
+
+Guard: manual - a later Godot check failure in hidden magic ways, spells or the magic panel points to PR #131; read the magic check log first.
+
+Prevention (K-148): when a magic check fails, read the magic playthrough, panel, world or 3D check log first, confirm whether the failure names `game/world/magic.json`, `game/server/world_magic.gd`, the magic panel or `game/tests/magic_playthrough_check.gd`, and compare the failing case with PR #131.
+
+Status: closed.
+
+## 2026-12-27 - skill tiers and strong enemy profile is the likely cause of a later fight failure (K-149) - VacuaInterval-RiftWardens
+
+Seen: 2026-12-27
+
+Symptom: a later Godot, render or audit job fails while checking a skill tier, proof in play, practice gain falloff, tier progress in the skills panel, attack growth, or one of the basic, mastery or careless-mastery fight outcomes against the strong enemy profile.
+
+Cause (K-149): skill tiers with attack growth landed on `VacuaInterval-RiftWardens` main in PR #132. It added `game/rpg/skill_tiers.json` with five named skill tiers for every skill, server-owned proof in play, small practice gain with falloff, tier progress in the skills panel, attack growth and a strong enemy profile, plus headless checks for the three fight outcomes: basic loses, mastery with good reads wins, careless mastery loses. The forge, pets, shore and magic pieces were untouched. No failure was recorded when the piece landed.
+
+Evidence: PR #132 (`Add skill tiers with proof in play and strong enemy balance`), head 66a2c065ed595da36bd891030e89f811d25fc51a, merge d4ad13a0bd7fe3c38473b836c8e320fd58e202c1; PR workflow runs 52107421187 (`audit`), 52107421142 (`render3d`) and 52107421150 (`godot`) all completed success. Main push runs 52108575401 (`audit`), 52108575354 (`render3d`) and 52108575413 (`godot`) completed success on attempt 2; attempt 1 failed in the headless load check, recorded as the flake in K-150.
+
+Fixed by: no repair was needed for the skill tier code; PR #132 merged with every job green. The attempt 1 `godot` failure was the separate load-check flake in K-150. Read the skill tier, fight or panel check output first and compare it with PR #132.
+
+Did not work: treating the attempt 1 `godot` failure as a skill tier regression did not match the log; the same run id passed on rerun with no code change, so the red job was the timing flake in K-150.
+
+Guard: manual - a later Godot check failure in skill tiers, proof in play, attack growth or the strong enemy profile points to PR #132; read the fight or skill check log first.
+
+Prevention (K-149): when a skill or fight check fails, read the skill tier, skills panel or fight check log first, confirm whether the failure names `game/rpg/skill_tiers.json` or the fight outcome checks, compare it with PR #132, and check whether the load check flake in K-150 also ran in the same job before you edit the tier numbers.
+
+Status: closed.
+
+## 2026-12-27 - godot headless load check failed on a slow runner and passed on rerun (K-150) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: the `godot` workflow job `headless` failed at the blocking step `Load check (blocking)` at 12:32:00 UTC on main d4ad13a0, and the rerun of the same run id passed with no code change.
+
+Cause (K-150): the load check is timing based. `game/tests/load_check.gd` reads wall-clock time with `Time.get_ticks_msec()` and `Time.get_ticks_usec()` and fails when a tick or the total check time passes a fixed budget. A slow shared runner adds a scheduling pause, so a timing check turns red with no code change. This was a flake, not a product regression. The existing P58 test timing guard scanned only Python test files and did not scan GDScript test files, so it did not catch this shape.
+
+Evidence: run 52108575413 (`godot`, push, head d4ad13a0bd7fe3c38473b836c8e320fd58e202c1) attempt 1 job 161126038767 (`headless`) failed at 12:32:00 UTC; step `Load check (blocking)` started 12:31:40 UTC and failed at 12:32:00 UTC. Attempt 2 of the same run id, job 161129601592, passed the same step from 12:40:37 UTC to 12:40:53 UTC with no code change. The other jobs in attempt 1 (`gdscript`, `fight-rules`, `world-coverage`, `headless-fight-play`, `contracts`) passed, and the workflow run finished success on attempt 2.
+
+Fixed by: no product code change was needed; the rerun passed. The flake is recorded here as K-150. The P58 guard in `scripts/check_test_timing.py` now scans GDScript test files under `tests/` and `game/tests/` for wall-clock reads and raw sleeps, with a reviewed `# P58 allowed: <reason>` marker on the same line; `tests/test_test_timing.py` proves both the GDScript finding and the reviewed marker.
+
+Did not work: rerunning the failed job cleared the red run but did not prevent the next slow runner from failing the same check, and changing a timing threshold without a reviewed guard did not remove dependence on wall-clock time.
+
+Guard: P58
+
+Prevention (K-150): a timing-based check must not fail on a slow runner alone. Use a fake or injected clock, check invariants or a marker, or put any reviewed wall-clock timing line behind `# P58 allowed: <reason>` and keep timing signal advisory. Run `python3 scripts/check_test_timing.py <repo-root> --repo-name KingVacua/<repo>` after editing a GDScript or Python test that reads the wall clock.
+
+Status: closed.

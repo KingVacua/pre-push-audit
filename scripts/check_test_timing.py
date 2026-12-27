@@ -3,8 +3,10 @@
 
 A test must not sleep on the real clock or measure a wall-clock bound. Use a
 fake clock, an injected timeout, or a signal that the test delivers itself.
-A reviewed exception must carry `# P58 allowed: <reason>` on the same line;
-a marker without a reason fails too (K-75).
+This scans Python test files under `tests/` and GDScript test files under a
+`tests/` folder, including `game/tests/`. A reviewed exception must carry
+`# P58 allowed: <reason>` on the same line; a marker without a reason fails
+too (K-75, K-150).
 
 Usage:
     python3 scripts/check_test_timing.py <repo-root> [--repo-name owner/name]
@@ -40,6 +42,11 @@ WALL_NAMES = {
     "time_ns",
 }
 SKIP_DIRS = {"__pycache__", "fixtures"}
+GD_SLEEP_RE = re.compile(r"\bOS\.delay_(msec|usec)\s*\(")
+GD_WALL_PATTERNS = (
+    re.compile(r"\bTime\.(get_ticks_msec|get_ticks_usec|get_unix_time_from_system)\s*\("),
+    re.compile(r"\bOS\.(get_ticks_msec|get_ticks_usec)\s*\("),
+)
 
 
 class TimingError(Exception):
@@ -51,7 +58,7 @@ def _label(rel, repo_name):
     return "%s/%s" % (repo_name, clean) if repo_name else clean
 
 
-def _finding(rel, line, message, repo_name):
+def _finding(rel, line, message, repo_name, cause=CAUSE):
     text = str(message).rstrip()
     if text.endswith("."):
         text = text[:-1]
@@ -59,7 +66,7 @@ def _finding(rel, line, message, repo_name):
         _label(rel, repo_name),
         int(line),
         RULE,
-        "%s (%s)." % (text, CAUSE),
+        "%s (%s)." % (text, cause),
     )
 
 
@@ -165,6 +172,107 @@ def check_text(text, rel, repo_name):
     return findings
 
 
+def _gdscript_code(line):
+    """Return one GDScript line without its comment, keeping quoted text."""
+    quote = None
+    escaped = False
+    for index, char in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\" and quote is not None:
+            escaped = True
+            continue
+        if quote is not None:
+            if char == quote:
+                quote = None
+            continue
+        if char in ("'", '"'):
+            quote = char
+        elif char == "#":
+            return line[:index]
+    return line
+
+
+def check_gdscript_text(text, rel, repo_name):
+    """Return P58 findings for one GDScript test file."""
+    source_lines = text.splitlines()
+    findings = []
+    seen = set()
+    for lineno, raw in enumerate(source_lines, 1):
+        code = _gdscript_code(raw)
+        hits = []
+        sleep_match = GD_SLEEP_RE.search(code)
+        if sleep_match:
+            hits.append(("sleep", "OS.delay_%s" % sleep_match.group(1)))
+        for pattern in GD_WALL_PATTERNS:
+            match = pattern.search(code)
+            if match:
+                hits.append(("wall", match.group(1)))
+        for kind, name in hits:
+            key = (lineno, kind, name)
+            if key in seen:
+                continue
+            seen.add(key)
+            allowed = _allowed(raw)
+            if allowed is True:
+                continue
+            if allowed is False:
+                findings.append(
+                    _finding(
+                        rel,
+                        lineno,
+                        "P58 allowed marker has no reason; write `# P58 allowed: <reason>`",
+                        repo_name,
+                        cause="K-150",
+                    )
+                )
+                continue
+            if kind == "sleep":
+                findings.append(
+                    _finding(
+                        rel,
+                        lineno,
+                        "raw sleep with %s in a GDScript test; use a fake clock or "
+                        "signal instead so the test does not depend on wall time" % name,
+                        repo_name,
+                        cause="K-150",
+                    )
+                )
+            else:
+                findings.append(
+                    _finding(
+                        rel,
+                        lineno,
+                        "wall-clock measurement with %s in a GDScript test; fake the "
+                        "clock or use a signal so the test does not depend on host "
+                        "load or wall time" % name,
+                        repo_name,
+                        cause="K-150",
+                    )
+                )
+    return findings
+
+
+def _gdscript_test_files(root):
+    found = []
+    skip_dirs = SKIP_DIRS | {"addons", "node_modules"}
+    for base, dirs, files in os.walk(root):
+        dirs[:] = sorted(
+            name
+            for name in dirs
+            if name not in skip_dirs and not name.startswith(".")
+        )
+        rel_base = os.path.relpath(base, root)
+        parts = [] if rel_base == "." else rel_base.replace(os.sep, "/").split("/")
+        if "tests" not in parts and "test" not in parts:
+            continue
+        for name in sorted(files):
+            if name.endswith(".gd"):
+                found.append(os.path.join(base, name))
+    return found
+
+
 def _test_files(root):
     tests_dir = os.path.join(root, "tests")
     if not os.path.isdir(tests_dir):
@@ -201,6 +309,22 @@ def check_repo(root, repo_name=""):
             )
             continue
         findings.extend(check_text(text, rel, repo_name))
+    for path in _gdscript_test_files(root):
+        rel = os.path.relpath(path, root)
+        try:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+        except (OSError, UnicodeError) as error:
+            findings.append(
+                _finding(
+                    rel,
+                    1,
+                    "cannot read test file to check timing: %s" % error,
+                    repo_name,
+                )
+            )
+            continue
+        findings.extend(check_gdscript_text(text, rel, repo_name))
     findings.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
     return findings
 
