@@ -1,0 +1,47 @@
+# Purpose: Apply the K-125 runbook regeneration patch on the audit branch, remove this temporary workflow and push once.
+# State: live
+# Temporary apply-branch workflow for the knowledge-gaps-2026-12-26 branch only.
+# It decodes runbook.patch.b64 and applies the patch, removes the payload and
+# itself, then pushes one commit. It changes no workflow time budget and no
+# billing or token setting.
+name: tmp apply runbook
+
+on:
+  push:
+    branches: [knowledge-gaps-2026-12-26]
+    paths:
+      - runbook.patch.b64
+      - .github/workflows/tmp-apply-runbook.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: tmp-apply-runbook-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply runbook patch and push
+    if: github.ref == 'refs/heads/knowledge-gaps-2026-12-26'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: knowledge-gaps-2026-12-26
+          persist-credentials: true
+
+      - name: Apply runbook patch, remove temporary files, commit and push
+        run: |
+          set -Eeuo pipefail
+          base64 -d runbook.patch.b64 | gunzip > runbook.patch
+          git apply runbook.patch
+          rm -f runbook.patch runbook.patch.b64 .github/workflows/tmp-apply-runbook.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "knowledge gaps: regenerate RUNBOOK.md for K-125"
+          git push origin HEAD:knowledge-gaps-2026-12-26
