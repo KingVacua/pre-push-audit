@@ -2449,3 +2449,384 @@ Did not work: changing code or weakening checks to get past the rate limit; the 
 Guard: manual - the branch owner checks the failed job log for an installation rate limit and reruns only the failed jobs; `scripts/quota_failure.py` keeps quota failures out of live-break and repeat reports.
 
 Prevention (K-125): when a job fails with an installation rate limit (HTTP 403 `API rate limit exceeded for installation`, or a secondary rate limit), retry the failed job; never "fix" it by changing code, weakening a check, or changing secrets or tokens. CI must not treat that failure as a code break.
+
+
+## 2026-12-27 - unpinned pip requirement can change between runs (K-126) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a job installs a package from a version range and later installs a different release, so the same commit can pass one day and fail the next with no repository change.
+
+Cause (K-126): a workflow ran `pip install` with a requirement that had no `==` pin, so pip chose the newest release that fit the range or no range. A new upstream release can then break install or tests without any change in the repository. This is the backfill entry for prevention rule P3; no separate live incident was recorded for it.
+
+Evidence: README rule P3 (`scripts/check_workflows.py`); `check_p3` in `scripts/check_workflows.py` reads every workflow `pip install` step and reports each requirement line that lacks `==`.
+
+Fixed by: `scripts/check_workflows.py` now enforces P3 in the workflow checker and in `scripts/check_all.py`, so an unpinned pip requirement fails the check before it reaches main.
+
+Did not work: leaving the requirement unpinned and relying on a warm pip cache, an earlier job, or a separate lock file did not stop the installed version from changing.
+
+Guard: P3
+
+Prevention (K-126): pin every pip requirement in a workflow `pip install` command with `==`, for example `package==1.2.3`, and run `python3 scripts/check_workflows.py <repo-root> --repo-name KingVacua/<repo>` after a requirement change.
+
+Status: closed.
+
+## 2026-12-27 - workflow script is not executable in git (K-127) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a workflow step that runs `bash script.sh` or `./script.sh` fails with `Permission denied` or `cannot execute` even though the script exists on disk.
+
+Cause (K-127): a shell script that a workflow runs was committed with mode `100644` instead of `100755`. The checkout writes the file without the execute bit, so the runner cannot run it. This is the backfill entry for prevention rule P4; no separate live incident was recorded for it.
+
+Evidence: README rule P4 (`scripts/check_workflows.py`); `check_p4` in `scripts/check_workflows.py` reads the git mode of every shell script a workflow runs and reports any mode other than `100755`.
+
+Fixed by: `scripts/check_workflows.py` enforces P4 in the workflow checker and in `scripts/check_all.py`; a script with the wrong git mode fails the check.
+
+Did not work: running `chmod +x` in a later workflow step hid the problem only for that run and left the committed mode wrong for other jobs and clones.
+
+Guard: P4
+
+Prevention (K-127): make every shell script that a workflow runs mode `100755` in git (`git update-index --chmod=+x <script>` and commit it), and run `python3 scripts/check_workflows.py <repo-root> --repo-name KingVacua/<repo>` after adding a script.
+
+Status: closed.
+
+## 2026-12-27 - later step reads a step that can be skipped (K-128) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a later step runs after an earlier step with an `if:` was skipped or failed, reads `steps.<id>.outputs` or `steps.<id>.outcome`, gets an empty value and fails with a missing artifact or a wrong branch.
+
+Cause (K-128): a later step used the result of an earlier step that had an `if:` guard, and the later step had no guard of its own. The earlier step can be skipped, so its outputs are empty and the later step runs on whatever empty value remains. This is the backfill entry for prevention rule P5; no separate live incident was recorded for it.
+
+Evidence: README rule P5 (`scripts/check_workflows.py`); `check_p5` in `scripts/check_workflows.py` reports a later step that reads `steps.<id>.` when the step with that id has an `if:` and the later step does not test `steps.<id>.outcome` or `always()`.
+
+Fixed by: `scripts/check_workflows.py` enforces P5 in the workflow checker and in `scripts/check_all.py`; duplicate step ids and unguarded reads fail the check.
+
+Did not work: assuming the earlier step always runs because it sits earlier in the job did not stop the skip, and adding `continue-on-error` widened the empty-result path.
+
+Guard: P5
+
+Prevention (K-128): when a later step reads a step that has an `if:`, give the later step a guard such as `if: always() && steps.<id>.outcome == 'success'` or fail plainly when the result is empty; never rely on step order alone.
+
+Status: closed.
+
+## 2026-12-27 - test job runs where its package is not importable (K-129) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a test job fails at import time with `ModuleNotFoundError` or `ImportError`, or runs zero tests because the package under test is not on the import path from the job's working directory.
+
+Cause (K-129): a test job ran tests from a directory where the package could not be imported, or without installing the package or setting the working directory that the tests need. This is the backfill entry for prevention rule P6; no separate live incident was recorded for it.
+
+Evidence: README rule P6 (`scripts/check_workflows.py`); `check_p6` in `scripts/check_workflows.py` checks test jobs against the package locations in the checkout and reports a job that runs where the package is not importable.
+
+Fixed by: `scripts/check_workflows.py` enforces P6 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: adding ad-hoc `sys.path` edits or a fallback test runner inside the test job hid the setup gap instead of fixing the job's working directory or install step.
+
+Guard: P6
+
+Prevention (K-129): run a test job from the directory where its package is importable, or install the package first, and run `python3 scripts/check_workflows.py <repo-root> --repo-name KingVacua/<repo>` after changing a test job.
+
+Status: closed.
+
+## 2026-12-27 - paths filter does not include the tests it gates (K-130) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a change to tested code starts the workflow, or a change to the tests starts nothing, so the test job is skipped while the files it covers change.
+
+Cause (K-130): a workflow `paths:` filter listed the source paths but not the test files that the workflow runs. A pull request that changes only a test file starts no job, and a path outside the list can skip the test gate. This is the backfill entry for prevention rule P7; no separate live incident was recorded for it.
+
+Evidence: README rule P7 (`scripts/check_workflows.py`); `check_p7` in `scripts/check_workflows.py` compares the workflow's test targets with its `paths:` patterns and reports a missing test path.
+
+Fixed by: `scripts/check_workflows.py` enforces P7 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: adding only the top-level tests folder to one trigger or relying on the branch protection rule did not cover the test files that the job actually runs.
+
+Guard: P7
+
+Prevention (K-130): include the test files a workflow runs in every `push` and `pull_request` `paths:` filter that gates it, or remove the filter; run `python3 scripts/check_workflows.py <repo-root> --repo-name KingVacua/<repo>` after editing `paths:`.
+
+Status: closed.
+
+## 2026-12-27 - empty token passes a guarded step (K-131) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a step that needs a token runs with an empty secret, makes an unauthenticated or empty-token call, and either reports a misleading error or passes as if the work was done.
+
+Cause (K-131): a step that reads a secret had no empty-value failure: the check exited 0 on an empty token or the step set `continue-on-error: true` while it needed the secret. This is the backfill entry for prevention rule P8; no separate live incident was recorded for it.
+
+Evidence: README rule P8 (`scripts/check_workflows.py`); `check_p8` in `scripts/check_workflows.py` reports a step that continues on error while it needs a secret or that exits 0 when the secret value is empty.
+
+Fixed by: `scripts/check_workflows.py` enforces P8 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: printing a warning and continuing, or exiting 0 on an empty token, hid the missing credential and let the job look green.
+
+Guard: P8
+
+Prevention (K-131): when a step needs a token, fail with a non-zero exit when the token is empty, do not set `continue-on-error: true` on that step, name the missing secret in the message, and run `python3 scripts/check_workflows.py <repo-root> --repo-name KingVacua/<repo>` after changing a token step.
+
+Status: closed.
+
+## 2026-12-27 - workflow has no permissions block (K-132) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a workflow runs with the repository default token scope instead of the narrow read scope it needs, so a compromised step or a changed repository setting can give the job write access it never asked for.
+
+Cause (K-132): the workflow had no top-level `permissions:` block and one or more jobs had no job-level block, so those jobs inherited the repository default token permissions. This is the backfill entry for prevention rule P11; no separate live incident was recorded for it.
+
+Evidence: README rule P11 (`scripts/hardening_rules.py`); `check_p11` in `scripts/hardening_rules.py` reports a workflow that has no `permissions:` block and at least one job without its own block.
+
+Fixed by: `scripts/hardening_rules.py` enforces P11 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: relying on the repository's default token setting, or setting permissions only in one job, did not cover the other jobs in the workflow.
+
+Guard: P11
+
+Prevention (K-132): give every workflow an explicit `permissions:` block at the top or on every job, starting from `permissions: {contents: read}` and adding only the scopes a job needs; run `python3 scripts/hardening_rules.py <repo-root> --repo-name KingVacua/<repo>` after changing permissions.
+
+Status: closed.
+
+## 2026-12-27 - job has no timeout-minutes (K-133) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a hung step can hold a runner for hours because the job has no shorter time limit than GitHub's default.
+
+Cause (K-133): housekeeping rule with no recorded live failure. No job was recorded hanging until the default 360-minute limit; the rule exists to keep every job bounded. The cause it prevents is a job with no `timeout-minutes`, or a reusable-workflow call that sets `timeout-minutes` where GitHub rejects it. This is the backfill entry for prevention rule P12.
+
+Evidence: README rule P12 (`scripts/hardening_rules.py`); `check_p12` in `scripts/hardening_rules.py` reports a job with no `timeout-minutes` and a `uses:` reusable-workflow job that also sets one.
+
+Fixed by: `scripts/hardening_rules.py` enforces P12 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: setting a timeout only on the long step or only in one job left the other jobs unbounded.
+
+Guard: P12
+
+Prevention (K-133): set `timeout-minutes` on every job, except a job that calls a reusable workflow with `uses:` at job level (set the timeout in the called workflow instead), and run `python3 scripts/hardening_rules.py <repo-root> --repo-name KingVacua/<repo>` after changing a job.
+
+Status: closed.
+
+## 2026-12-27 - checkout keeps the token in a job that does not push (K-134) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a read-only job leaves the checkout token in `.git/config`, where a later step in the same job can read and use it to write.
+
+Cause (K-134): a checkout step in a job that never runs `git push` did not set `with: persist-credentials: false`, so the action stored the token in the local git config. This is the backfill entry for prevention rule P14; no separate live incident was recorded for it.
+
+Evidence: README rule P14 (`scripts/hardening_rules.py`); `check_p14` in `scripts/hardening_rules.py` reports a checkout in a job that has no `git push` and does not set `persist-credentials: false`.
+
+Fixed by: `scripts/hardening_rules.py` enforces P14 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: removing the token in one later step did not cover a different step or a failure before that cleanup step.
+
+Guard: P14
+
+Prevention (K-134): in every job that never pushes, give each checkout step `with: persist-credentials: false`; run `python3 scripts/hardening_rules.py <repo-root> --repo-name KingVacua/<repo>` after changing a checkout step.
+
+Status: closed.
+
+## 2026-12-27 - secret on the command line or echoed in a step (K-135) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a secret value appears in the workflow command line or in the step log, so it can leak to logs or to any process that can read the process list.
+
+Cause (K-135): a step put `${{ secrets.NAME }}` directly into its `run:` command text or passed a secret through a command-line option, or printed it with echo. A secret must come from an `env:` key instead and must never be echoed. This is the backfill entry for prevention rule P15; no separate live incident was recorded for it.
+
+Evidence: README rule P15 (`scripts/hardening_rules.py`); `check_p15` in `scripts/hardening_rules.py` reports inline `secrets.` expressions in command text, secrets on command-line options and steps that echo a secret.
+
+Fixed by: `scripts/hardening_rules.py` enforces P15 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: masking the value with a log command, or passing the secret as an ordinary environment variable only in one step, did not remove the inline or echoed copy.
+
+Guard: P15
+
+Prevention (K-135): put each secret in an `env:` key and read it as `$NAME` in the step, never put `${{ secrets.NAME }}` directly in `run:` text or a command-line flag, and never echo it; run `python3 scripts/hardening_rules.py <repo-root> --repo-name KingVacua/<repo>` after changing a secret step.
+
+Status: closed.
+
+## 2026-12-27 - secret guard does not name the missing secret (K-136) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a step stops because a secret is missing, but its failure text does not say which secret is missing, so the owner has to read the workflow to find out.
+
+Cause (K-136): a step guarded on a secret failed without naming that secret in its failure message. This is the backfill entry for prevention rule P16; no separate live incident was recorded for it.
+
+Evidence: README rule P16 (`scripts/hardening_rules.py`); `check_p16` in `scripts/hardening_rules.py` reports a step that guards on a secret but whose failure text does not name that secret.
+
+Fixed by: `scripts/hardening_rules.py` enforces P16 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: printing a generic "missing token" line did not tell the owner which repository secret to add.
+
+Guard: P16
+
+Prevention (K-136): when a step checks that a secret is present, print the secret name in the failure message and exit non-zero; run `python3 scripts/hardening_rules.py <repo-root> --repo-name KingVacua/<repo>` after changing the guard.
+
+Status: closed.
+
+## 2026-12-27 - two scheduled workflows start on the same minute (K-137) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: two scheduled workflows in one repository start at the same minute, so their jobs compete for runners and make the schedule report harder to read.
+
+Cause (K-137): housekeeping rule with no recorded live failure. No failure was recorded from a minute clash; the rule keeps scheduled starts in one repository apart so they do not pile up on the same runner moment. This is the backfill entry for prevention rule P17.
+
+Evidence: README rule P17 (`scripts/hardening_rules.py`); `check_p17` in `scripts/hardening_rules.py` compares the cron minutes of every scheduled workflow in one repository and reports two workflows that start on the same minute.
+
+Fixed by: `scripts/hardening_rules.py` enforces P17 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: moving one schedule by a few minutes without checking the other crons in the repository could create a new clash.
+
+Guard: P17
+
+Prevention (K-137): give each scheduled workflow in a repository its own start minute, check the ecosystem schedule map with `python3 scripts/schedule_map.py` before adding a schedule, and run `python3 scripts/hardening_rules.py <repo-root> --repo-name KingVacua/<repo>`.
+
+Status: closed.
+
+## 2026-12-27 - scheduled repository has no keepalive (K-138) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: GitHub switches off a scheduled workflow after 60 days without repository activity, so the schedule stops running with no error.
+
+Cause (K-138): a repository used a `schedule:` trigger but had no `.github/keepalive.md` file, no scheduled job that commits, and no step or workflow text that writes a keepalive file. GitHub disables an inactive schedule after 60 days. This is the backfill entry for prevention rule P18; no separate live incident was recorded for it.
+
+Evidence: README rule P18 (`scripts/hardening_rules.py`); `check_p18` in `scripts/hardening_rules.py` reports a repository with a scheduled workflow and no keepalive file, committing scheduled job or keepalive step.
+
+Fixed by: `scripts/hardening_rules.py` enforces P18 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: relying on the workflow history page to notice the stop after 60 days did not prevent it, and a manual run did not keep the schedule enabled.
+
+Guard: P18
+
+Prevention (K-138): in a repository that depends on a schedule, keep a monthly job that appends to `.github/keepalive.md` or let a scheduled job commit, and run `python3 scripts/hardening_rules.py <repo-root> --repo-name KingVacua/<repo>` after changing schedules.
+
+Status: closed.
+
+## 2026-12-27 - pinned action SHA has no release comment (K-139) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: an action is pinned to a full commit SHA, but a reader cannot tell which release that SHA belongs to.
+
+Cause (K-139): housekeeping rule with no recorded live failure. No failure was recorded from a missing release comment; the rule keeps each SHA pin readable so a pin update can be checked against the release it names. This is the backfill entry for prevention rule P19.
+
+Evidence: README rule P19 (`scripts/hardening_rules.py`); `check_p19` in `scripts/hardening_rules.py` reports an action `uses:` pinned to a 40-character SHA without a `# v<version>` comment.
+
+Fixed by: `scripts/hardening_rules.py` enforces P19 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: writing the release only in a separate document, or only on one pin, did not make each pin line readable on its own.
+
+Guard: P19
+
+Prevention (K-139): write `# v<version>` after every action pin that uses a 40-character SHA, for example `uses: owner/action@<sha>  # v4.2.2`, and run `python3 scripts/hardening_rules.py <repo-root> --repo-name KingVacua/<repo>` after updating a pin.
+
+Status: closed.
+
+## 2026-12-27 - test class or function is not collected by the runner (K-140) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a test class or test function exists in the repository, runs nowhere, prints no error, and the suite stays green without running it.
+
+Cause (K-140): a class that holds `test*` methods did not start with `Test` and did not subclass `unittest.TestCase`, or a test function sat in a file whose name is not `test_*.py` or `*_test.py`. The runner silently skips it. This is the backfill entry for prevention rule P20; no separate live incident was recorded for it.
+
+Evidence: README rule P20 (`scripts/collect_rules.py`); `check_p20` in `scripts/collect_rules.py` reports a class or test function the runner will not collect, and `tests/test_collect_rules.py` covers it.
+
+Fixed by: `scripts/collect_rules.py` enforces P20 in the workflow checker and in `scripts/check_all.py`.
+
+Did not work: trusting a green suite count or adding the class to only one runner configuration did not make the runner collect it.
+
+Guard: P20
+
+Prevention (K-140): give every test class a name that starts with `Test` or subclass `unittest.TestCase`, put every test function in a `test_*.py` or `*_test.py` file, and run `python3 scripts/collect_rules.py <repo-root> --repo-name KingVacua/<repo>` after adding tests.
+
+Status: closed.
+
+## 2026-12-27 - root ci-audit.yml action pins drift from the canonical workflows (K-141) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: the root `ci-audit.yml` template still points at an old action commit after Dependabot updates the actions in `.github/workflows`, so a workflow copied from the template uses a stale pin or a pin that no canonical workflow uses.
+
+Cause (K-141): the root `ci-audit.yml` is a copy-and-go template. Dependabot updates actions in `.github/workflows`, but it does not update this root template, so its action pins can go stale. A pin can also be a moving tag instead of a full 40-character SHA, or name an action no canonical workflow pins. This is the cause recorded from `scripts/check_ci_audit_drift.py` itself; no separate live run was recorded, and the drift is caught by the P23 check.
+
+Evidence: README rule P23 and the guard script `scripts/check_ci_audit_drift.py` (its docstring says the root template can go stale because Dependabot does not update it); `tests/test_check_ci_audit_drift.py` covers the pin drift, moving pin, missing workflow and check-error paths. `.github/workflows/check-workflows.yml` runs P23 every workflow checker pass and fails the run when the script or the check itself cannot run.
+
+Fixed by: `scripts/check_ci_audit_drift.py` compares every action pin in the root `ci-audit.yml` with the pins for the same action in `.github/workflows/*.yml` and fails on a moving pin, a stale pin, an action no workflow pins, a missing workflow or a check error. P23 is wired into the nightly workflow checker and `scripts/pr_preflight.py`.
+
+Did not work: relying on Dependabot to update the root template, or skipping the root check when the template cannot be read, let the stale pin pass. The whole guard is automated; no manual step remains.
+
+Guard: P23
+
+Prevention (K-141): after every action update, update the root `ci-audit.yml` pin to the same full 40-character SHA as the canonical workflow and run `python3 scripts/check_ci_audit_drift.py <repo-root> --repo-name KingVacua/<repo>`; the P23 check runs in the workflow checker and fails the run when it cannot run.
+
+Status: closed.
+
+## 2026-12-27 - privileged writer workflow could run outside its owner-only dispatch gate (K-142) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a VacuaInterval workflow that writes with an environment secret, a branch write or a GitHub API update to `main` can run on a push, pull request or schedule instead of only by hand, or sits in a registry tier that is not owner-only, or carries no plain review note of what it writes and which token it uses.
+
+Cause (K-142): a privileged writer path was not limited to `workflow_dispatch`, or its registry tier or review note did not match the write it performs. K-32 recorded the same class of gap when new VacuaInterval workflows landed without registry cards or reviewed-writer entries; P48 now checks the privileged write path directly. This is the backfill entry for the P48 guard; no separate new live incident was recorded for it.
+
+Evidence: README rule P48 (`scripts/check_privileged_writers.py`); the script's docstring lists the three checks (dispatch-only privileged path, `owner-only` tier, plain review note naming the write and token) and `tests/test_privileged_writers.py` covers them. K-32 records the earlier VacuaInterval failure that P47 and P48 guard.
+
+Fixed by: `scripts/check_privileged_writers.py` enforces P48 in the workflow checker and in `scripts/check_all.py`; findings include the declared permissions block as evidence and name the file, line, workflow and K-32.
+
+Did not work: relying on the registry card alone, or keeping a read-only job on `push` without a dispatch condition on every privileged write job, did not satisfy P48.
+
+Guard: P48
+
+Prevention (K-142): run every privileged write job only on `workflow_dispatch`, use the `owner-only` tier, write a plain review note naming what it writes and which token or secret it uses, and run `python3 scripts/check_privileged_writers.py <repo-root> --repo-name KingVacua/VacuaInterval` after changing such a workflow.
+
+Status: closed.
+
+## 2026-12-27 - one job runs the same command twice (K-143) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a job repeats the same script with the same arguments, the same test or checker command or the same step command twice, wastes job time and can hit the job timeout or repeat a side effect.
+
+Cause (K-143): one job ran the same build or check command twice. K-71 recorded this shape for the book checks job, which hit its 10-minute limit from the duplicate command; P55 now checks the repeated command shape directly. This is the backfill entry for prevention rule P55.
+
+Evidence: README rules P55 (`scripts/check_workflow_shape.py`) and K-71; `check_workflow_shape.py` reports a job that runs the same script with the same arguments, the same test or checker command or the same step command twice, and `tests/test_workflow_shape.py` covers the bad and good cases. K-71 records the duplicate-command incident and the 10-minute limit.
+
+Fixed by: `scripts/check_workflow_shape.py` enforces P55 in the workflow checker and in `scripts/check_all.py`; multi-mode calls with different arguments, distinct scripts, heredoc bodies, shell control lines, mutually exclusive `if:` steps and literal `if: false` steps pass.
+
+Did not work: copying the same command into two steps with different names, or relying on the job timeout to stop it, did not remove the duplicate work.
+
+Guard: P55
+
+Prevention (K-143): run each script, test command or step command once per job; use different arguments, separate jobs or mutually exclusive `if:` steps for multi-mode runs, and run `python3 scripts/check_workflow_shape.py <repo-root> --repo-name KingVacua/<repo>` after editing a job's steps.
+
+Status: closed.
+
+## 2026-12-27 - shared-path copy differs from canonical or is not in the table (K-144) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a contract repository holds a copy of a shared file at a path in `config/shared-files.json` that differs from the canonical copy, or holds an existing copy at a shared path that the table does not list for it, and the drift goes unseen because P57 checks only listed repositories.
+
+Cause (K-144): P57 compares copies only for repositories listed under each shared-file entry. A contract repository that carries a file at a shared path but is not listed under that entry, or whose copy differs from the canonical `KingVacua/pre-push-audit` main copy (or rendered self-check template), can drift with no finding. This is the backfill entry for prevention rule P65; no separate live incident was recorded for it.
+
+Evidence: README rule P65 (`scripts/check_shared_drift.py`); `tests/test_shared_drift_p65.py` covers matching copies, byte drift, unlisted copies and missing clones; `.github/workflows/pre-push-audit.yml` runs P65 every Wednesday at 10:33 UTC and by hand on fresh clones of all 18 contract repositories.
+
+Fixed by: `scripts/check_shared_drift.py --clones DIR --p65` checks every contract repository that has a file at every table path, fails with repository, path and byte difference on drift or an unlisted copy, and fails plainly when a clone or table cannot be read.
+
+Did not work: adding only the one drifted repository to its table entry, or editing another repository from this checker, did not cover the other unlisted copies and would hide the shared-file contract.
+
+Guard: P65
+
+Prevention (K-144): for every path in canonical `config/shared-files.json`, keep every contract repository's copy byte-identical to canonical `KingVacua/pre-push-audit` main (or rendered from the canonical self-check template), list every repository that carries the file in that entry, never auto-edit another repository from this check, and sync through a PR after `python3 scripts/check_all.py <repo> --repo-name KingVacua/<name> --skip-p26` passes; run `P65` weekly and before merging a shared-file change.
+
+Status: closed.
