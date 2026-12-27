@@ -335,6 +335,13 @@ class KnowledgeCheckTest(unittest.TestCase):
             "RULE = 'P2'\n",
         )
         self.write(
+            self.causes,
+            GOOD.replace(
+                "change `scripts/example.py`",
+                "change `scripts/check_all.py` and `scripts/check_missing.py`",
+            ),
+        )
+        self.write(
             self.rules,
             "# Rules\n\n| Rule | Check |\n| --- | --- |\n"
             "| P1 | Check (`check_workflows.py`) |\n"
@@ -430,6 +437,66 @@ class KnowledgeCheckTest(unittest.TestCase):
         self.write(self.causes, broken)
         findings = check_all.check_repo(self.tmp, "KingVacua/pre-push-audit")
         self.assertTrue(any(finding[2] == "P27" for finding in findings))
+
+    def test_entry_without_prevention_rule_fails(self):
+        broken = without_line(GOOD, "Prevention")
+        findings = kc.check_findings(broken, RULES, repo_root=self.tmp)
+        text = "\n".join(message for _label, _line, message in findings)
+        self.assertIn("K-1", text)
+        self.assertIn("missing field 'prevention'", text)
+
+    def test_guard_script_must_exist(self):
+        self.write(os.path.join(self.tmp, "scripts", "check_ok.py"), "RULE = 'P1'\n")
+        good = GOOD.replace("Guard: P1", "Guard: P1 - checked by `scripts/check_ok.py`")
+        self.assertEqual(kc.check_findings(good, RULES, repo_root=self.tmp), [])
+        broken = GOOD.replace("Guard: P1", "Guard: P1 - checked by `scripts/check_gone.py`")
+        findings = kc.check_findings(broken, RULES, repo_root=self.tmp)
+        text = "\n".join(message for _label, _line, message in findings)
+        self.assertIn("K-1", text)
+        self.assertIn("scripts/check_gone.py", text)
+        self.assertIn("does not exist", text)
+
+    def test_check_script_with_no_entry_fails(self):
+        self.write(os.path.join(self.tmp, "scripts", "check_ok.py"), "RULE = 'P1'\n")
+        self.write(os.path.join(self.tmp, "scripts", "check_orphan.py"), "RULE = 'P1'\n")
+        good = GOOD.replace("Guard: P1", "Guard: P1 - checked by `scripts/check_ok.py`")
+        findings = kc.check_findings(good, RULES, repo_root=self.tmp)
+        text = "\n".join(message for _label, _line, message in findings)
+        self.assertIn("scripts/check_orphan.py", text)
+        self.assertIn("named by no K entry", text)
+        self.assertNotIn("scripts/check_ok.py", text)
+        broken = GOOD
+        findings = kc.check_findings(broken, RULES, repo_root=self.tmp)
+        text = "\n".join(message for _label, _line, message in findings)
+        self.assertIn("scripts/check_ok.py", text)
+        self.assertIn("scripts/check_orphan.py", text)
+        self.assertIn("named by no K entry", text)
+
+    def test_listed_check_script_without_entry_is_allowed(self):
+        listed = sorted(kc.CHECK_SCRIPTS_WITHOUT_ENTRY)[0]
+        self.write(os.path.join(self.tmp, "scripts", listed), "RULE = 'P1'\n")
+        self.assertEqual(kc.check_findings(GOOD, RULES, repo_root=self.tmp), [])
+
+    def test_manual_guard_for_automated_rule_fails(self):
+        self.write(os.path.join(self.tmp, "scripts", "check_ok.py"), "RULE = 'P1'\n")
+        manual_rule = GOOD.replace(
+            "Guard: P1",
+            "Guard: manual - the workflow checker already runs P2 across all repositories.",
+        )
+        findings = kc.check_findings(manual_rule, RULES, repo_root=self.tmp)
+        text = "\n".join(message for _label, _line, message in findings)
+        self.assertIn("manual guard names P2", text)
+        self.assertIn("Guard: P2", text)
+        manual_script = GOOD.replace(
+            "Guard: P1",
+            "Guard: manual - scripts/check_ok.py already covers this.",
+        )
+        findings = kc.check_findings(manual_script, RULES, repo_root=self.tmp)
+        text = "\n".join(message for _label, _line, message in findings)
+        self.assertIn("manual guard names `check_ok.py`", text)
+        os.remove(os.path.join(self.tmp, "scripts", "check_ok.py"))
+        automated = GOOD.replace("Guard: P1", "Guard: P2")
+        self.assertEqual(kc.check_findings(automated, RULES, repo_root=self.tmp), [])
 
 
 if __name__ == "__main__":

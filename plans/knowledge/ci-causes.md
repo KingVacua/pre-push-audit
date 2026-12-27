@@ -1157,7 +1157,7 @@ Fixed by: rewording `KingVacua/apollyon-core` `README.md` to say `Its scope docu
 
 Did not work: rerunning the checker did not change the README wording or add the missing doc.
 
-Guard: manual - the workflow checker already runs P42 across all contract repositories; `KingVacua/apollyon-core` now describes the scope document in `KingVacua/ApollyonCore` without a bare path that points at the placeholder repository.
+Guard: P42 - the workflow checker runs P42 across all contract repositories; `KingVacua/apollyon-core` now describes the scope document in `KingVacua/ApollyonCore` without a bare path that points at the placeholder repository.
 
 Prevention (K-59): in a README that points to another repository, name the other repository with the file or describe it without a bare repository-relative path; before linking a repository file from README, add the file in the same change, and run `python3 scripts/check_all.py <repo> --repo-name KingVacua/<name> --skip-p26` or `python3 scripts/check_doc_commands.py . --repo-name KingVacua/<name>` after moving, renaming or rewording docs.
 
