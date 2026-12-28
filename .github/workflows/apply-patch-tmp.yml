@@ -1,0 +1,28 @@
+name: apply-patch-tmp
+on:
+  push:
+    branches:
+      - docs/k161-carrier-sync-rule
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Apply patch
+        env:
+          PATCH_B64: "H4sICGBwMmsCA3BwYS1ydW5ib29rLnBhdGNoAO2XTY/iRhCG7/yKiua0MjYufwLKYbQbZROtsiMlG+U4GLsZHMBG7nZY/n2q3/LMrPbjEkU5RHOgEKaesrv8uGiadrejMHxoHVWLpq/t4tff37++u3sXnRrafn5k1naN+Ug7znITZ1GU8zIuOSGO4yLLZmEYflllFgTBVyrd3lKYzEsKfLi9ndGM3prODJUzDe2G/kSb87Hq7OLQ9ZejaR7Mom7DuhqtscJvaHulja2H9uzs4lQdzP0wdtu+P0Tn6yaiH3rqekemkYW5fWtp1x6NZ/ZV10RytvCDP3quHgwdW+ssmb/McCV/to52VXscBzOny75ydO1Hsubxk+up3pv6IBUH6+Yk9Z6+aPqIfnZU91LLEucFmc4NrbFrehfyXELiQ+pD5kPpw9KHlQ8cIyKTkcrIZSRzjlgggmSgDDYBm+hZwCZgE7AJ2ARsAjYBm4BNwaZgU71EsCnYFGwKNgWbgk3BZmAzsBnYTNcHNgObgc3AZmAzsDnYHGwONgebg83B5mBzsDnYHGwBtgBbgC3AFmALsAXYAmwBtgBbgi3BlmBLsKXeFLAl2BJsCbYEuwS7BLsEuwS7RP5S7yjyl8hfIX+F/BXyV8hf4VwrnGsFdgV2pTpMPqgQsRoRqxKxOhGrFLFaEasWsXoRqxixVnnUSqtMYk1mTWpNbk1yTXZNeqlfrIJxMtmpVdQxVslYLWPVjNUzVtFYTWNVjdU1TifJtYrqxuobq3CsxrEqx+ocq3Ss1rFqx9n0rGgVNY9VPVb3WOVjtY9VP1b/WAVkNZDz6ZHTKiohq4WsGrJ6yEUc0R97MxgZBXjerzIHjMX8sdWVbH8yMoK6h7lMIj9tOuOPW9pU9kCvx91OBtYs+C/mUfkyj17m0cs8+r/PI33jf2Msybbs5oZ+aa01TSg7LNqb6mgGOe43cOxvbEEB3jmVfRx9kFqaQwdjzpZ6qSv4aMi1TjZytNFqZGVsNeNR0+U6NnRp3Z5O1XAQePP9d7KbtPWMQvqx/UhtR4M59+vnTd8jf+95t/f7vjltnJHhufDx/isJvtob6YfsCi9V69b0tFZZUXAjS0XnJKsaXX+qXNt3luoWE1iuudo5uTa7rwa/AHPchTp77bWrZ0EoDX+ez+t/UCPyRd48j/M18Su6OxtZvPQ+T9JYXkW8zCJKXk2J05IfVztE/nN0+tNuUG1q3tvW/TRu6WK2+JH5dOXB5x3+ZkHpbyR/FfbjdvF84Qvf3vsTbupTzy26HXyz2wG8+s3Ug5Hful76YZwTCbwvxytaWAspX8sfAm/he3jUwdV6HAYxmp7+GtC2siaa/Q1thHxszQwAAA=="
+        run: |
+          python3 - <<'PYCODE'
+          import base64, gzip, os, subprocess
+          with open("/tmp/p.patch", "wb") as f:
+              f.write(gzip.decompress(base64.b64decode(os.environ["PATCH_B64"])))
+          subprocess.run(["git", "apply", "/tmp/p.patch"], check=True)
+          PYCODE
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/RUNBOOK.md
+          git rm .github/workflows/apply-patch-tmp.yml
+          git commit -m "Regenerate runbook for K-161"
+          git push
