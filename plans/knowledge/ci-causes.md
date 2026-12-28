@@ -3230,3 +3230,23 @@ Guard: manual - `tests/test_organizer_templates.py::PreviewTest` and `WriteSwitc
 Prevention (K-164): before a tool writes content into another repository, give the owner a preview that prints the exact files, paths and full content, keep the write switch off by default in config, and require the switch to be turned on after the owner sees the preview. Refuse when the target file already exists or the branch already exists; never force-push and never overwrite an existing template. Content changes never auto-merge: open one pull request with a clear title and body that says a person must merge it by hand. Run `python3 scripts/organizer_templates.py --preview --repo KingVacua/pre-push-audit` and `python3 -m unittest tests.test_organizer_templates` after changing the template preview or write path.
 
 Status: closed.
+
+## 2026-12-28 - organizer report showed issue numbers with no title or link (K-165) - pre-push-audit
+
+Seen: 2026-12-28
+
+Symptom: the daily Repository Organizer report listed `issues with no label: #66, #89` for a repository, so a reader had to open every issue by hand to know what each number was about.
+
+Cause (K-165): `scripts/organizer_hosts.py` kept only the issue number for an open issue with no label, `scripts/organizer_core.py` printed only the numbers, and the saved JSON report had no issue title or link next to the number.
+
+Evidence: `scripts/organizer_core.py` built the unlabeled line with `"#%d" % number` only; `scripts/organizer_hosts.py` stored `unlabeled.append(number)`.
+
+Fixed by: the GitHub host now keeps the title and `html_url` for each open issue with no label from the open issues list. When one issue has no title or link there, the host sends at most one extra GET request for that issue. If the title still cannot be read, the line says `(title was not read)` and the report still finishes. Each line now reads `#66 "Fix the login button" - [open issue #66](https://github.com/KingVacua/pre-push-audit/issues/66)` and each JSON repository entry has `unlabeled_issues` with `number`, `title` and `url`. The finding parser still maps the old and new lines to the same issue number, so the change-since-last-report part is unchanged. Added tests in `tests/test_repo_organizer.py::IssueTitleTest` for a titled issue, an issue whose title is read once from the detail call, an unreadable title, and a report with no issues, plus a line-shape match test in `tests/test_repo_organizer_report.py::ChangeSinceLastReportTest`. Updated `docs/REPOSITORY-ORGANIZER.md`, `docs/RUNBOOK.md` and `reports/no-automated-guard.md`. The template tool and every workflow were left alone.
+
+Did not work: no separate failed attempt was recorded; a report that fails the whole run for one unreadable issue title, or that reads the same issue more than once, hides the other findings or wastes API calls.
+
+Guard: manual - `tests/test_repo_organizer.py::IssueTitleTest` and `tests/test_repo_organizer_report.py::ChangeSinceLastReportTest` lock the title and link line, the single issue read, the unreadable-title fallback and the JSON issue entry; no P rule covers organizer issue lines yet.
+
+Prevention (K-165): a report line that names an issue should show the issue title and a link, not only its number, and the JSON report should carry the same title and url next to the number. Read each issue at most once, keep the old and new line shapes matched to the same issue number for the change-since-last-report part, and never fail the whole report for one unreadable issue title: print the number, say plainly that the title was not read, and finish. Run `python3 -m unittest tests.test_repo_organizer tests.test_repo_organizer_hosts tests.test_repo_organizer_report` after changing organizer issue lines.
+
+Status: closed.

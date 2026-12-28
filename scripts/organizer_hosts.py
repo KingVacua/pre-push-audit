@@ -126,6 +126,31 @@ def _title_text(value, limit=60):
     return text
 
 
+def _issue_title(row):
+    """Return a clean issue title, or an empty string when unreadable."""
+    if not isinstance(row, dict):
+        return ""
+    value = row.get("title")
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    return _title_text(value)
+
+
+def _issue_url(row):
+    """Return an http(s) issue link, or an empty string when unreadable."""
+    if not isinstance(row, dict):
+        return ""
+    value = row.get("html_url")
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if not (value.startswith("https://") or value.startswith("http://")):
+        return ""
+    if any(char.isspace() for char in value):
+        return ""
+    return value
+
+
 def folder_facts(path):
     """Return facts for one plain folder on disk. No network call."""
     return core.read_folder_facts(path)
@@ -149,7 +174,7 @@ def github_facts(repo, token, today, fetch, api_url=DEFAULT_API):
         label_names.append(row["name"])
 
     issues = _paged(fetch, "%s/issues?state=open" % base, token, "open issues for %s" % repo)
-    unlabeled = []
+    unlabeled = {}
     quiet_issues = []
     for row in issues:
         if not isinstance(row, dict):
@@ -168,8 +193,33 @@ def github_facts(repo, token, today, fetch, api_url=DEFAULT_API):
             raise core.OrganizerError(
                 "issue #%d for %s has labels that are not a list." % (number, repo)
             )
-        if not row_labels:
-            unlabeled.append(number)
+        if not row_labels and number not in unlabeled:
+            title = _issue_title(row)
+            url = _issue_url(row)
+            if not title or not url:
+                # One extra GET for this issue at most. A failed read never
+                # stops the report; the line then says the title was not read.
+                try:
+                    detail = _get(
+                        fetch,
+                        "%s/issues/%d" % (base, number),
+                        token,
+                        optional=True,
+                    )
+                except core.OrganizerError:
+                    detail = None
+                if isinstance(detail, dict):
+                    if not title:
+                        title = _issue_title(detail)
+                    if not url:
+                        url = _issue_url(detail)
+            if not url:
+                url = "https://github.com/%s/issues/%d" % (repo, number)
+            unlabeled[number] = {
+                "number": number,
+                "title": title or None,
+                "url": url,
+            }
         updated = _iso_date(row.get("updated_at"))
         days = (today - updated).days
         if days >= 30:
@@ -248,7 +298,7 @@ def github_facts(repo, token, today, fetch, api_url=DEFAULT_API):
     return {
         "labels": label_names,
         "apply_labels": True,
-        "unlabeled": sorted(set(unlabeled)),
+        "unlabeled": [unlabeled[number] for number in sorted(unlabeled)],
         "quiet_issues": quiet_issues,
         "quiet_branches": quiet_branches,
         "templates_missing": templates_missing,

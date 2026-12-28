@@ -182,6 +182,7 @@ class OnReportTest(unittest.TestCase):
                     {
                         "number": 4,
                         "title": "New issue with no label",
+                        "html_url": "https://github.com/KingVacua/demo/issues/4",
                         "labels": [],
                         "updated_at": "2026-12-20T10:00:00Z",
                     },
@@ -239,7 +240,11 @@ class OnReportTest(unittest.TestCase):
             "labels to add: enhancement, question, help wanted, good first issue", text
         )
         self.assertNotIn("labels to add: bug", text)
-        self.assertIn("issues with no label: #4", text)
+        self.assertIn(
+            '  issues with no label: #4 "New issue with no label" '
+            "- [open issue #4](https://github.com/KingVacua/demo/issues/4)",
+            lines,
+        )
         self.assertNotIn("#9", text)
         self.assertIn('quiet issues (30 days or more): #2 "Old bug" last updated 2026-11-01 (53 days)', text)
         self.assertIn('#7 "Exactly 30 days quiet" last updated 2026-11-24 (30 days)', text)
@@ -352,6 +357,207 @@ class OnReportTest(unittest.TestCase):
         self.assertTrue(lines[0].startswith("Repository Organizer: "))
         self.assertIn("HTTP 500", lines[0])
         self.assertNotIn("Traceback", lines[0])
+
+
+class IssueTitleTest(unittest.TestCase):
+    def make_fetch(self, issue_rows, detail, calls):
+        def fetch(url, token, optional=False):
+            calls.append(url)
+            if url.endswith("/repos/%s" % REPO):
+                return {"default_branch": "main"}
+            if "/labels?" in url:
+                return [{"name": name} for name in organizer.DEFAULT_LABELS]
+            if "/issues?" in url:
+                return issue_rows
+            if "/issues/" in url:
+                return detail(url)
+            if "/branches?" in url:
+                return [{"name": "main"}]
+            if "/contents/" in url or url.endswith("/readme"):
+                content = base64.b64encode(
+                    b"# Demo\n\nThis tool does one thing for the repository. Run make test to start it and check the result.\n"
+                ).decode("ascii")
+                return {"encoding": "base64", "content": content}
+            raise AssertionError("unexpected URL %s" % url)
+
+        return fetch
+
+    def run_report(self, issue_rows, detail, extra=None):
+        calls = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_settings(folder, settings_for([(REPO, True)], master=True))
+            reports = os.path.join(folder, "saved")
+            argv = ["--settings", path, "--dry-run", "--today", TODAY]
+            argv.extend(extra or [])
+            code, lines = capture(
+                argv,
+                fetch=self.make_fetch(issue_rows, detail, calls),
+            )
+            data = None
+            json_path = os.path.join(reports, TODAY + ".json")
+            if extra and os.path.isfile(json_path):
+                with open(json_path, encoding="utf-8") as handle:
+                    data = json.load(handle)
+        return code, lines, calls, data
+
+    def test_titled_issue_line_shows_title_and_link_and_json_entry(self):
+        rows = [
+            {
+                "number": 66,
+                "title": "Fix the login button",
+                "html_url": "https://github.com/KingVacua/demo/issues/66",
+                "labels": [],
+                "updated_at": "2026-12-20T10:00:00Z",
+            }
+        ]
+
+        def detail(url):
+            raise AssertionError("a titled issue needs no extra read: %s" % url)
+
+        calls = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_settings(folder, settings_for([(REPO, True)], master=True))
+            reports = os.path.join(folder, "saved")
+            code, lines = capture(
+                [
+                    "--settings",
+                    path,
+                    "--dry-run",
+                    "--save",
+                    "--reports-dir",
+                    reports,
+                    "--today",
+                    TODAY,
+                ],
+                fetch=self.make_fetch(rows, detail, calls),
+            )
+            with open(os.path.join(reports, TODAY + ".json"), encoding="utf-8") as handle:
+                data = json.load(handle)
+        self.assertEqual(code, 0, lines)
+        expected = (
+            '  issues with no label: #66 "Fix the login button" '
+            "- [open issue #66](https://github.com/KingVacua/demo/issues/66)"
+        )
+        self.assertIn(expected, lines)
+        details = [url for url in calls if "/issues/" in url]
+        self.assertEqual(details, [])
+        entry = data["repositories"][0]
+        self.assertEqual(
+            entry["unlabeled_issues"],
+            [
+                {
+                    "number": 66,
+                    "title": "Fix the login button",
+                    "url": "https://github.com/KingVacua/demo/issues/66",
+                }
+            ],
+        )
+        self.assertIn(expected, entry["lines"])
+
+    def test_issue_title_and_url_are_read_once_when_the_list_has_neither(self):
+        rows = [
+            {
+                "number": 4,
+                "labels": [],
+                "updated_at": "2026-12-20T10:00:00Z",
+            }
+        ]
+
+        def detail(url):
+            return {
+                "number": 4,
+                "title": "Recovered title",
+                "html_url": "https://github.com/KingVacua/demo/issues/4",
+            }
+
+        code, lines, calls, _data = self.run_report(rows, detail)
+        self.assertEqual(code, 0, lines)
+        self.assertIn(
+            '  issues with no label: #4 "Recovered title" '
+            "- [open issue #4](https://github.com/KingVacua/demo/issues/4)",
+            lines,
+        )
+        details = [url for url in calls if "/issues/" in url]
+        self.assertEqual(len(details), 1, details)
+        self.assertIn("/issues/4?", details[0] + "?")
+
+    def test_issue_title_not_read_keeps_the_report_and_says_so(self):
+        rows = [
+            {
+                "number": 4,
+                "labels": [],
+                "updated_at": "2026-12-20T10:00:00Z",
+            }
+        ]
+
+        def detail(url):
+            raise organizer.OrganizerError("GET %s returned HTTP 500." % url)
+
+        calls0 = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_settings(folder, settings_for([(REPO, True)], master=True))
+            reports = os.path.join(folder, "saved")
+            code, lines = capture(
+                [
+                    "--settings",
+                    path,
+                    "--dry-run",
+                    "--save",
+                    "--reports-dir",
+                    reports,
+                    "--today",
+                    TODAY,
+                ],
+                fetch=self.make_fetch(rows, detail, calls0),
+            )
+            with open(os.path.join(reports, TODAY + ".json"), encoding="utf-8") as handle:
+                data = json.load(handle)
+        self.assertEqual(code, 0, lines)
+        expected = (
+            "  issues with no label: #4 (title was not read) "
+            "- [open issue #4](https://github.com/KingVacua/demo/issues/4)"
+        )
+        self.assertIn(expected, lines)
+        self.assertIn("  quiet issues (30 days or more):", "\n".join(lines))
+        details = [url for url in calls0 if "/issues/" in url]
+        self.assertEqual(len(details), 1, details)
+        self.assertEqual(
+            data["repositories"][0]["unlabeled_issues"],
+            [
+                {
+                    "number": 4,
+                    "title": None,
+                    "url": "https://github.com/KingVacua/demo/issues/4",
+                }
+            ],
+        )
+
+    def test_report_with_no_issues_gets_none_and_an_empty_issue_list(self):
+        def detail(url):
+            raise AssertionError("no issue read is needed: %s" % url)
+
+        calls = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_settings(folder, settings_for([(REPO, True)], master=True))
+            reports = os.path.join(folder, "saved")
+            code, lines = capture(
+                [
+                    "--settings",
+                    path,
+                    "--dry-run",
+                    "--save",
+                    "--reports-dir",
+                    reports,
+                    "--today",
+                    TODAY,
+                ],
+                fetch=self.make_fetch([], detail, calls),
+            )
+            with open(os.path.join(reports, TODAY + ".json"), encoding="utf-8") as handle:
+                data = json.load(handle)
+        self.assertEqual(code, 0, lines)
+        self.assertIn("  issues with no label: none", lines)
+        self.assertEqual(data["repositories"][0]["unlabeled_issues"], [])
 
 
 class BadSettingsTest(unittest.TestCase):

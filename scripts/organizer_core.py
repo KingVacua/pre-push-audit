@@ -262,10 +262,49 @@ def count_findings(facts):
     return total
 
 
+def unlabeled_issue_entries(facts):
+    """Return the structured issue entries for the JSON report."""
+    entries = []
+    for item in facts.get("unlabeled") or []:
+        if isinstance(item, dict):
+            entries.append(
+                {
+                    "number": item.get("number"),
+                    "title": item.get("title") or None,
+                    "url": item.get("url") or "",
+                }
+            )
+        elif isinstance(item, int) and not isinstance(item, bool):
+            entries.append({"number": item, "title": None, "url": ""})
+    return entries
+
+
+def _unlabeled_line(items):
+    parts = []
+    for item in items:
+        if isinstance(item, dict):
+            number = item.get("number")
+            title = item.get("title") or ""
+            url = item.get("url") or ""
+        else:
+            number = item
+            title = ""
+            url = ""
+        text = "#%d" % number
+        if title:
+            text += ' "%s"' % title
+        else:
+            text += " (title was not read)"
+        if url:
+            text += " - [open issue #%d](%s)" % (number, url)
+        parts.append(text)
+    return ", ".join(parts) or "none"
+
+
 def build_report_lines(repo, facts, host):
     """Return the plain report lines for one repository that is on."""
     add_labels = _labels_to_add(facts)
-    unlabeled = ", ".join("#%d" % number for number in facts["unlabeled"]) or "none"
+    unlabeled = _unlabeled_line(facts["unlabeled"])
     quiet_issues = "; ".join(
         '#%d "%s" last updated %s (%d days)'
         % (item["number"], item["title"], item["updated"], item["days"])
@@ -334,9 +373,22 @@ def finding_items(repository, lines):
     items = []
     for line in lines:
         text = line.strip()
+        if text.startswith("issues with no label: "):
+            value = text[len("issues with no label: "):]
+            if value != "none":
+                for part in re.split(r", (?=#\d+(?: |$))", value):
+                    match = re.match(r"#(\d+)(?=\s|$)", part)
+                    if match:
+                        items.append(
+                            _finding(
+                                repository,
+                                RULE_UNLABELED_ISSUE,
+                                "#" + match.group(1),
+                            )
+                        )
+            continue
         for prefix, rule in (
             ("labels to add: ", RULE_LABEL),
-            ("issues with no label: ", RULE_UNLABELED_ISSUE),
             ("missing templates: ", RULE_MISSING_TEMPLATE),
             ("top-level files with no clear place: ", RULE_TOP_LEVEL),
         ):
