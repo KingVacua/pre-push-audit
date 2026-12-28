@@ -77,7 +77,7 @@ APPROVAL_RE = re.compile(
     r"This workflow run required approval but was not approved before it expired\.?",
     re.I,
 )
-BILLING_RE = re.compile(
+PAID_LIMIT_RE = re.compile(
     r"recent account payments have failed|spending limit needs to be increased"
     r"|job was not started because.*billing|billing.*limit.*job.*not started",
     re.I,
@@ -1372,8 +1372,8 @@ def key_line_from_text(text):
     return line
 
 
-def is_billing(text):
-    return bool(BILLING_RE.search(str(text or "")))
+def is_paid_limit(text):
+    return bool(PAID_LIMIT_RE.search(str(text or "")))
 
 
 def is_approval_expired(text):
@@ -1500,8 +1500,8 @@ def collect_report(repos, client, causes, now, days, repos_label, window_start=N
         "runs_collected": 0,
         "conclusions": {"failure": 0, "timed_out": 0},
         "dropped_current_head": 0,
-        "dropped_billing": 0,
-        "billing_by_repo": {},
+        "dropped_paid": 0,
+        "paid_by_repo": {},
         "dropped_quota": 0,
         "quota_runs": [],
         "skipped_for_quota": 0,
@@ -1600,9 +1600,9 @@ def collect_report(repos, client, causes, now, days, repos_label, window_start=N
                 evidence_text = text
                 if annotations and not any(line in text for line in annotations):
                     evidence_text = text + "\n" + "\n".join(annotations)
-                if is_billing(evidence_text):
-                    report["dropped_billing"] += 1
-                    report["billing_by_repo"][repo] = report["billing_by_repo"].get(repo, 0) + 1
+                if is_paid_limit(evidence_text):
+                    report["dropped_paid"] += 1
+                    report["paid_by_repo"][repo] = report["paid_by_repo"].get(repo, 0) + 1
                     continue
                 key_line = key_line_from_text(evidence_text) or "(no job log)"
                 if not key_line_from_text(evidence_text) and annotations:
@@ -1769,7 +1769,7 @@ def summary_line(report):
             report["repos_checked"],
             report["runs_collected"],
             report["dropped_current_head"],
-            report["dropped_billing"],
+            report["dropped_paid"],
             report["dropped_quota"],
             len(report["groups"]),
             report["approval_expired_count"],
@@ -1853,15 +1853,15 @@ def render_markdown(report, repos_label):
         "- Dropped because the head SHA is the current `main` head: **%d** runs."
         % report["dropped_current_head"]
     )
-    billing_detail = ""
-    if report["billing_by_repo"]:
-        billing_detail = " (" + ", ".join(
-            "%s %d" % (repo.split("/", 1)[-1], report["billing_by_repo"][repo])
-            for repo in sorted(report["billing_by_repo"])
+    paid_detail = ""
+    if report["paid_by_repo"]:
+        paid_detail = " (" + ", ".join(
+            "%s %d" % (repo.split("/", 1)[-1], report["paid_by_repo"][repo])
+            for repo in sorted(report["paid_by_repo"])
         ) + ")"
     lines.append(
         "- Dropped as GitHub Actions billing limit (K-27, job never started): **%d** runs%s."
-        % (report["dropped_billing"], billing_detail)
+        % (report["dropped_paid"], paid_detail)
     )
     quota_detail = ""
     if report["quota_runs"]:
