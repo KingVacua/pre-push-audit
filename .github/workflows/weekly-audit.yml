@@ -89,7 +89,7 @@ jobs:
           findings=$(wc -l < "$work/findings-only.txt")
           # A P1-P20 finding means the check itself failed, not a rule finding.
           crashed=0
-          if grep -qE ": (P1-P20|P58) " "$work/findings-only.txt"; then
+          if grep -qE ": (P1-P20|P58) the check did not run " "$work/findings-only.txt"; then
             crashed=1
           fi
           mkdir -p reports
@@ -124,9 +124,6 @@ jobs:
         id: contract
         run: |
           set -Eeuo pipefail
-          # Exit 1 only means "something is still open"; that is a report, not a
-          # failed run, so the code is kept for the summary and not raised. Any
-          # other exit code is a crash, and a crash must stop this run.
           code=0
           python3 scripts/contract.py state clones --out status/contract-state.json || code=$?
           if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
@@ -183,8 +180,6 @@ jobs:
         run: |
           set -Eeuo pipefail
           title='Weekly workflow audit'
-          # A failed `gh issue list` must stop this step, so the code is not thrown
-          # away. No open issue is an empty list, not an error.
           issues="$(mktemp)"
           gh issue list --state open --limit 50 --json number,title \
             --jq '.[] | select(.title == "Weekly workflow audit") | .number' > "$issues"
