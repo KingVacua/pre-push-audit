@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "enabled": true,
+  "allow_template_pull_requests": false,
   "repositories": [
     {"repository": "KingVacua/ApollyonCore", "enabled": false, "host": "github"},
     {"repository": "KingVacua/Helios", "enabled": false, "host": "github"},

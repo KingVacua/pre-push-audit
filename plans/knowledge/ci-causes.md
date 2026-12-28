@@ -3210,3 +3210,23 @@ Guard: manual - `tests/test_repo_organizer_report.py::ChangeSinceLastReportTest`
 Prevention (K-163): a daily report must show what changed since the last report: new findings, fixed findings and still-open findings. Match findings by repository, rule and the target they flag (issue number or file path), not by line position, so a finding that moves is still the same finding. When there is no earlier report, say so plainly and list every finding as new. Keep the existing summary line and report parts unchanged, and run `python3 -m unittest tests.test_repo_organizer tests.test_repo_organizer_hosts tests.test_repo_organizer_report` after changing the organizer report.
 
 Status: closed.
+
+## 2026-12-28 - organizer could only report missing templates and could not add them safely (K-164) - pre-push-audit
+
+Seen: 2026-12-28
+
+Symptom: the daily Repository Organizer report lists `missing templates: issue template, pull request template` for KingVacua/pre-push-audit and KingVacua/db-hygiene-audit, but the organizer had no way to show the exact files it would add or to add them safely under a switch.
+
+Cause (K-164): the organizer only printed a report. `scripts/organizer_hosts.py` sent GET requests only, there was no preview for the two template files, no switch that allows a template pull request, and no write path that refuses an existing template or leaves the merge to a person. A write path added without a preview and a default-off switch would let a tool change another repository before the owner saw the exact file content.
+
+Evidence: reports/organizer/2026-12-28.md lists `missing templates: issue template, pull request template` under both live repositories; `config/organizer.json` had only the master switch and one switch per repository; `scripts/organizer_templates.py` did not exist.
+
+Fixed by: added the top-level switch `allow_template_pull_requests`, `false` by default, to `config/organizer.json` and its check in `scripts/repo_organizer.py`; added `scripts/organizer_templates.py` with `--preview --repo <owner/name>`, which prints both files with full content and path and writes nothing, and `--write --repo <owner/name>`, which opens exactly one pull request on a new branch with `.github/ISSUE_TEMPLATE/issue.md` and `.github/PULL_REQUEST_TEMPLATE.md` only when the switch is true and the repository is on. The write path refuses plainly when the switch is off, when the repository is not listed or is off, when an issue template or a pull request template already exists, or when the branch already exists; it never force-pushes and never overwrites a template. The pull request title and body name the files and say a person must merge it by hand; it has no auto-merge marker and the tool never merges it. Added `tests/test_organizer_templates.py` with `FakeHost` for a preview that writes nothing, the switch off refusal, the switch on one pull request, an existing template refusal, a repository with both templates gets no pull request, an existing branch refusal and the shipped config switch off. Updated `docs/REPOSITORY-ORGANIZER.md`, `README.md`, `docs/RUNBOOK.md` and `reports/no-automated-guard.md`. The daily report path, the label path and every workflow were left alone, and the switch stays `false` in the merged config.
+
+Did not work: no separate failed attempt was recorded; opening a pull request without checking existing files could overwrite a hand-written template, and auto-merging a content change would take the review away from the owner.
+
+Guard: manual - `tests/test_organizer_templates.py::PreviewTest` and `WriteSwitchTest` lock the preview, the default-off switch, one pull request only, the existing-template refusal and the hand-merge body; no P rule covers the template write path yet.
+
+Prevention (K-164): before a tool writes content into another repository, give the owner a preview that prints the exact files, paths and full content, keep the write switch off by default in config, and require the switch to be turned on after the owner sees the preview. Refuse when the target file already exists or the branch already exists; never force-push and never overwrite an existing template. Content changes never auto-merge: open one pull request with a clear title and body that says a person must merge it by hand. Run `python3 scripts/organizer_templates.py --preview --repo KingVacua/pre-push-audit` and `python3 -m unittest tests.test_organizer_templates` after changing the template preview or write path.
+
+Status: closed.

@@ -36,16 +36,21 @@ inside or outside this repository.
 ## The switches
 
 The settings live in [config/organizer.json](../config/organizer.json). It has
-two kinds of switch and one host value per repository:
+these switches and one host value per repository:
 
 - `enabled` at the top is the master switch.
 - Each entry in `repositories` has one `enabled` switch for that repository.
+- `allow_template_pull_requests` at the top is the template write switch. It
+  is `false` by default. It is separate from the master switch: the template
+  tool opens no pull request unless this switch is `true` and the repository
+  is on.
 - Each entry has a `host` value: `github` (the default when it is left out)
   or `folder`.
 
-Both switches must be `true` before the organizer is on for a repository. The
-default is off: the master switch is `false` and every repository switch is
-`false`.
+The master switch and the repository switch must both be `true` before the
+organizer is on for a repository. The default is off: the master switch is
+`false` and every repository switch is `false`. The template write switch is
+`false` in the shipped config.
 
 The `host` value says where the code lives:
 
@@ -137,6 +142,47 @@ python3 scripts/repo_organizer.py --dry-run --save
 Use `--reports-dir <path>` to write the files to another folder. Without
 `--save`, the script prints the report and writes nothing.
 
+## Add the missing templates
+
+The organizer can add one issue template and one pull request template to a
+repository that has neither. The preview writes nothing and makes no network
+call. It prints the exact two files with their full content and path for one
+named repository. Run it for either live repository:
+
+```bash
+python3 scripts/organizer_templates.py --preview --repo KingVacua/pre-push-audit
+python3 scripts/organizer_templates.py --preview --repo KingVacua/db-hygiene-audit
+```
+
+The two files are `.github/ISSUE_TEMPLATE/issue.md` and
+`.github/PULL_REQUEST_TEMPLATE.md`. Read the full content in the preview
+before you turn the write switch on.
+
+The write switch is `allow_template_pull_requests` at the top of
+[config/organizer.json](../config/organizer.json). It is `false` by default
+and stays `false` in the merged config. To allow one template pull request,
+a person sets it to `true` after reading the preview, runs the write once,
+and sets it back to `false`. The repository must also be on in the same
+settings file.
+
+```bash
+python3 scripts/organizer_templates.py --write --repo KingVacua/pre-push-audit
+```
+
+The write mode opens exactly one pull request per repository on a new branch
+named `organizer-templates-<YYYY-MM-DD>`. It refuses plainly and opens no pull
+request when the switch is off, when the repository is not listed or is off,
+when the repository already has an issue template or a pull request template,
+or when the branch already exists. It never force-pushes and never overwrites
+an existing template.
+
+The pull request title is `Add the missing issue and pull request templates`.
+The body names the two files and says a person must review the pull request
+and merge it by hand. The tool never merges a template pull request and the
+pull request has no auto-merge marker. Content changes never auto-merge.
+
+The daily report path and the label path do not change.
+
 ## Add a new host later
 
 The rules sit in `scripts/organizer_core.py` and make no network call. A host
@@ -157,10 +203,13 @@ A GitLab or Bitbucket adapter is the next host to add.
 ## Tests
 
 ```bash
-python3 -m unittest tests.test_repo_organizer tests.test_repo_organizer_hosts tests.test_repo_organizer_report
+python3 -m unittest tests.test_repo_organizer tests.test_repo_organizer_hosts tests.test_repo_organizer_report tests.test_organizer_templates
 ```
 
 The tests prove that off means nothing, on means the report lines, bad setting
 values are refused with a plain line, a missing settings file means off, the
 dry run writes nothing, and `--save` writes and replaces the day's two report
-files.
+files. The template tests prove that the preview writes nothing, the switch
+off refuses, the switch on opens exactly one pull request, an existing
+template is refused, and a repository that already has both templates gets no
+pull request.
