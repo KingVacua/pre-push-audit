@@ -6,6 +6,7 @@ The organizer is off by default. It reads `config/organizer.json`:
     {
       "schema_version": 1,
       "enabled": false,                 <- master switch
+      "allow_template_pull_requests": false,  <- template write switch
       "repositories": [
         {"repository": "owner/name", "enabled": false, "host": "github"},
         {"repository": "local/app", "enabled": false, "host": "folder",
@@ -62,7 +63,12 @@ DEFAULT_WATCHED = os.path.join(ROOT, "uptime", "repos.txt")
 DEFAULT_REPORTS_DIR = os.path.join(ROOT, "reports", "organizer")
 SCHEMA_VERSION = 1
 QUIET_DAYS = 30
-SETTINGS_KEYS = {"schema_version", "enabled", "repositories"}
+SETTINGS_KEYS = {
+    "schema_version",
+    "enabled",
+    "repositories",
+    "allow_template_pull_requests",
+}
 REPO_ENTRY_KEYS = {"repository", "enabled", "host", "path"}
 REPO_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 FOLDER_LABEL_RE = re.compile(r"^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?$")
@@ -102,6 +108,10 @@ def load_settings(path):
     if "enabled" not in data:
         raise OrganizerError("settings file %s must have a master enabled switch." % path)
     master = _check_bool(data.get("enabled"), "master enabled switch in %s" % path)
+    allow_templates = _check_bool(
+        data.get("allow_template_pull_requests", False),
+        "allow_template_pull_requests switch in %s" % path,
+    )
     raw_repos = data.get("repositories")
     if not isinstance(raw_repos, list):
         raise OrganizerError(
@@ -157,7 +167,11 @@ def load_settings(path):
                 "path": folder_path,
             }
         )
-    return {"master": master, "repositories": repositories}
+    return {
+        "master": master,
+        "allow_template_pull_requests": allow_templates,
+        "repositories": repositories,
+    }
 
 
 def parse_today(value):
