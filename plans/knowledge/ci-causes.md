@@ -2990,3 +2990,23 @@ Guard: manual - tests/test_repo_organizer_hosts.py locks AGENTS.md at the root a
 Prevention (K-152): docs and instruction files like README, CONTRIBUTING and AGENTS.md are allowed at the repository root because they tell people and agents how the repository works and are not stray files. Both audit repositories, KingVacua/pre-push-audit and KingVacua/db-hygiene-audit, use the same organizer core in `KingVacua/pre-push-audit`, so keep one allow list there and never fork it into a repository; after changing it, run `python3 -m unittest tests.test_repo_organizer tests.test_repo_organizer_hosts tests.test_repo_organizer_report` and `python3 scripts/repo_organizer.py --dry-run`.
 
 Status: closed.
+
+## 2026-12-28 - red runs audit exhausted the GitHub API quota before writing its report (K-153) - pre-push-audit
+
+Seen: 2026-12-28
+
+Symptom: the `red runs audit` workflow ran for about 38 minutes, then stopped with HTTP 403 and `remaining 0` while reading `vacua-site` runs and wrote no report.
+
+Cause (K-153): the audit had no overall request cap and no quota-floor stop. It read `/jobs` and logs for every failed run, once for quota classification and again for evidence collection, so it burned the hourly GitHub API quota before it could finish the 18-repo report.
+
+Evidence: dispatch run 52231242351 on main `1dca211c0b2f19b36aa7a6dd5a579ad72c0c547a` failed at 06:02 UTC with `Error: GitHub API rate limit reached (HTTP 403 on GET /repos/KingVacua/vacua-site/actions/runs/51225664553/jobs, remaining 0). Retried once and stopped. No report was written.` The earlier proof run 52224533925 had collected 1463 runs in the 7-day window, so per-run jobs calls could not fit the default token limit.
+
+Fixed by: added `config/red-runs-budget.json` with `request_cap` and `quota_floor`, enforced by the API client and a two-phase collector in `scripts/red_runs.py`. The collector stops at the cap or when `X-RateLimit-Remaining` falls under the floor, writes the partial report, and prints `Skipped <N> runs for quota: <reason>.` It exits 0 only when at least one repo was fully checked, and exits 1 with a clear error when none was checked. `/jobs` is read only for `failure`, `timed_out` or `cancelled` runs and only once per run in a report. The honest API failure behavior from #288 and #289 stays: a failed API call with no data exits 1 and never prints `No findings.` The workflow `days` input (default 7) is passed through to the script. Added `tests/test_red_runs_budget.py`.
+
+Did not work: retrying once after a rate limit and stopping with no report left the audit empty, and letting per-run jobs calls run without a budget exhausted the hourly quota before the report was written.
+
+Guard: manual - `scripts/red_runs.py` enforces the request budget, jobs filter and plain quota-skip line; only a higher-limit read-only token or a shorter `days` window lets a full 7-day scan finish without quota skips.
+
+Prevention (K-153): budget the API before collecting, take jobs only for failed runs, and report quota skips in plain words. Keep `request_cap` and `quota_floor` in `config/red-runs-budget.json`, stop before the quota is empty, write the report from what was collected, and name how many runs were skipped for quota. Keep a real API error fatal with no clean pass.
+
+Status: closed.
