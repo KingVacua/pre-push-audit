@@ -15,6 +15,7 @@ ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, "scripts")
 sys.path.insert(0, SCRIPTS)
 
+import organizer_core as core  # noqa: E402
 import repo_organizer as organizer  # noqa: E402
 
 REPO = "local/demo"
@@ -178,6 +179,218 @@ class SaveReportTest(unittest.TestCase):
         self.assertEqual(data["summary"]["repositories_off"], 1)
         self.assertEqual(data["repositories"][0]["state"], "off")
         self.assertNotIn("on - dry run report", data["repositories"][0]["lines"][0])
+
+
+class ChangeSinceLastReportTest(unittest.TestCase):
+    DAY1 = "2026-12-27"
+    DAY2 = "2026-12-28"
+
+    def make_workspace(self, folder):
+        app = os.path.join(folder, "app")
+        os.makedirs(app)
+        make_app(app)
+        entry = folder_entry()
+        entry["path"] = app
+        settings = write_settings(folder, settings_with([entry], master=True))
+        reports = os.path.join(folder, "saved")
+        return app, settings, reports
+
+    def save(self, settings, reports, today):
+        code, lines = capture(
+            [
+                "--settings",
+                settings,
+                "--dry-run",
+                "--save",
+                "--reports-dir",
+                reports,
+                "--today",
+                today,
+            ],
+            fetch=refuse,
+        )
+        self.assertEqual(code, 0, lines)
+        with open(os.path.join(reports, today + ".md"), encoding="utf-8") as handle:
+            markdown = handle.read()
+        with open(os.path.join(reports, today + ".json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        return lines, markdown, data
+
+    def test_a_finding_that_disappears_is_listed_as_fixed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app, settings, reports = self.make_workspace(folder)
+            write_text(os.path.join(app, "notes.txt"), "stray\n")
+            _lines1, _md1, _data1 = self.save(settings, reports, self.DAY1)
+            os.remove(os.path.join(app, "notes.txt"))
+            lines2, md2, data2 = self.save(settings, reports, self.DAY2)
+        change = data2["change"]
+        self.assertEqual(change["earlier_report"], self.DAY1)
+        self.assertEqual(change["new"], [])
+        self.assertEqual(
+            change["fixed"],
+            [
+                {
+                    "repository": REPO,
+                    "rule": "top-level file with no clear place",
+                    "target": "notes.txt",
+                }
+            ],
+        )
+        self.assertEqual(change["still_open"], [])
+        self.assertIn("## Change since the last report", md2)
+        self.assertIn("Fixed since the last report (1):", md2)
+        self.assertIn(
+            "- %s: top-level file with no clear place - notes.txt" % REPO, md2
+        )
+        self.assertIn("New findings: none.", md2)
+        self.assertIn("Still open: none.", md2)
+        # The existing summary line and report lines are still there.
+        self.assertIn(
+            "Organizer report: 1 repositories read, 0 switched off, 0 findings in total.",
+            md2,
+        )
+        self.assertIn("## %s (host: folder)" % REPO, md2)
+        self.assertIn(
+            "  top-level files with no clear place: none", md2
+        )
+        self.assertIn(
+            "Organizer report: 1 repositories read, 0 switched off, 0 findings in total.",
+            lines2[-1],
+        )
+
+    def test_a_finding_that_appears_is_listed_as_new(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app, settings, reports = self.make_workspace(folder)
+            self.save(settings, reports, self.DAY1)
+            write_text(os.path.join(app, "credentials.json"), "{}\n")
+            _lines2, md2, data2 = self.save(settings, reports, self.DAY2)
+        change = data2["change"]
+        self.assertEqual(change["earlier_report"], self.DAY1)
+        self.assertEqual(
+            change["new"],
+            [
+                {
+                    "repository": REPO,
+                    "rule": "top-level file with no clear place",
+                    "target": "credentials.json",
+                }
+            ],
+        )
+        self.assertEqual(change["fixed"], [])
+        self.assertEqual(change["still_open"], [])
+        self.assertIn("New findings (1):", md2)
+        self.assertIn(
+            "- %s: top-level file with no clear place - credentials.json" % REPO,
+            md2,
+        )
+        self.assertIn("Fixed since the last report: none.", md2)
+
+    def test_a_finding_that_stays_is_listed_as_still_open(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app, settings, reports = self.make_workspace(folder)
+            write_text(os.path.join(app, "m-stray.txt"), "stray\n")
+            self.save(settings, reports, self.DAY1)
+            _lines2, md2, data2 = self.save(settings, reports, self.DAY2)
+        change = data2["change"]
+        self.assertEqual(
+            change["still_open"],
+            [
+                {
+                    "repository": REPO,
+                    "rule": "top-level file with no clear place",
+                    "target": "m-stray.txt",
+                }
+            ],
+        )
+        self.assertEqual(change["new"], [])
+        self.assertEqual(change["fixed"], [])
+        self.assertIn("Still open (1):", md2)
+        self.assertIn(
+            "- %s: top-level file with no clear place - m-stray.txt" % REPO, md2
+        )
+
+    def test_no_earlier_report_says_so_and_lists_every_finding_as_new(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app, settings, reports = self.make_workspace(folder)
+            write_text(os.path.join(app, "notes.txt"), "stray\n")
+            write_text(os.path.join(app, "credentials.json"), "{}\n")
+            _lines, md, data = self.save(settings, reports, self.DAY2)
+        change = data["change"]
+        self.assertIsNone(change["earlier_report"])
+        self.assertEqual(
+            change["note"],
+            "No earlier report exists on main. Every finding is listed as new.",
+        )
+        self.assertIn(
+            "No earlier report exists on main. Every finding is listed as new.", md
+        )
+        targets = [item["target"] for item in change["new"]]
+        self.assertEqual(targets, ["credentials.json", "notes.txt"])
+        self.assertEqual(change["fixed"], [])
+        self.assertEqual(change["still_open"], [])
+        self.assertIn("New findings (2):", md)
+        self.assertIn("Fixed since the last report: none.", md)
+        self.assertIn("Still open: none.", md)
+        # The summary line comes right after the title, as before.
+        lines = md.splitlines()
+        self.assertEqual(lines[0], "# Repository Organizer report - %s" % self.DAY2)
+        self.assertEqual(
+            lines[2],
+            "Organizer report: 1 repositories read, 0 switched off, 2 findings in total.",
+        )
+        self.assertEqual(lines[4], "## Change since the last report")
+
+    def test_matching_uses_rule_and_target_not_line_position(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app, settings, reports = self.make_workspace(folder)
+            write_text(os.path.join(app, "b.txt"), "stray\n")
+            self.save(settings, reports, self.DAY1)
+            write_text(os.path.join(app, "a.txt"), "stray\n")
+            _lines2, _md2, data2 = self.save(settings, reports, self.DAY2)
+        change = data2["change"]
+        # b.txt moved from the first top-level finding to the second and is
+        # still the same finding; a.txt is new.
+        self.assertEqual(
+            change["still_open"],
+            [
+                {
+                    "repository": REPO,
+                    "rule": "top-level file with no clear place",
+                    "target": "b.txt",
+                }
+            ],
+        )
+        self.assertEqual(
+            [item["target"] for item in change["new"]], ["a.txt"]
+        )
+        self.assertEqual(change["fixed"], [])
+
+    def test_compare_findings_ignores_list_order_and_keeps_issue_numbers(self):
+        earlier = core.finding_items(
+            REPO,
+            [
+                "  issues with no label: #66, #89",
+                '  quiet issues (30 days or more): #12 "old title" last updated 2026-11-01 (57 days)',
+            ],
+        )
+        current = core.finding_items(
+            REPO,
+            [
+                '  quiet issues (30 days or more): #12 "new title" last updated 2026-11-20 (38 days)',
+                "  issues with no label: #89, #66",
+            ],
+        )
+        change = core.compare_findings(earlier, current)
+        self.assertEqual(change["new"], [])
+        self.assertEqual(change["fixed"], [])
+        self.assertEqual(
+            [core.finding_key(item) for item in change["still_open"]],
+            [
+                (REPO, "issue with no label", "#66"),
+                (REPO, "issue with no label", "#89"),
+                (REPO, "quiet issue", "#12"),
+            ],
+        )
 
 
 class WorkflowRulesTest(unittest.TestCase):

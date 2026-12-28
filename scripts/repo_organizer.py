@@ -254,13 +254,16 @@ def _summary_line(summary):
     )
 
 
-def _report_markdown(today, entries, guard_lines, summary):
+def _report_markdown(today, entries, guard_lines, summary, change=None):
     lines = [
         "# Repository Organizer report - %s" % today.isoformat(),
         "",
         _summary_line(summary),
         "",
     ]
+    if change is not None:
+        lines.extend(_change_markdown(change))
+        lines.append("")
     for entry in entries:
         lines.append(
             "## %s (host: %s)" % (entry["repository"], entry["host"])
@@ -276,8 +279,8 @@ def _report_markdown(today, entries, guard_lines, summary):
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _report_data(today, entries, guard_lines, summary):
-    return {
+def _report_data(today, entries, guard_lines, summary, change=None):
+    data = {
         "schema_version": 1,
         "date": today.isoformat(),
         "summary": summary,
@@ -293,15 +296,138 @@ def _report_data(today, entries, guard_lines, summary):
         ],
         "guard_lines": guard_lines,
     }
+    if change is not None:
+        data["change"] = change
+    return data
 
 
-def _save_report(today, entries, guard_lines, summary, reports_dir):
-    markdown = _report_markdown(today, entries, guard_lines, summary)
-    data = _report_data(today, entries, guard_lines, summary)
+def _save_report(today, entries, guard_lines, summary, reports_dir, change=None):
+    markdown = _report_markdown(today, entries, guard_lines, summary, change)
+    data = _report_data(today, entries, guard_lines, summary, change)
     stem = os.path.join(reports_dir, today.isoformat())
     _write_text_atomic(stem + ".md", markdown)
     _write_text_atomic(stem + ".json", json.dumps(data, indent=2) + "\n")
     return stem + ".md", stem + ".json"
+
+
+REPORT_NAME_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.json$")
+NO_EARLIER_REPORT_NOTE = (
+    "No earlier report exists on main. Every finding is listed as new."
+)
+
+
+def _current_findings(entries, guard_lines):
+    items = []
+    for entry in entries:
+        if entry["state"] != "on":
+            continue
+        items.extend(core.finding_items(entry["repository"], entry["lines"]))
+    items.extend(core.guard_finding_items(guard_lines))
+    return items
+
+
+def _earlier_findings(data):
+    items = []
+    repos = data.get("repositories")
+    if not isinstance(repos, list):
+        return None
+    for entry in repos:
+        if not isinstance(entry, dict):
+            return None
+        repo = entry.get("repository")
+        lines = entry.get("lines")
+        if not isinstance(repo, str) or not isinstance(lines, list):
+            return None
+        if entry.get("state") != "on":
+            continue
+        items.extend(core.finding_items(repo, [str(line) for line in lines]))
+    guard = data.get("guard_lines") or []
+    if not isinstance(guard, list):
+        return None
+    items.extend(core.guard_finding_items([str(line) for line in guard]))
+    return items
+
+
+def load_previous_report(reports_dir, today):
+    """Return (date, data) for the newest saved report before today, or None."""
+    if not os.path.isdir(reports_dir):
+        return None
+    dates = []
+    for name in os.listdir(reports_dir):
+        match = REPORT_NAME_RE.match(name)
+        if not match or match.group(1) >= today.isoformat():
+            continue
+        try:
+            datetime.date.fromisoformat(match.group(1))
+        except ValueError:
+            continue
+        dates.append(match.group(1))
+    for date in sorted(dates, reverse=True):
+        path = os.path.join(reports_dir, date + ".json")
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if _earlier_findings(data) is None:
+            continue
+        return date, data
+    return None
+
+
+def _build_change(today, entries, guard_lines, reports_dir):
+    current = _current_findings(entries, guard_lines)
+    previous = load_previous_report(reports_dir, today)
+    if previous is None:
+        change = {
+            "earlier_report": None,
+            "note": NO_EARLIER_REPORT_NOTE,
+        }
+        change.update(core.compare_findings([], current))
+        return change
+    earlier_date, earlier_data = previous
+    earlier = _earlier_findings(earlier_data) or []
+    change = {"earlier_report": earlier_date}
+    change.update(core.compare_findings(earlier, current))
+    return change
+
+
+def _finding_line(item):
+    return "- %s: %s - %s" % (
+        item["repository"],
+        item["rule"],
+        item["target"],
+    )
+
+
+def _finding_list_markdown(title, items):
+    if not items:
+        return ["%s: none." % title]
+    lines = ["%s (%d):" % (title, len(items))]
+    lines.extend(_finding_line(item) for item in items)
+    return lines
+
+
+def _change_markdown(change):
+    lines = ["## Change since the last report", ""]
+    if change.get("earlier_report"):
+        lines.append("Compared with the report for %s." % change["earlier_report"])
+    else:
+        lines.append(change.get("note") or NO_EARLIER_REPORT_NOTE)
+    lines.append(
+        "Findings match by repository, rule and target, not by line position."
+    )
+    lines.append("")
+    lines.extend(_finding_list_markdown("New findings", change["new"]))
+    lines.append("")
+    lines.extend(
+        _finding_list_markdown("Fixed since the last report", change["fixed"])
+    )
+    lines.append("")
+    lines.extend(_finding_list_markdown("Still open", change["still_open"]))
+    return lines
 
 
 def main(argv=None, fetch=None, environ=None):
@@ -423,12 +549,17 @@ def main(argv=None, fetch=None, environ=None):
                 "findings": sum(entry["findings"] for entry in entries)
                 + len(guard_lines),
             }
+            reports_dir = args.reports_dir or DEFAULT_REPORTS_DIR
+            change = _build_change(today, entries, guard_lines, reports_dir)
+            for line in _change_markdown(change):
+                print(line)
             _save_report(
                 today,
                 entries,
                 guard_lines,
                 summary,
-                args.reports_dir or DEFAULT_REPORTS_DIR,
+                reports_dir,
+                change,
             )
             print(_summary_line(summary))
         return 0

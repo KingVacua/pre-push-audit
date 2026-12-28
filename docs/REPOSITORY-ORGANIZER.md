@@ -110,6 +110,15 @@ how many were switched off and how many findings were found in total. Each
 repository section shows its host and the plain report lines. The JSON file
 holds the same data.
 
+Right after the summary line the report has a part called "Change since the
+last report". It has three lists: new findings, findings fixed since the last
+report, and findings still open. It compares against the newest earlier report
+that is already on main, found in `reports/organizer/`. A finding is matched
+by repository, rule and target (issue number, file path, label or branch
+name), not by line position, so a finding that moves is still the same finding.
+When no earlier report exists, the report says so plainly and lists every
+finding as new. The same three lists are under `change` in the JSON file.
+
 The workflow commits only those two report files to a branch and opens one
 pull request. It never pushes to main. It has no new switch and changes no
 repository it reads. A second run on the same day replaces that day's files.

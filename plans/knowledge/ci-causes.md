@@ -3190,3 +3190,23 @@ Guard: P115
 Prevention (K-162): before a shared-file sync merges, run `python3 scripts/carrier_sync_guard.py --repo KingVacua/<repo> --branch <sync-branch>` and require steps a and b to pass; after merge rerun it or pass the new main SHA so step c passes. When step b finds no test command, add a real test command to the target repository and do not merge; never merge with a red or skipped step, and use `--dry-run` first to print the plan.
 
 Status: closed.
+
+## 2026-12-28 - daily organizer report repeated the same findings with no change from day to day (K-163) - pre-push-audit
+
+Seen: 2026-12-28
+
+Symptom: the daily Repository Organizer report repeated the same findings each day. A reader could not tell which findings were new, which were fixed since the last report and which were still open.
+
+Cause (K-163): `scripts/repo_organizer.py` saved each day's report as a snapshot only. It kept `reports/organizer/<date>.json` with the report lines and a finding count, but it kept no list of findings by rule and target and did not read an earlier report. It also had no match key, so a finding that moved could not be compared across days.
+
+Evidence: reports/organizer/2026-12-24.json to 2026-12-28.json each hold only `schema_version`, `date`, `summary`, `repositories` and `guard_lines`; the Markdown report has a title, one summary line and repository sections with no change part. Parsing the 2026-12-28 report finds 11 findings, equal to its `summary.findings` of 11.
+
+Fixed by: added `finding_items`, `guard_finding_items`, `finding_key` and `compare_findings` in `scripts/organizer_core.py`; a finding is keyed by repository, rule and target (issue number, file path, label, branch name or template name), never by line position. `scripts/repo_organizer.py` now reads the newest earlier saved report on main (`reports/organizer/<date>.json` with a date before today), rebuilds its findings from the saved report lines so older reports with no finding list also compare, and writes a "Change since the last report" part with new, fixed and still-open findings to the Markdown and JSON report. When no earlier report exists it says so plainly and lists every finding as new. The existing summary line and every existing report part and line are unchanged. Added six tests in `tests/test_repo_organizer_report.py::ChangeSinceLastReportTest` for a fixed finding, a new finding, a still-open finding, no earlier report, matching by rule and target when a finding moves, and matching independent of list order. Updated `docs/REPOSITORY-ORGANIZER.md`, `docs/RUNBOOK.md` and `reports/no-automated-guard.md`.
+
+Did not work: counting findings only cannot say which finding changed; matching by line number or list index breaks when a finding moves or a new one appears above it.
+
+Guard: manual - `tests/test_repo_organizer_report.py::ChangeSinceLastReportTest` locks the new, fixed, still-open and no-earlier-report lists and matching by repository, rule and target; no P rule covers the organizer change part yet.
+
+Prevention (K-163): a daily report must show what changed since the last report: new findings, fixed findings and still-open findings. Match findings by repository, rule and the target they flag (issue number or file path), not by line position, so a finding that moves is still the same finding. When there is no earlier report, say so plainly and list every finding as new. Keep the existing summary line and report parts unchanged, and run `python3 -m unittest tests.test_repo_organizer tests.test_repo_organizer_hosts tests.test_repo_organizer_report` after changing the organizer report.
+
+Status: closed.
