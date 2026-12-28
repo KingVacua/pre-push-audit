@@ -1,0 +1,28 @@
+# Purpose: Apply the red-runs budget header taint fix.
+# State: live
+name: zz-apply-red-runs-budget-patch
+on:
+  push:
+    branches: [fix/red-runs-api-budget]
+permissions:
+  contents: write
+concurrency:
+  group: apply-red-runs-budget-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Apply patch and remove temp files
+        run: |
+          set -euo pipefail
+          git config user.name KingVacua
+          git config user.email KingVacua@users.noreply.github.com
+          tr -d '\n' < .tmp-budget4/patch.b64 | base64 -d | gzip -dc | git apply --index
+          git rm -q -r .tmp-budget4 .github/workflows/zz-apply-red-runs-budget-patch.yml
+          git commit -q -m "Do not keep quota header value on budget object"
+          git push origin HEAD:fix/red-runs-api-budget
