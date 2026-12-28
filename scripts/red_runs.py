@@ -751,6 +751,7 @@ class FixtureClient:
         self.issues_state = []
         self.posts = []
         self.rate_limit_attempts = 0
+        self.api_error_repos = set()
         self.target_repo = DEFAULT_TARGET_REPO
         if os.path.isdir(self.runs_dir):
             names = sorted(os.listdir(self.runs_dir))
@@ -815,15 +816,24 @@ class FixtureClient:
             raise ApiError(message)
         error = data.get("api_error") or ({"code": 429, "message": "API rate limit exceeded", "retry_after": 0} if data.get("rate_limit") else None)
         if isinstance(error, dict):
-            self.rate_limit_attempts += 1
-            detail = "HTTP %s on GET /repos/%s/actions/runs, %s" % (
-                _scalar_text(error.get("code")) or "429",
-                repo,
-                _one_line(error.get("message") or "API rate limit exceeded"),
+            code = _scalar_text(error.get("code")) or "429"
+            message = _one_line(error.get("message") or "")
+            detail = "HTTP %s on GET /repos/%s/actions/runs" % (code, repo)
+            if message:
+                detail += ", " + message
+            is_rate_limit = (
+                code == "429"
+                or "rate limit" in detail.lower()
+                or "secondary rate" in detail.lower()
+                or bool(data.get("rate_limit"))
             )
-            raise RateLimitError(
-                detail, retry_after=max(0, _safe_int(error.get("retry_after"), 0))
-            )
+            if is_rate_limit:
+                self.rate_limit_attempts += 1
+                raise RateLimitError(
+                    detail, retry_after=max(0, _safe_int(error.get("retry_after"), 0))
+                )
+            self.api_error_repos.add(repo)
+            raise ApiError(detail)
         return data
 
     @staticmethod
@@ -1355,6 +1365,7 @@ def collect_report(repos, client, causes, now, days, repos_label, window_start=N
         "repos_total": len(repos),
         "repos_checked": 0,
         "skipped_repos": [],
+        "api_errors": [],
         "main_heads": {},
         "runs_collected": 0,
         "conclusions": {"failure": 0, "timed_out": 0},
@@ -1401,6 +1412,11 @@ def collect_report(repos, client, causes, now, days, repos_label, window_start=N
                 is_quota, quota_line = quota_failure.classify_run(client, repo, run)
             except RateLimitError:
                 raise
+            except ApiError as error:
+                report["api_errors"].append(
+                    {"repo": repo, "run_id": run_id, "reason": _short_error(error)}
+                )
+                is_quota, quota_line = False, ""
             except Exception:  # noqa: BLE001 - unreadable logs stay real failures
                 is_quota, quota_line = False, ""
             if is_quota:
@@ -1420,6 +1436,10 @@ def collect_report(repos, client, causes, now, days, repos_label, window_start=N
                 text, annotations, log_error = collect_run_text(client, repo, run)
             except RateLimitError:
                 raise
+            if log_error:
+                report["api_errors"].append(
+                    {"repo": repo, "run_id": run_id, "reason": _short_error(log_error)}
+                )
             evidence_text = text
             if annotations and not any(line in text for line in annotations):
                 evidence_text = text + "\n" + "\n".join(annotations)
@@ -1714,6 +1734,8 @@ def render_markdown(report, repos_label):
                 "They wait for repo-owner approval; they are not billing or quota.",
             ]
         )
+    elif report.get("skipped_repos") or report.get("api_errors"):
+        lines.append("Audit incomplete: not every repository and API call was read. This is not a clean pass.")
     else:
         lines.append("No findings.")
     lines.append("")
@@ -2122,13 +2144,9 @@ def _main(argv=None, client=None, now=None):
 
     print(summary_line(report))
     warning_stream = sys.stderr if args.json_path else sys.stdout
-    for item in report.get("skipped_repos") or []:
-        if isinstance(client, FixtureClient) and (
-            item["repo"] in client.load_errors or item["repo"] in client.missing_errors
-        ):
-            continue
-        print("Not read %s: %s" % (item["repo"], item["reason"]), file=warning_stream)
-    if not report["groups"]:
+    skipped = report.get("skipped_repos") or []
+    api_errors = report.get("api_errors") or []
+    if not report["groups"] and not skipped and not api_errors:
         print("No findings.")
     for action in report.get("issue_actions") or []:
         print("Issue: %s" % action, file=warning_stream)
@@ -2143,6 +2161,32 @@ def _main(argv=None, client=None, now=None):
             for reason in fixture_errors:
                 _print_error(reason)
             return 1
+        fixture_api_errors = [
+            item
+            for item in skipped
+            if item["repo"] in getattr(client, "api_error_repos", set())
+        ]
+        problems = [
+            "%s: %s" % (item["repo"], item["reason"])
+            for item in fixture_api_errors
+        ]
+        problems.extend(
+            "%s run %s: %s" % (item["repo"], item["run_id"], item["reason"])
+            for item in api_errors
+        )
+        if problems:
+            _print_error("red runs audit incomplete: %s" % "; ".join(problems))
+            return 1
+    elif skipped or api_errors:
+        problems = [
+            "%s: %s" % (item["repo"], item["reason"]) for item in skipped
+        ]
+        problems.extend(
+            "%s run %s: %s" % (item["repo"], item["run_id"], item["reason"])
+            for item in api_errors
+        )
+        _print_error("red runs audit incomplete: %s" % "; ".join(problems))
+        return 1
     return 0
 
 
