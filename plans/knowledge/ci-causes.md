@@ -2970,3 +2970,23 @@ Guard: P114
 Prevention (K-151): a new workflow step or check that is timing based must not report failure when only the runner was slow. Use a fake or injected clock, an invariant or a signal, log timing as advisory only, and keep the real product assertions separate. If a reviewed wall-clock comparison is required, put it behind `# P114 allowed: <reason>` on the same line. Run `python3 scripts/check_timing_failure_guard.py <repo-root> --repo-name KingVacua/<repo>` after adding or changing a timing-based workflow step, and run `python3 scripts/check_test_timing.py --all-repos --contract contract/contract.json` for the P58 cross-repo scan.
 
 Status: closed.
+
+## 2026-12-28 - organizer report flagged AGENTS.md as an unclear top-level file (K-152) - pre-push-audit
+
+Seen: 2026-12-28
+
+Symptom: the daily Repository Organizer report lists `top-level files with no clear place: AGENTS.md` for both live repositories, KingVacua/pre-push-audit and KingVacua/db-hygiene-audit, even though AGENTS.md is an instruction file both repositories are required to carry.
+
+Cause (K-152): the shared organizer rule `unclear_top_level` in `scripts/organizer_core.py` had an allow list for docs and config files (README, LICENSE, CHANGELOG, package.json and similar), but it did not allow AGENTS.md. The organizer runs from KingVacua/pre-push-audit and reads both repositories through the same core, so the same missing entry flagged AGENTS.md in both audit reports.
+
+Evidence: reports/organizer/2026-12-25.md, reports/organizer/2026-12-26.md and reports/organizer/2026-12-27.md each show `top-level files with no clear place: AGENTS.md` under both KingVacua/db-hygiene-audit and KingVacua/pre-push-audit. `scripts/organizer_core.py` had no `agents.md` entry in `CLEAR_TOP_LEVEL_NAMES` or its prefixes, and a direct call returned `['AGENTS.md']`.
+
+Fixed by: added `agents.md` to `CLEAR_TOP_LEVEL_NAMES` in `scripts/organizer_core.py`, the one allow list shared by the pre-push-audit and db-hygiene-audit organizer runs, so AGENTS.md at the repository root is allowed and a subfolder AGENTS.md is not read as a top-level file; no other flag rule changed. Added three tests in `tests/test_repo_organizer_hosts.py`: a root AGENTS.md is clean, a subfolder AGENTS.md is clean, and a stray editor swap file and a credentials-like file are still flagged. Updated `docs/RUNBOOK.md` and `reports/no-automated-guard.md` from this entry.
+
+Did not work: removing the rule or ignoring its report line would hide real problem files such as swap files and credentials-like files; copying a separate allow list into each audit repository would let one repository flag a file the other allows.
+
+Guard: manual - tests/test_repo_organizer_hosts.py locks AGENTS.md at the root and in a subfolder as clean and keeps swap and credentials-like files flagged; no P rule covers the organizer allow list yet.
+
+Prevention (K-152): docs and instruction files like README, CONTRIBUTING and AGENTS.md are allowed at the repository root because they tell people and agents how the repository works and are not stray files. Both audit repositories, KingVacua/pre-push-audit and KingVacua/db-hygiene-audit, use the same organizer core in `KingVacua/pre-push-audit`, so keep one allow list there and never fork it into a repository; after changing it, run `python3 -m unittest tests.test_repo_organizer tests.test_repo_organizer_hosts tests.test_repo_organizer_report` and `python3 scripts/repo_organizer.py --dry-run`.
+
+Status: closed.

@@ -231,6 +231,70 @@ class FolderHostTest(unittest.TestCase):
         self.assertEqual(facts["top_level_unclear"], [])
 
 
+class AgentsAllowListTest(unittest.TestCase):
+    def test_agents_md_at_repository_root_is_clean(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = os.path.join(folder, "app")
+            os.makedirs(app)
+            make_clean_folder(app)
+            write_text(os.path.join(app, "AGENTS.md"), "# AGENTS.md\n\nRules.\n")
+            facts = core.read_folder_facts(app)
+            path = write_settings(
+                folder, settings_with([folder_entry(path=app)], master=True)
+            )
+            code, lines = capture(
+                ["--settings", path, "--dry-run", "--today", TODAY], fetch=refuse
+            )
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(facts["top_level_unclear"], [])
+        text = "\n".join(lines)
+        self.assertIn("top-level files with no clear place: none", text)
+        self.assertNotIn("AGENTS.md", text)
+
+    def test_agents_md_in_subfolder_is_clean(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = os.path.join(folder, "app")
+            os.makedirs(app)
+            make_clean_folder(app)
+            write_text(os.path.join(app, "docs", "AGENTS.md"), "# AGENTS.md\n\nRules.\n")
+            facts = core.read_folder_facts(app)
+            path = write_settings(
+                folder, settings_with([folder_entry(path=app)], master=True)
+            )
+            code, lines = capture(
+                ["--settings", path, "--dry-run", "--today", TODAY], fetch=refuse
+            )
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(facts["top_level_unclear"], [])
+        text = "\n".join(lines)
+        self.assertIn("top-level files with no clear place: none", text)
+        self.assertNotIn("AGENTS.md", text)
+
+    def test_real_problem_files_are_still_flagged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = os.path.join(folder, "app")
+            os.makedirs(app)
+            make_clean_folder(app)
+            write_text(os.path.join(app, "AGENTS.md"), "# AGENTS.md\n\nRules.\n")
+            write_text(os.path.join(app, ".README.md.swp"), "swap\n")
+            write_text(os.path.join(app, "credentials.json"), "{}\n")
+            facts = core.read_folder_facts(app)
+            path = write_settings(
+                folder, settings_with([folder_entry(path=app)], master=True)
+            )
+            code, lines = capture(
+                ["--settings", path, "--dry-run", "--today", TODAY], fetch=refuse
+            )
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(facts["top_level_unclear"], [".README.md.swp", "credentials.json"])
+        text = "\n".join(lines)
+        self.assertIn(
+            "top-level files with no clear place: .README.md.swp, credentials.json",
+            text,
+        )
+        self.assertNotIn("AGENTS.md", text)
+
+
 class HostSettingTest(unittest.TestCase):
     def test_unknown_host_is_refused_with_one_plain_line(self):
         with tempfile.TemporaryDirectory() as folder:

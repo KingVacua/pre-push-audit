@@ -66,6 +66,7 @@ CLEAR_TOP_LEVEL_PREFIXES = (
     "version",
 )
 CLEAR_TOP_LEVEL_NAMES = {
+    "agents.md",
     ".dockerignore",
     ".editorconfig",
     ".env.example",
