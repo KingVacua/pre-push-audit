@@ -3010,3 +3010,83 @@ Guard: manual - `scripts/red_runs.py` enforces the request budget, jobs filter a
 Prevention (K-153): budget the API before collecting, take jobs only for failed runs, and report quota skips in plain words. Keep `request_cap` and `quota_floor` in `config/red-runs-budget.json`, stop before the quota is empty, write the report from what was collected, and name how many runs were skipped for quota. Keep a real API error fatal with no clean pass.
 
 Status: closed.
+
+## 2026-12-28 - pre-push audit blocked because Git LFS files were raw blobs and made the checkout dirty (K-154) - VacuaInterval-GraphicNovel
+
+Seen: 2026-12-25
+
+Symptom: GraphicNovel `pre-push audit` failed with `PUSH BLOCKED — 1 failure(s), 0 warning(s)` and `✓ tests unittest passed` after the checkout printed `Encountered 48 files that should have been pointers, but weren't:`.
+
+Cause (K-154): the branch stored 48 `panels/issue-01/issue-01_p*-inks.png` files as raw PNG blobs even though `.gitattributes` marks `*.png` as Git LFS (`filter=lfs`). The workflow `.github/workflows/pre-push-audit.yml` uses `actions/checkout` with the default `lfs: false`; checkout warns that the files should have been pointers, and the audit's clean-tree gate sees `M panels/issue-01/...` lines in `git diff` and fails with `✗ working tree uncommitted changes present`, even though the unit tests pass. Possible causes checked: (1) raw PNG blobs committed in place of LFS pointers; (2) a build or test step modified tracked files; (3) line-ending or file-mode drift. Evidence picks (1): the checkout warning names the same 48 panel PNG paths, `.gitattributes` applies `filter=lfs` to `*.png`, tests pass, and the audit reports no other gate failure.
+
+Evidence: push run 51749805633 and PR run 51749810868 on `c0-checks-and-issue-01` commit 59c6360890b9765ca8bd6812918d0925ed0aaa30, and push run 51749469143 and PR run 51749475010 on the same branch at ae0fe04b266c28532ef73b7605b93cbb13720d21. Logs show `Encountered 48 files that should have been pointers, but weren't:` followed by `✗ unstaged changes (git diff)`, `M panels/issue-01/issue-01_p19_inks.png` through `p48_inks.png`, `✗ working tree uncommitted changes present`, `✓ tests unittest passed`, and `PUSH BLOCKED — 1 failure(s), 0 warning(s)`.
+
+Fixed by: `scripts/red_runs.py` matches the Git LFS pointer warning together with the dirty working-tree gate and names K-154; `tests/test_red_runs.py` has a test with the real run 51749805633 log sample. The audit gate was not weakened.
+
+Did not work: classifying every `PUSH BLOCKED` run as K-41 gave a wrong cause when tests passed and only the working-tree gate failed.
+
+Guard: manual - `scripts/red_runs.py` recognizes the Git LFS pointer mismatch and dirty-tree gate; only fixing the branch files makes the gate pass.
+
+Prevention (K-154): commit LFS pointer files for files matched by `.gitattributes`, not raw binary blobs; check `git lfs ls-files` and `git status --short` after checkout and before push, and do not bypass the clean-tree gate.
+
+Status: closed.
+
+## 2026-12-28 - art review doc missing-panels.md is stale on the branch (K-155) - VacuaInterval-GraphicNovel
+
+Seen: 2026-12-28
+
+Symptom: GraphicNovel `ci.yml` `checks` failed in `Panel art checks` with `Error: docs/art-review/missing-panels.md is out of date; run python scripts/art_review.py --write` after listing missing panel images such as `- panels/issue-03: issue-03 page 6 panel 4: missing panel image for panel p24 (expected like issue-03_p24_inks.png)`.
+
+Cause (K-155): the branch changed panel art or the missing-panel set but did not regenerate `docs/art-review/missing-panels.md`. `.github/workflows/ci.yml` runs `python scripts/art_check.py` in the `Panel art checks` step; that check compares the current panel list with the generated doc and fails when the doc is stale. Possible causes checked: (1) panel changes without regenerating the doc; (2) a change to the art review script or panel list; (3) missing LFS panel files on the runner making the list differ. Evidence picks (1): four runs on two panel branches fail at the `art_check.py` step with the exact out-of-date message; the missing-panel lines match the stale generated doc, and the runs fail after the panel art step rather than in tests or LFS setup.
+
+Evidence: push run 52194949613 and PR run 52194956484 on `c18-panels-p04-p06` commit e5440f0ceff0eb6ab7b97008bc522bab96867dd3; push run 52193109215 and PR run 52193129498 on the same branch at 2e6e43d053a51221e88f1da0a52e9d26f9870a1f. Logs show the missing panel list and `Error: docs/art-review/missing-panels.md is out of date; run python scripts/art_review.py --write`.
+
+Fixed by: `scripts/red_runs.py` matches the exact out-of-date error and names K-155; test uses the real run 52194949613 log sample. The panel art check stays unchanged.
+
+Did not work: grouping the run by the panel list line `- panels/issue-03... p24` left it unclassified; that line only shows the panel list, not the failing gate.
+
+Guard: manual - `scripts/red_runs.py` matches the stale generated doc error; regenerate the doc on the branch before push.
+
+Prevention (K-155): after panel art changes, run `python scripts/art_review.py --write` and commit the updated `docs/art-review/missing-panels.md` with the panel change; run `python scripts/art_check.py` before push.
+
+Status: closed.
+
+## 2026-12-28 - reader build failed because a script page panel is missing its image (K-156) - VacuaInterval-GraphicNovel
+
+Seen: 2026-12-27
+
+Symptom: GraphicNovel `ci.yml` `checks` failed in `Reader build` with `Error: script/issue-02/script.md: page 1 panel 1 is missing its image` or `... page 1 panel 4 is missing its image`.
+
+Cause (K-156): the branch `script/issue-02/script.md` names a page panel image that does not exist in the checkout, so `.github/workflows/ci.yml` step `Reader build` (`python scripts/build_reader.py`) stops. Possible causes checked: (1) the branch added or changed a script page before adding the matching panel image file; (2) LFS materialization did not provide the image on the runner; (3) a file rename or wrong path in `script.md`. Evidence picks (1): the error names a specific script page and panel, the earlier `Panel art checks` output lists the same issue-02 panels as missing images, and the run fails only when `build_reader.py` opens the absent image.
+
+Evidence: push run 52186610944 and PR run 52186659951 on `c17-first-drawn-panels` commit 89919b3a9db468db7a2e2a8b3f7a6f4c4b9f4654; push run 51786686404 and PR run 51786706300 on `c4-issues-02-03` commit b531cf394c553c41f8d60527be79b2749fc0332a. Logs show `Error: script/issue-02/script.md: page 1 panel 4 is missing its image` and `... page 1 panel 1 is missing its image`.
+
+Fixed by: `scripts/red_runs.py` matches the exact reader-build missing-image error and names K-156; test uses the real run 52186610944 log sample. The reader build check stays unchanged.
+
+Did not work: mapping the whole group to one cause by its p24 key line hid that Reader build and Doc truth check failed for different reasons.
+
+Guard: manual - `scripts/red_runs.py` matches the reader-build missing-image error; add the named panel image or fix the script reference on the branch.
+
+Prevention (K-156): add every panel image named by `script/<issue>/script.md` before pushing, or update the script to reference an existing panel; run `python scripts/build_reader.py` before push.
+
+Status: closed.
+
+## 2026-12-28 - Doc truth check failed because a STATUS.md line was too long (K-157) - VacuaInterval-GraphicNovel
+
+Seen: 2026-12-27
+
+Symptom: GraphicNovel `ci.yml` failed in `checks` (`Doc truth check`) and `canon-live` (`Live canon reference checks`) with `1 problem(s): - docs/STATUS.md: line 15: line is too long (2473 characters; max 2000)` and `Error: docs/STATUS.md: line 15: line is too long (2473 characters; max 2000)`.
+
+Cause (K-157): line 15 of `docs/STATUS.md` grew to 2473 characters, above the 2000-character doc truth limit. `.github/workflows/ci.yml` runs `python scripts/doc_truth_check.py` in `Doc truth check` and `python scripts/canon_live_check.py --canon ../canon` in `canon-live`; both checks read the same `docs/STATUS.md` line and reject it. Possible causes checked: (1) the generated or edited STATUS.md line exceeded the limit; (2) stale main/canon status content; (3) line-ending or encoding change in STATUS.md. Evidence picks (1): the log gives the exact line number, length and limit, and both independent jobs report the same single problem.
+
+Evidence: push run 52187806951 and PR run 52187810537 on `c17-first-drawn-panels` commit 7c4b71cb9d4735409483eb817226913648e8f62f. Logs show `- docs/STATUS.md: line 15: line is too long (2473 characters; max 2000)` in `canon-live` and `Error: docs/STATUS.md: line 15: line is too long (2473 characters; max 2000)` in `checks`.
+
+Fixed by: `scripts/red_runs.py` matches the exact docs/STATUS.md line-too-long error and names K-157; test uses the real run 52187806951 log sample. Both checks stay unchanged.
+
+Did not work: treating the key line `- panels/issue-03... p24` as the cause left the run unclassified; the failure is the overlong STATUS.md line.
+
+Guard: manual - `scripts/red_runs.py` matches the overlong STATUS.md line; wrap or regenerate the line on the branch before push.
+
+Prevention (K-157): keep every `docs/STATUS.md` line at or under 2000 characters; after status or panel changes run `python scripts/doc_truth_check.py` and `python scripts/canon_live_check.py --canon ../canon` before push.
+
+Status: closed.
