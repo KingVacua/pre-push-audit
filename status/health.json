@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-28T02:43:36Z",
+  "changed_at": "2026-12-28T09:57:56Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,12 +10,42 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "self-check",
-        "sha": "a6fe508",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-28T02:43:19Z"
+        "workflow": "uptime",
+        "sha": "d48ae4a",
+        "conclusion": "pending",
+        "started_at": "2026-12-28T09:57:43Z"
       },
       "late": [
+        {
+          "workflow": "security alert guard",
+          "file": "alert-guard.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "customer-trial",
+          "file": "customer-trial.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "customers watch",
+          "file": "customers-watch.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "ecosystem report",
+          "file": "ecosystem-report.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "flake ledger",
+          "file": "flake-ledger.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
         {
           "workflow": "learn-causes",
           "file": "learn-causes.yml",
@@ -35,20 +65,20 @@
           "reason": "no run on main"
         },
         {
+          "workflow": "repository organizer report",
+          "file": "organizer-report.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
           "workflow": "owner dues",
           "file": "owner-dues.yml",
           "last": null,
           "reason": "no run on main"
         },
         {
-          "workflow": "pre-push audit",
-          "file": "pre-push-audit.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "red runs audit",
-          "file": "red-runs.yml",
+          "workflow": "schedule health",
+          "file": "schedule-health.yml",
           "last": null,
           "reason": "no run on main"
         },
@@ -73,39 +103,61 @@
       ],
       "failed": [
         {
-          "workflow": "schedule health",
-          "run_id": 52153240842,
+          "workflow": "pr preflight",
+          "run_id": 52248825142,
           "conclusion": "failure"
         }
       ],
       "healed": [
         {
-          "workflow": "learn-causes",
+          "workflow": "pr preflight",
+          "action": "rerun",
+          "run_id": 52248825142
+        },
+        {
+          "workflow": "repository organizer report",
           "action": "dispatch"
         },
         {
-          "workflow": "money summary",
+          "workflow": "schedule health",
           "action": "dispatch"
         },
         {
-          "workflow": "money watchdog",
+          "workflow": "schedule-reliability",
           "action": "dispatch"
         },
         {
-          "workflow": "owner dues",
+          "workflow": "stale recycler",
           "action": "dispatch"
         },
         {
-          "workflow": "pre-push audit",
-          "action": "dispatch"
-        },
-        {
-          "workflow": "red runs audit",
+          "workflow": "weekly-audit",
           "action": "dispatch"
         }
       ],
-      "skipped": [],
-      "checked_at": "2026-12-28T02:43:36Z",
+      "skipped": [
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        }
+      ],
+      "checked_at": "2026-12-28T09:57:56Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
