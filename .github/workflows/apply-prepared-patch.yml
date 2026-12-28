@@ -24,6 +24,7 @@ jobs:
           pathlib.Path("/tmp/change.patch").write_bytes(gzip.decompress(base64.b64decode(raw)))
           PY
           git apply /tmp/change.patch
+          git checkout HEAD -- .github/workflows/weekly-audit.yml
           rm -rf .tmp-fix .github/workflows/apply-prepared-patch.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
