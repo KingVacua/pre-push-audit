@@ -120,7 +120,7 @@ class RedRunsBudgetTest(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("No findings.", out)
         self.assertIn(
-            "Skipped 2 runs for quota: remaining quota 10 is below floor 50.",
+            "Skipped 2 runs for quota: remaining quota is below floor 50.",
             out,
         )
         with open(js, encoding="utf-8") as handle:
