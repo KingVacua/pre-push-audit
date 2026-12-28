@@ -1,0 +1,42 @@
+# Purpose: Apply the organizer issue line patch on its branch, remove the payload and this temporary workflow, and push once.
+# State: live
+# Temporary apply-branch workflow for the fix/organizer-issue-lines-2026-12-28 branch.
+name: tmp apply organizer issue lines
+
+on:
+  push:
+    branches: [fix/organizer-issue-lines-2026-12-28]
+    paths:
+      - .github/workflows/tmp-apply-organizer-issue-lines.yml
+
+permissions: {}
+
+concurrency:
+  group: tmp-apply-organizer-issue-lines-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply organizer issue lines patch and push
+    if: github.ref == 'refs/heads/fix/organizer-issue-lines-2026-12-28'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: fix/organizer-issue-lines-2026-12-28
+          persist-credentials: true
+
+      - name: Apply patch, remove temporary files, commit and push
+        run: |
+          set -Eeuo pipefail
+          cat pp5-part-0.b64 pp5-part-1.b64 pp5-part-2.b64 pp5-part-3.b64 pp5-part-4.b64 | base64 -d | gunzip > pp5-all.patch
+          git apply pp5-all.patch
+          rm -f pp5-all.patch pp5-part-0.b64 pp5-part-1.b64 pp5-part-2.b64 pp5-part-3.b64 pp5-part-4.b64 .github/workflows/tmp-apply-organizer-issue-lines.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Show issue title and link on organizer unlabeled issue lines"
+          git push origin HEAD:fix/organizer-issue-lines-2026-12-28
