@@ -9,7 +9,15 @@ This scans Python test files under `tests/` and GDScript test files under a
 too (K-75, K-150).
 
 Usage:
-    python3 scripts/check_test_timing.py <repo-root> [--repo-name owner/name]
+    python3 scripts/check_test_timing.py <repo-root> [--repo-name owner/name] [--scan-config PATH]
+    python3 scripts/check_test_timing.py --all-repos [--contract contract/contract.json] [--clones DIR] [--scan-config PATH]
+
+With `--all-repos`, every repository in the `repos` object of the contract is
+checked except each repository named in the scan config's `exclusions` object.
+The default scan config is `config/test-timing-scan.json`; one named entry
+excludes a repository with a short reason. Existing checkouts in `--clones`
+are read; missing checkouts are cloned shallow into that folder, or into a
+temporary folder when `--clones` is not given.
 
 Output: one line per finding, `repo/tests/test_x.py:line: P58 what is wrong
 and how to fix it`, then a count. Exit 1 when there are findings or the check
@@ -22,14 +30,20 @@ from __future__ import annotations
 
 import argparse
 import ast
+import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 
 RULE = "P58"
 CAUSE = "K-75"
 MARKER = "# P58 allowed:"
 REPO_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_CONTRACT = os.path.join(HERE, "..", "contract", "contract.json")
+DEFAULT_SCAN_CONFIG = os.path.join(HERE, "..", "config", "test-timing-scan.json")
 SLEEP_NAMES = {"sleep"}
 WALL_NAMES = {
     "monotonic",
@@ -329,12 +343,191 @@ def check_repo(root, repo_name=""):
     return findings
 
 
+def load_scan_config(path):
+    """Read one scan config and return {repo: reason} for its exclusions."""
+    if not os.path.isfile(path):
+        raise TimingError("scan config does not exist: %s" % path)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError, UnicodeError) as error:
+        raise TimingError("cannot read scan config %s: %s" % (path, error))
+    if not isinstance(data, dict):
+        raise TimingError("scan config %s must be a JSON object" % path)
+    exclusions = data.get("exclusions", {})
+    if not isinstance(exclusions, dict):
+        raise TimingError("scan config %s has no exclusions object" % path)
+    cleaned = {}
+    for repo, reason in exclusions.items():
+        repo_name = str(repo)
+        if not REPO_NAME_RE.match(repo_name):
+            raise TimingError(
+                "scan config %s has an exclusion that is not owner/name: %s"
+                % (path, repo_name)
+            )
+        text = reason.strip() if isinstance(reason, str) else ""
+        if not text:
+            raise TimingError(
+                "scan config %s has an exclusion without a reason: %s"
+                % (path, repo_name)
+            )
+        cleaned[repo_name] = text
+    return cleaned
+
+
+def contract_repos(path):
+    """Read the sorted owner/name list from contract/contract.json."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError, UnicodeError) as error:
+        raise TimingError("cannot read contract %s: %s" % (path, error))
+    repos = data.get("repos") if isinstance(data, dict) else None
+    if not isinstance(repos, dict) or not repos:
+        raise TimingError("%s has no repos object with at least one repository" % path)
+    names = sorted(str(name) for name in repos)
+    for name in names:
+        if not REPO_NAME_RE.match(name):
+            raise TimingError("%s has a name that is not owner/name: %s" % (path, name))
+    return names
+
+
+def _find_clone(clones_dir, listed):
+    short = listed.split("/", 1)[1]
+    for candidate in (short, listed.replace("/", "__"), listed):
+        path = os.path.join(clones_dir, candidate)
+        if os.path.isdir(path):
+            return path
+    return None
+
+
+def _clone_repo(clones_dir, listed):
+    target = os.path.join(clones_dir, listed.split("/", 1)[1])
+    parent = os.path.dirname(target)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    result = subprocess.run(
+        [
+            "git",
+            "clone",
+            "--depth",
+            "1",
+            "--quiet",
+            "https://github.com/%s.git" % listed,
+            target,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip().splitlines()
+        reason = detail[-1] if detail else "git clone exited %s" % result.returncode
+        raise TimingError(reason[:240])
+    return target
+
+
+def check_all_repos(contract_path, clones_dir=None, scan_config=None):
+    """Scan every contract repository except the configured exclusions."""
+    repos = contract_repos(contract_path)
+    config_path = scan_config or DEFAULT_SCAN_CONFIG
+    exclusions = load_scan_config(config_path)
+    temp = None
+    if clones_dir:
+        work = os.path.abspath(clones_dir)
+        os.makedirs(work, exist_ok=True)
+    else:
+        temp = tempfile.TemporaryDirectory(prefix="test-timing-")
+        work = temp.name
+    results = []
+    flat = []
+    try:
+        for listed in repos:
+            if listed in exclusions:
+                results.append(
+                    {
+                        "repo": listed,
+                        "status": "excluded",
+                        "reason": exclusions[listed],
+                        "findings": [],
+                    }
+                )
+                continue
+            target = _find_clone(work, listed)
+            if target is None:
+                try:
+                    target = _clone_repo(work, listed)
+                except Exception as error:  # noqa: BLE001 - report the clone failure
+                    finding = _finding(
+                        "",
+                        1,
+                        "could not clone repository for P58: %s" % error,
+                        listed,
+                    )
+                    results.append(
+                        {
+                            "repo": listed,
+                            "status": "error",
+                            "error": str(error),
+                            "findings": [finding],
+                        }
+                    )
+                    flat.append(finding)
+                    continue
+            try:
+                findings = check_repo(target, listed)
+                status = "ok"
+                error_text = None
+            except Exception as error:  # noqa: BLE001 - keep scanning other repos
+                findings = [
+                    _finding(
+                        "",
+                        1,
+                        "could not scan repository for P58: %s" % error,
+                        listed,
+                    )
+                ]
+                status = "error"
+                error_text = str(error)
+            results.append(
+                {
+                    "repo": listed,
+                    "status": status,
+                    "error": error_text,
+                    "findings": findings,
+                }
+            )
+            flat.extend(findings)
+    finally:
+        if temp is not None:
+            temp.cleanup()
+    return {
+        "schema_version": 1,
+        "rule": RULE,
+        "cause": "K-75/K-150",
+        "all_repos": True,
+        "contract": os.path.abspath(contract_path),
+        "scan_config": os.path.abspath(config_path),
+        "exclusions": exclusions,
+        "repos": results,
+        "findings": flat,
+        "summary": {
+            "repos": len(repos),
+            "checked": sum(1 for item in results if item["status"] != "excluded"),
+            "excluded": sum(1 for item in results if item["status"] == "excluded"),
+            "findings": len(flat),
+        },
+    }
+
+
 class PlainArgumentParser(argparse.ArgumentParser):
     """Print one plain usage line for bad arguments."""
 
     def error(self, message):
         print(
-            "Error: usage: check_test_timing.py <repo-root> [--repo-name owner/name]",
+            "Error: usage: check_test_timing.py <repo-root> [--repo-name owner/name] "
+            "[--scan-config PATH] | --all-repos [--contract PATH] [--clones DIR] "
+            "[--scan-config PATH] [--json]",
             file=sys.stderr,
         )
         raise SystemExit(2)
@@ -342,26 +535,111 @@ class PlainArgumentParser(argparse.ArgumentParser):
 
 def main(argv=None):
     parser = PlainArgumentParser(description="Check test files for timing flake sources.")
-    parser.add_argument("repo", help="path to a repository checkout")
+    parser.add_argument(
+        "repo", nargs="?", default=None, help="path to a repository checkout"
+    )
     parser.add_argument("--repo-name", default="", help="output prefix, for example owner/name")
+    parser.add_argument(
+        "--all-repos", action="store_true", help="scan every repository in the contract"
+    )
+    parser.add_argument(
+        "--contract", default=None, help="path to contract.json for --all-repos"
+    )
+    parser.add_argument(
+        "--clones", default=None, help="folder of contract checkouts for --all-repos"
+    )
+    parser.add_argument(
+        "--scan-config", default=None, help="path to the P58 scan config JSON"
+    )
+    parser.add_argument("--json", action="store_true", help="print JSON instead of plain lines")
     args = parser.parse_args(argv)
-    if args.repo_name and not REPO_NAME_RE.match(args.repo_name):
-        print("Error: --repo-name must be owner/name", file=sys.stderr)
-        return 2
-    root = os.path.abspath(args.repo)
-    if not os.path.isdir(root):
-        print("Error: repository path is not a directory", file=sys.stderr)
-        return 1
-    repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
     try:
+        if args.all_repos:
+            if args.repo:
+                print("Error: give either a repo path or --all-repos, not both", file=sys.stderr)
+                return 2
+            contract = args.contract or DEFAULT_CONTRACT
+            if not os.path.isfile(contract):
+                print("Error: contract file does not exist: %s" % contract, file=sys.stderr)
+                return 2
+            report = check_all_repos(contract, args.clones, args.scan_config)
+            if args.json:
+                print(json.dumps(report, indent=2, sort_keys=True))
+            else:
+                for item in report["repos"]:
+                    if item["status"] == "excluded":
+                        print("Skipped %s: %s" % (item["repo"], item["reason"]))
+                for label, line, rule, message in report["findings"]:
+                    print("%s:%d: %s %s" % (label, line, rule, message))
+                print("%d findings" % len(report["findings"]))
+            return 1 if report["findings"] else 0
+        root = os.path.abspath(args.repo or ".")
+        if not os.path.isdir(root):
+            print("Error: repository path is not a directory", file=sys.stderr)
+            return 1
+        repo_name = args.repo_name or os.path.basename(os.path.normpath(root))
+        if args.repo_name and not REPO_NAME_RE.match(args.repo_name):
+            print("Error: --repo-name must be owner/name", file=sys.stderr)
+            return 2
+        config_path = args.scan_config
+        if config_path is None and os.path.isfile(DEFAULT_SCAN_CONFIG):
+            config_path = DEFAULT_SCAN_CONFIG
+        exclusions = load_scan_config(config_path) if config_path else {}
+        if repo_name in exclusions:
+            if args.json:
+                print(
+                    json.dumps(
+                        {
+                            "schema_version": 1,
+                            "rule": RULE,
+                            "all_repos": False,
+                            "repo": repo_name,
+                            "excluded": True,
+                            "reason": exclusions[repo_name],
+                            "findings": [],
+                            "summary": {"findings": 0},
+                        },
+                        indent=2,
+                        sort_keys=True,
+                    )
+                )
+            else:
+                print("Skipped %s: %s" % (repo_name, exclusions[repo_name]))
+                print("0 findings")
+            return 0
         findings = check_repo(root, repo_name)
-    except (OSError, UnicodeError, TimingError) as error:
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "rule": RULE,
+                        "all_repos": False,
+                        "repo": repo_name,
+                        "excluded": False,
+                        "findings": [
+                            {
+                                "label": label,
+                                "line": line,
+                                "rule": rule,
+                                "message": message,
+                            }
+                            for label, line, rule, message in findings
+                        ],
+                        "summary": {"findings": len(findings)},
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            for label, line, rule, message in findings:
+                print("%s:%d: %s %s" % (label, line, rule, message))
+            print("%d findings" % len(findings))
+        return 1 if findings else 0
+    except (OSError, UnicodeError, TimingError, subprocess.SubprocessError) as error:
         print("Error: %s" % error, file=sys.stderr)
-        return 1
-    for label, line, rule, message in findings:
-        print("%s:%d: %s %s" % (label, line, rule, message))
-    print("%d findings" % len(findings))
-    return 1 if findings else 0
+        return 2
 
 
 if __name__ == "__main__":

@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "about": "P58 all-repo scan config. Exclusions are one named entry per repository with the reason the scan skips it.",
+  "exclusions": {
+    "KingVacua/VacuaInterval-RiftWardens": "Its owner chat is still clearing game/tests/load_check.gd; remove this entry when RiftWardens passes check_test_timing.py."
+  }
+}

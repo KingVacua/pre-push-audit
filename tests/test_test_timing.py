@@ -119,6 +119,86 @@ class TestTimingTest(unittest.TestCase):
         self.assertEqual(findings[0][1], 5)
         self.assertIn("no reason", findings[0][3])
 
+    def write_scan_fixture(self, excluded_repo, repo_files):
+        import json
+
+        contract = os.path.join(self.temp.name, "contract.json")
+        with open(contract, "w", encoding="utf-8") as handle:
+            json.dump(
+                {"repos": {name: {} for name in repo_files}},
+                handle,
+            )
+        config = os.path.join(self.temp.name, "scan.json")
+        with open(config, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "schema_version": 1,
+                    "exclusions": {
+                        excluded_repo: "remove when this repo passes check_test_timing.py"
+                    },
+                },
+                handle,
+            )
+        clones = os.path.join(self.temp.name, "clones")
+        for repo, files in repo_files.items():
+            target = os.path.join(clones, repo.split("/", 1)[1])
+            os.makedirs(os.path.join(target, "tests"), exist_ok=True)
+            for rel, text in files.items():
+                path = os.path.join(target, rel)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+        return contract, config, clones
+
+    def test_all_repos_scan_honors_the_named_exclusion(self):
+        excluded = "KingVacua/VacuaInterval-RiftWardens"
+        contract, config, clones = self.write_scan_fixture(
+            excluded,
+            {
+                "KingVacua/Good": {
+                    "tests/test_good.py": "def test_ok():\n    pass\n"
+                },
+                excluded: {
+                    "tests/test_slow.py": (
+                        "import time\n\ndef test_wait():\n    time.sleep(1)\n"
+                    )
+                },
+            },
+        )
+        report = ctt.check_all_repos(contract, clones, config)
+        self.assertEqual(report["summary"]["excluded"], 1)
+        self.assertEqual(report["summary"]["checked"], 1)
+        self.assertEqual(report["summary"]["findings"], 0)
+        statuses = {item["repo"]: item["status"] for item in report["repos"]}
+        self.assertEqual(statuses[excluded], "excluded")
+        result = subprocess.run(
+            [
+                sys.executable,
+                os.path.join(SCRIPTS, "check_test_timing.py"),
+                "--all-repos",
+                "--contract",
+                contract,
+                "--clones",
+                clones,
+                "--scan-config",
+                config,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Skipped " + excluded, result.stdout)
+        self.assertIn("0 findings", result.stdout)
+
+    def test_scan_config_requires_a_reason(self):
+        import json
+
+        path = os.path.join(self.temp.name, "bad-config.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"exclusions": {"KingVacua/One": ""}}, handle)
+        with self.assertRaises(ctt.TimingError):
+            ctt.load_scan_config(path)
+
     def test_canonical_tests_pass_p58(self):
         self.assertEqual(ctt.check_repo(ROOT, "KingVacua/pre-push-audit"), [])
         result = subprocess.run(

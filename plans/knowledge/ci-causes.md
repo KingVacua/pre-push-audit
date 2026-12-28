@@ -2950,3 +2950,23 @@ Guard: P58
 Prevention (K-150): a timing-based check must not fail on a slow runner alone. Use a fake or injected clock, check invariants or a marker, or put any reviewed wall-clock timing line behind `# P58 allowed: <reason>` and keep timing signal advisory. Run `python3 scripts/check_test_timing.py <repo-root> --repo-name KingVacua/<repo>` after editing a GDScript or Python test that reads the wall clock.
 
 Status: closed.
+
+## 2026-12-27 - workflow timing check failed only because the runner was slow (K-151) - pre-push-audit
+
+Seen: 2026-12-27
+
+Symptom: a workflow step or check that compares elapsed wall time with a fixed budget reports failure on a shared runner, then the same commit passes on rerun with no code change.
+
+Cause (K-151): a timing-based workflow step treated wall-clock duration as a product assertion. A shared runner can pause between the measurement points, so the check turns red when only the runner was slow. P58 covered test files, but no rule checked inline workflow steps or checks that measure elapsed time and exit nonzero over a threshold.
+
+Evidence: run 52108575413 (`godot`, push, head d4ad13a0bd7fe3c38473b836c8e320fd58e202c1) attempt 1 failed in job 161126038767 at step `Load check (blocking)` at 12:32:00 UTC, and attempt 2 of the same run id passed the same step from 12:40:37 UTC to 12:40:53 UTC with no code change; the flake is recorded in K-150. The P58 scan of the 17 non-excluded contract repositories on 2026-12-27 shows existing findings in five repositories, so the weekly all-repo scan reports P58 findings instead of failing the nightly workflow checker; RiftWardens is the one named exclusion in `config/test-timing-scan.json`.
+
+Fixed by: added rule P114 in `scripts/check_timing_failure_guard.py`; it scans every workflow `run:` step and fails when a step measures elapsed wall time, compares it with a threshold, and exits nonzero, returns nonzero, raises or asserts, unless the comparison line carries a reviewed `# P114 allowed: <reason>` marker; a marker without a reason fails too. Timing logs and real non-timing failures pass. Added `tests/test_timing_failure_guard.py`, wired P114 into `scripts/check_all.py` and `.github/workflows/pre-push-audit.yml`, added `config/test-timing-scan.json` with one named exclusion for RiftWardens, and extended P58 with `--all-repos` plus the weekly all-repo scan step. Updated `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, the guard-break report and the generated runbook. No other repository was edited and no existing check was weakened.
+
+Did not work: rerunning the failed job cleared the red run but did not prevent the next slow runner from failing the same check; changing or removing the timing threshold without a reviewed guard either left the flake or hid a real regression; excluding only RiftWardens did not hide the other repositories' existing P58 findings from the report.
+
+Guard: P114
+
+Prevention (K-151): a new workflow step or check that is timing based must not report failure when only the runner was slow. Use a fake or injected clock, an invariant or a signal, log timing as advisory only, and keep the real product assertions separate. If a reviewed wall-clock comparison is required, put it behind `# P114 allowed: <reason>` on the same line. Run `python3 scripts/check_timing_failure_guard.py <repo-root> --repo-name KingVacua/<repo>` after adding or changing a timing-based workflow step, and run `python3 scripts/check_test_timing.py --all-repos --contract contract/contract.json` for the P58 cross-repo scan.
+
+Status: closed.
