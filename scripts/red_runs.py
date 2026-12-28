@@ -213,7 +213,7 @@ CAUSE_PATTERNS = (
         r"ERROR: Attempt to open script 'res://tests/[^']+' resulted in error 'File not found'\.",
     )),
     ("K-56", (
-        r"(?m)^\d+ problem\(s\):\n- (?:docs/|plans/|scripts/)[^\n]+(?:does not exist now|not run by)",
+        r"(?m)^\d+ problem\(s\):\n- (?:docs/|plans/|scripts/|README\.md:)[^\n]+(?:does not exist now|not run by)",
     )),
     ("K-57", (
         r"SystemExit: missing required settings?:",
@@ -271,6 +271,18 @@ CAUSE_PATTERNS = (
         r"(?m)^\s*FAIL:\s+\w+",
         r"(?m)^\s*TEST_NOT_PASS:test_\w+",
         r"(?m)^\s*TEST_IMPORT_FAILED\b",
+    )),
+    ("K-154", (
+        r"(?s)Encountered \d+ files? that should have been pointers, but weren't:.*?\u2717\s+(?:working tree\s+uncommitted changes present|unstaged changes \(git diff\))",
+    )),
+    ("K-155", (
+        r"Error:\s*docs/art-review/missing-panels\.md is out of date; run python scripts/art_review\.py --write",
+    )),
+    ("K-156", (
+        r"Error:\s*script/[\w.-]+/script\.md: page \d+ panel \d+ is missing its image",
+    )),
+    ("K-157", (
+        r"\bdocs/STATUS\.md: line \d+: line is too long \(\d+ characters; max \d+\)",
     )),
 )
 

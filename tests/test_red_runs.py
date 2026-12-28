@@ -627,6 +627,74 @@ class RedRunsTest(unittest.TestCase):
         for cause_id in sorted({value[0] for value in expected.values()}):
             self.assertIn(cause_id, markdown)
 
+    def causes(self):
+        return red_runs.load_causes(
+            os.path.join(ROOT, "plans", "knowledge", "ci-causes.md")
+        )
+
+    def test_lfs_dirty_checkout_classifies_k154_with_report_log(self):
+        sample = "\n".join([
+            "2026-12-25T07:46:01.2903543Z Encountered 48 files that should have been pointers, but weren't:",
+            "2026-12-25T07:46:01.6520587Z   \u2717 unstaged changes (git diff)",
+            "2026-12-25T07:46:02.0280522Z        M panels/issue-01/issue-01_p19_inks.png",
+            "2026-12-25T07:51:10.0378852Z    \u2717  working tree                 uncommitted changes present",
+            "2026-12-25T07:51:10.1000000Z    \u2713 tests                        unittest passed",
+            "2026-12-25T07:51:10.2000000Z    PUSH BLOCKED \u2014 1 failure(s), 0 warning(s)",
+        ])
+        cause = red_runs.classify_cause(sample, self.causes())
+        self.assertEqual(cause["key"], "K-154")
+        self.assertIn("K-154", cause["display"])
+
+    def test_stale_art_review_doc_classifies_k155_with_report_log(self):
+        sample = "\n".join([
+            "2026-12-28T00:27:15.2054605Z  - panels/issue-03: issue-03 page 10 panel 4: missing panel image for panel p40 (expected like issue-03_p40_inks.png)",
+            "2026-12-28T00:27:15.3039685Z Error: docs/art-review/missing-panels.md is out of date; run python scripts/art_review.py --write",
+            "2026-12-28T00:27:15.3100243Z ##[error]Process completed with exit code 1.",
+        ])
+        cause = red_runs.classify_cause(sample, self.causes())
+        self.assertEqual(cause["key"], "K-155")
+        self.assertIn("K-155", cause["display"])
+        unclassified = red_runs.classify_cause(
+            "2026-12-28T00:27:15.2054605Z  - panels/issue-03: issue-03 page 10 panel 4: missing panel image for panel p40 (expected like issue-03_p40_inks.png)",
+            self.causes(),
+        )
+        self.assertEqual(unclassified["key"], "new")
+
+    def test_reader_missing_panel_image_classifies_k156_with_report_log(self):
+        sample = "\n".join([
+            "2026-12-27T23:14:51.2816754Z Error: script/issue-02/script.md: page 1 panel 4 is missing its image",
+            "2026-12-27T23:14:51.2900000Z ##[error]Process completed with exit code 1.",
+        ])
+        cause = red_runs.classify_cause(sample, self.causes())
+        self.assertEqual(cause["key"], "K-156")
+        self.assertIn("K-156", cause["display"])
+
+    def test_status_line_too_long_classifies_k157_with_report_log(self):
+        sample = "\n".join([
+            "2026-12-27T23:25:29.2454899Z 1 problem(s):",
+            "2026-12-27T23:25:29.2455423Z  - docs/STATUS.md: line 15: line is too long (2473 characters; max 2000)",
+            "2026-12-27T23:26:41.7752847Z Error: docs/STATUS.md: line 15: line is too long (2473 characters; max 2000)",
+        ])
+        cause = red_runs.classify_cause(sample, self.causes())
+        self.assertEqual(cause["key"], "K-157")
+        self.assertIn("K-157", cause["display"])
+
+    def test_readme_doc_truth_problem_classifies_k56_with_report_log(self):
+        samples = [
+            "\n".join([
+                "2026-12-22T03:33:02.6594893Z 19 problem(s):",
+                "2026-12-22T03:33:02.6595980Z  - README.md:209: command 'python scripts/print_handoff.py' names 'scripts/print_handoff.py', which does not exist now (missing)",
+            ]),
+            "\n".join([
+                "2026-12-25T16:46:21.7359554Z 1 problem(s):",
+                "2026-12-25T16:46:21.7361162Z  - README.md:449: names file 'docs/proof-missing.md', which does not exist now",
+            ]),
+        ]
+        for sample in samples:
+            cause = red_runs.classify_cause(sample, self.causes())
+            self.assertEqual(cause["key"], "K-56")
+            self.assertIn("K-56", cause["display"])
+
     def test_workflow_is_weekly_least_privilege_pinned_and_uploads_artifact(self):
         path = os.path.join(ROOT, ".github", "workflows", "red-runs.yml")
         with open(path, encoding="utf-8") as handle:
