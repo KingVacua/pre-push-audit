@@ -1792,7 +1792,10 @@ def apply_issue_actions(client, report, target_repo, assignee, date, report_path
         except RateLimitError:
             raise
         except ApiError as error:
-            actions.append("Could not read comments on issue #%d: %s" % (number, _one_line(error)))
+            raise ApiError(
+                "could not read comments on issue #%d: %s"
+                % (number, _one_line(error))
+            ) from error
         if any(tracker_re.search(str(comment.get("body") or "")) for comment in comments):
             actions.append(
                 "No duplicate comment on issue #%d: marker %s is already there." % (number, marker)
@@ -1828,7 +1831,9 @@ def apply_issue_actions(client, report, target_repo, assignee, date, report_path
         except RateLimitError:
             raise
         except ApiError as error:
-            actions.append("Could not comment on issue #%d: %s" % (number, _one_line(error)))
+            raise ApiError(
+                "could not comment on issue #%d: %s" % (number, _one_line(error))
+            ) from error
 
     if new_groups:
         existing = next(
@@ -1861,6 +1866,12 @@ def apply_issue_actions(client, report, target_repo, assignee, date, report_path
             lines.extend(render_groups_table(report["groups"]))
             lines.append("")
             body = "\n".join(lines)
+            if len(body) > 65000:
+                suffix = (
+                    "\n\n... body truncated to fit GitHub's 65536 character issue limit; "
+                    "read the full report artifact `%s`.\n" % report_path
+                )
+                body = body[: 65000 - len(suffix)] + suffix
             try:
                 created = client.create_issue(target_repo, title, body, [assignee])
                 number = created.get("number") if isinstance(created, dict) else None
@@ -1871,7 +1882,9 @@ def apply_issue_actions(client, report, target_repo, assignee, date, report_path
             except RateLimitError:
                 raise
             except ApiError as error:
-                actions.append("Could not open the new red-runs issue: %s" % _one_line(error))
+                raise ApiError(
+                    "could not open the new red-runs issue: %s" % _one_line(error)
+                ) from error
     return actions
 
 

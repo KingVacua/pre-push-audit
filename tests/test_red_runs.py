@@ -259,6 +259,60 @@ class RedRunsTest(unittest.TestCase):
             report = json.load(handle)
         self.assertEqual(report["api_errors"][0]["repo"], "KingVacua/LogBroken")
 
+    def test_failed_issue_api_call_is_reported_and_exits_nonzero(self):
+        class FailingIssueClient(red_runs.FixtureClient):
+            def create_issue(self, repo, title, body, assignees):
+                raise red_runs.ApiError("HTTP 422 on POST /repos/%s/issues: body too long" % repo)
+
+        client = FailingIssueClient(os.path.join(FIXTURES, "new_cause"))
+        md_path = self.path("issuefail.md")
+        code, out, err = run_fixture(
+            "new_cause",
+            ["--issues", "--write", md_path],
+            client=client,
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", err)
+        self.assertIn("could not open the new red-runs issue", err)
+        self.assertIn("HTTP 422", err)
+        self.assertNotIn("No findings.", out)
+        self.assertFalse(os.path.exists(md_path))
+
+    def test_new_issue_body_is_truncated_to_github_limit(self):
+        client = red_runs.FixtureClient(os.path.join(FIXTURES, "new_cause"))
+        report = {
+            "date": "2026-12-17",
+            "included_runs": 1,
+            "groups": [
+                {
+                    "repo": "KingVacua/example",
+                    "workflow_file": ".github/workflows/ci.yml",
+                    "event": "push",
+                    "count": 1,
+                    "latest_run_id": 1,
+                    "latest_url": "https://github.com/KingVacua/example/actions/runs/1",
+                    "key_line": "Error: x" * 10000,
+                    "cause": "new - unclassified failure",
+                    "new": True,
+                    "approval_expired": False,
+                }
+            ],
+            "top_group": {
+                "repo": "KingVacua/example",
+                "workflow_file": ".github/workflows/ci.yml",
+                "event": "push",
+                "count": 1,
+                "latest_run": "[1](https://github.com/KingVacua/example/actions/runs/1)",
+                "key_line": "Error: x" * 10000,
+                "cause": "new - unclassified failure",
+            },
+        }
+        red_runs.apply_issue_actions(client, report, "KingVacua/pre-push-audit", "KingVacua", "2026-12-17", "reports/red-runs.md")
+        payload = client.posts[0][1]
+        self.assertLessEqual(len(payload["body"]), 65000)
+        self.assertIn("red-runs-audit:2026-12-17", payload["body"].splitlines())
+        self.assertIn("truncated to fit GitHub", payload["body"])
+
     def test_new_unknown_group_opens_one_issue_for_kingvacua_with_marker(self):
         md_path = "reports/red-runs.md"
         client = red_runs.FixtureClient(os.path.join(FIXTURES, "new_cause"))
