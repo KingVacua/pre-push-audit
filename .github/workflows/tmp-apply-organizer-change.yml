@@ -32,7 +32,7 @@ jobs:
       - name: Apply patch, remove temporary files, commit and push
         run: |
           set -Eeuo pipefail
-          cat pp3-part-0.b64 pp3-part-1.b64 pp3-part-2.b64 pp3-part-3.b64 | base64 -d | gunzip > pp3-all.patch
+          cat pp3-part-0.b64 pp3-part-3.b64 | base64 -d | gunzip > pp3-all.patch
           git apply pp3-all.patch
           rm -f pp3-all.patch pp3-part-0.b64 pp3-part-1.b64 pp3-part-2.b64 pp3-part-3.b64 .github/workflows/tmp-apply-organizer-change.yml
           git config user.name "github-actions[bot]"
