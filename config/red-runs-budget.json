@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "about": "API request budget for scripts/red_runs.py (K-153). The audit stops collecting runs after request_cap API calls or when X-RateLimit-Remaining falls under quota_floor, writes its partial report, and prints how many runs were skipped for quota.",
+  "about": "API API request budget for scripts/red_runs.py (K-153). The audit stops collecting runs after request_cap API calls or when X-RateLimit-Remaining falls under quota_floor, writes its partial report, and prints how many runs were skipped for quota.",
   "request_cap": 500,
   "quota_floor": 150
 }
