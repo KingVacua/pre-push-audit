@@ -68,12 +68,28 @@ jobs:
             cat "$report"
             echo "P1-P20 exit code for $repo: $code"
             # END P1-P20 STEP
+            # P58 scans test timing for every repository except the named
+            # entries in config/test-timing-scan.json. Findings are reported in
+            # the weekly issue; a check that cannot run writes a finding and
+            # fails the run.
+            # BEGIN P58 STEP
+            p58_report="$work/$name.p58.txt"
+            p58_code=0
+            python3 scripts/check_test_timing.py "$work/$name" --repo-name "$repo" \
+              --scan-config config/test-timing-scan.json > "$p58_report" 2>&1 || p58_code=$?
+            grep ": P58 " "$p58_report" >> "$work/findings.txt" || true
+            if [ "$p58_code" -ne 0 ] && ! grep -q ": P58 " "$p58_report"; then
+              printf '%s\n' "$repo:1: P58 the check did not run (exit $p58_code). A run that fails is not a clean run. Read the log and fix scripts/check_test_timing.py." >> "$work/findings.txt"
+            fi
+            cat "$p58_report"
+            echo "P58 exit code for $repo: $p58_code"
+            # END P58 STEP
           done < uptime/repos.txt
           grep ': P' "$work/findings.txt" > "$work/findings-only.txt" || true
           findings=$(wc -l < "$work/findings-only.txt")
           # A P1-P20 finding means the check itself failed, not a rule finding.
           crashed=0
-          if grep -q ": P1-P20 " "$work/findings-only.txt"; then
+          if grep -qE ": (P1-P20|P58) " "$work/findings-only.txt"; then
             crashed=1
           fi
           mkdir -p reports

@@ -62,6 +62,9 @@ jobs:
       - name: Check pytest no-tests skip guard
         run: python3 scripts/check_godot_pytest_skip_guard.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check workflow timing guard
+        run: python3 scripts/check_timing_failure_guard.py . --repo-name KingVacua/pre-push-audit
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 
