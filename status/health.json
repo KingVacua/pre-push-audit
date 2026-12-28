@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-28T02:21:26Z",
+  "changed_at": "2026-12-28T02:43:36Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,42 +10,12 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "uptime",
+        "workflow": "self-check",
         "sha": "a6fe508",
-        "conclusion": "pending",
-        "started_at": "2026-12-28T02:21:18Z"
+        "conclusion": "in_progress",
+        "started_at": "2026-12-28T02:43:19Z"
       },
       "late": [
-        {
-          "workflow": "security alert guard",
-          "file": "alert-guard.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "customer-trial",
-          "file": "customer-trial.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "customers watch",
-          "file": "customers-watch.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "ecosystem report",
-          "file": "ecosystem-report.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
-        {
-          "workflow": "flake ledger",
-          "file": "flake-ledger.yml",
-          "last": null,
-          "reason": "no run on main"
-        },
         {
           "workflow": "learn-causes",
           "file": "learn-causes.yml",
@@ -71,6 +41,18 @@
           "reason": "no run on main"
         },
         {
+          "workflow": "pre-push audit",
+          "file": "pre-push-audit.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
+          "workflow": "red runs audit",
+          "file": "red-runs.yml",
+          "last": null,
+          "reason": "no run on main"
+        },
+        {
           "workflow": "schedule-reliability",
           "file": "schedule-reliability.yml",
           "last": null,
@@ -91,11 +73,6 @@
       ],
       "failed": [
         {
-          "workflow": "pr preflight",
-          "run_id": 52182848880,
-          "conclusion": "failure"
-        },
-        {
           "workflow": "schedule health",
           "run_id": 52153240842,
           "conclusion": "failure"
@@ -103,38 +80,32 @@
       ],
       "healed": [
         {
-          "workflow": "pr preflight",
-          "action": "rerun",
-          "run_id": 52182848880
-        },
-        {
-          "workflow": "security alert guard",
+          "workflow": "learn-causes",
           "action": "dispatch"
         },
         {
-          "workflow": "customer-trial",
+          "workflow": "money summary",
           "action": "dispatch"
         },
         {
-          "workflow": "customers watch",
+          "workflow": "money watchdog",
           "action": "dispatch"
         },
         {
-          "workflow": "ecosystem report",
+          "workflow": "owner dues",
           "action": "dispatch"
         },
         {
-          "workflow": "flake ledger",
+          "workflow": "pre-push audit",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "red runs audit",
           "action": "dispatch"
         }
       ],
-      "skipped": [
-        {
-          "workflow": "-",
-          "reason": "skipped a run with an unreadable workflow path"
-        }
-      ],
-      "checked_at": "2026-12-28T02:21:26Z",
+      "skipped": [],
+      "checked_at": "2026-12-28T02:43:36Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
