@@ -305,6 +305,7 @@ def _report_data(today, entries, guard_lines, summary, change=None):
                 "state": entry["state"],
                 "findings": entry["findings"],
                 "lines": entry["lines"],
+                "unlabeled_issues": entry.get("unlabeled_issues", []),
             }
             for entry in entries
         ],
@@ -548,6 +549,7 @@ def main(argv=None, fetch=None, environ=None):
                         "state": "on",
                         "findings": core.count_findings(facts),
                         "lines": report_lines,
+                        "unlabeled_issues": core.unlabeled_issue_entries(facts),
                     }
                 )
             for line in guard_lines:

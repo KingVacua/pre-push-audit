@@ -340,6 +340,30 @@ class ChangeSinceLastReportTest(unittest.TestCase):
         )
         self.assertEqual(lines[4], "## Change since the last report")
 
+    def test_titled_issue_line_and_old_issue_line_match_the_same_issue(self):
+        earlier = core.finding_items(
+            REPO, ["  issues with no label: #66, #89"]
+        )
+        current = core.finding_items(
+            REPO,
+            [
+                '  issues with no label: #66 "Fix the login button" '
+                "- [open issue #66](https://github.com/owner/repo/issues/66), "
+                "#89 (title was not read) "
+                "- [open issue #89](https://github.com/owner/repo/issues/89)"
+            ],
+        )
+        change = core.compare_findings(earlier, current)
+        self.assertEqual(change["new"], [])
+        self.assertEqual(change["fixed"], [])
+        self.assertEqual(
+            [core.finding_key(item) for item in change["still_open"]],
+            [
+                (REPO, "issue with no label", "#66"),
+                (REPO, "issue with no label", "#89"),
+            ],
+        )
+
     def test_matching_uses_rule_and_target_not_line_position(self):
         with tempfile.TemporaryDirectory() as folder:
             app, settings, reports = self.make_workspace(folder)

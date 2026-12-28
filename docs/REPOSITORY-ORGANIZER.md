@@ -115,6 +115,24 @@ how many were switched off and how many findings were found in total. Each
 repository section shows its host and the plain report lines. The JSON file
 holds the same data.
 
+Each open issue with no label is shown on one line with its number, its title
+and a Markdown link to the issue. For example:
+
+```text
+  issues with no label: #66 "Fix the login button" - [open issue #66](https://github.com/KingVacua/pre-push-audit/issues/66)
+```
+
+The GitHub host reads the title and `html_url` from the open issues list. When
+one issue has no title or no link in that list, the host sends at most one
+`GET` request for that issue. When the title still cannot be read, the line
+says `(title was not read)` with a plain link built from the repository name
+and issue number, and the rest of the report still finishes.
+
+In the JSON file each repository entry has `unlabeled_issues`: one entry for
+each open issue with no label, with `number`, `title` and `url` next to each
+other. The `title` is `null` when it could not be read and `url` is the issue
+link. The `lines` list in the same entry holds the same Markdown report line.
+
 Right after the summary line the report has a part called "Change since the
 last report". It has three lists: new findings, findings fixed since the last
 report, and findings still open. It compares against the newest earlier report
