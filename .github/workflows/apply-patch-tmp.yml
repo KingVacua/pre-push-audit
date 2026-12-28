@@ -18,7 +18,7 @@ jobs:
           text = "".join(open(".github/csg-%d.txt" % i).read() for i in range(4))
           raw = base64.b64decode("".join(text.split()))
           open("/tmp/p.patch", "wb").write(gzip.decompress(raw))
-          subprocess.run(["git", "apply", "/tmp/p.patch"], check=True)
+          subprocess.run(["git", "apply", "--exclude=*__pycache__*", "/tmp/p.patch"], check=True)
           PYCODE
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
