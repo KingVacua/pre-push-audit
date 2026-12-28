@@ -177,7 +177,7 @@
     "KingVacua/pre-push-audit|self-check|2026-12-25": "2026-12-25T23:30:36Z",
     "KingVacua/pre-push-audit|self-check|2026-12-26": "2026-12-26T20:41:12Z",
     "KingVacua/pre-push-audit|self-check|2026-12-27": "2026-12-27T13:50:35Z",
-    "KingVacua/pre-push-audit|self-check|2026-12-28": "2026-12-28T10:59:19Z",
+    "KingVacua/pre-push-audit|self-check|2026-12-28": "2026-12-28T21:27:19Z",
     "KingVacua/pre-push-audit|site payload drift|2026-12-27": "2026-12-27T06:25:27Z",
     "KingVacua/pre-push-audit|stale recycler|2026-12-25": "2026-12-25T13:34:37Z",
     "KingVacua/pre-push-audit|stale recycler|2026-12-26": "2026-12-26T06:08:27Z",
@@ -220,7 +220,7 @@
     "heal|KingVacua/pre-push-audit|.github/workflows/heartbeat.yml": "2026-12-28T20:43:40Z",
     "heal|KingVacua/pre-push-audit|.github/workflows/live-breaks.yml": "2026-12-28T20:43:40Z",
     "heal|KingVacua/pre-push-audit|.github/workflows/pr-preflight.yml": "2026-12-27T13:50:35Z",
-    "heal|KingVacua/pre-push-audit|.github/workflows/self-check.yml": "2026-12-28T10:59:19Z"
+    "heal|KingVacua/pre-push-audit|.github/workflows/self-check.yml": "2026-12-28T21:27:19Z"
   },
   "reruns": {
     "KingVacua/pre-push-audit|flake ledger|51697390424": "2026-12-25T05:11:10Z",
