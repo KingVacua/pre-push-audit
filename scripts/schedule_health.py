@@ -77,6 +77,9 @@ GRACE_MINUTES = 60
 SHORT_GAP_GRACE_MINUTES = 120
 SHORT_GAP_LIMIT_MINUTES = 60
 OBSERVED_GAP_RUNS = 4
+FUTURE_TOLERANCE_MINUTES = 1
+ALLOWLIST_TOP_FIELDS = ("schema_version", "about", "entries")
+ALLOWLIST_ENTRY_FIELDS = ("repo", "workflow", "state", "reason")
 COMMIT_PAGE_LIMIT = 100
 COMMIT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 DEFAULT_ALLOWLIST = os.path.join(HERE, "..", "contract", "schedule-health-allow.json")
@@ -147,6 +150,12 @@ def _is_gated_workflow(text):
     """Return True when the workflow header marks it gated with a named gate."""
     states = [match.group(1).strip().lower() for match in STATE_LINE_RE.finditer(text)]
     return states == ["gated"] and bool(GATE_LINE_RE.search(text))
+
+
+def _is_parked_workflow(text):
+    """Return True when the workflow header marks it deliberately parked."""
+    states = [match.group(1).strip().lower() for match in STATE_LINE_RE.finditer(text)]
+    return states == ["parked"]
 
 
 def _cron_occurrences(cron, start, days, until=None):
@@ -295,7 +304,19 @@ def _workflow_entries(repo, files, read_errors, now):
                 }
             )
             continue
+        triggers = doc.data.get("on") if isinstance(doc.data, dict) else None
+        schedule_trigger = isinstance(triggers, dict) and "schedule" in triggers
         if not schedules:
+            if schedule_trigger:
+                parse_errors.append(
+                    {
+                        "repo": repo,
+                        "file": rel,
+                        "line": int(doc.line(("on", "schedule"), 1)),
+                        "message": "on.schedule has no cron lines",
+                        "schedule": True,
+                    }
+                )
             continue
         crons = []
         bad = None
@@ -323,6 +344,7 @@ def _workflow_entries(repo, files, read_errors, now):
                 "line": int(crons[0]["line"]) if crons else 1,
                 "crons": crons,
                 "gated": _is_gated_workflow(text),
+                "parked": _is_parked_workflow(text),
             }
         )
     return entries, parse_errors
@@ -651,6 +673,11 @@ def classify_runs(
 ):
     """Return one P61 workflow record from its five newest main runs."""
     record = _base_record(entry)
+    now = _normalize_moment(now) if now is not None else dt.datetime.now(dt.timezone.utc)
+    if record["expected_gap_minutes"] <= 0:
+        record["state"] = "UNKNOWN"
+        record["reason"] = "expected gap is missing"
+        return record
     if not isinstance(runs, list):
         record["state"] = "UNKNOWN"
         record["reason"] = "run response is not a list"
@@ -671,8 +698,8 @@ def classify_runs(
             )
             return record
         if first_commit is None:
-            record["state"] = "NEVER RAN"
-            record["reason"] = "no run exists on main"
+            record["state"] = "UNKNOWN"
+            record["reason"] = "cannot read first commit date on main: date is missing"
             return record
         commit_at = _normalize_moment(first_commit)
         if commit_at is None:
@@ -680,6 +707,13 @@ def classify_runs(
             record["reason"] = "cannot read first commit date on main: invalid date"
             return record
         record["first_commit"] = format_time(commit_at)
+        if commit_at > now + dt.timedelta(minutes=FUTURE_TOLERANCE_MINUTES):
+            record["state"] = "UNKNOWN"
+            record["reason"] = (
+                "first commit date on main is in the future (clock skew): %s"
+                % format_time(commit_at)
+            )
+            return record
         try:
             last_scheduled = max(
                 last_scheduled_before(item["cron"], now) for item in entry["crons"]
@@ -711,6 +745,18 @@ def classify_runs(
         record["state"] = "UNKNOWN"
         record["reason"] = "run list has no readable timestamp"
         return record
+    future = [
+        when
+        for when, _conclusion in readable
+        if when > now + dt.timedelta(minutes=FUTURE_TOLERANCE_MINUTES)
+    ]
+    if future:
+        record["state"] = "UNKNOWN"
+        record["reason"] = (
+            "run list has a timestamp in the future (clock skew): %s"
+            % format_time(max(future))
+        )
+        return record
     last_run = readable[0][0]
     successes = [when for when, conclusion in readable if conclusion == "success"]
     last_success = successes[0] if successes else None
@@ -735,37 +781,36 @@ def classify_runs(
         )
         return record
     gap = record["expected_gap_minutes"]
-    effective_gap = max(gap, observed) if gap > 0 else 0
-    if effective_gap > 0:
-        grace = stale_grace_minutes(effective_gap)
-        threshold = stale_threshold_minutes(effective_gap)
-        record["grace_minutes"] = int(grace)
-        record["stale_after_minutes"] = int(threshold)
-        record["stale_after"] = format_duration(threshold)
-        age_minutes = max(0.0, (now - last_run).total_seconds() / 60.0)
-        if age_minutes > threshold:
-            record["state"] = "STALE"
-            if observed > gap:
-                record["reason"] = (
-                    "last run is %s old, older than 2 gaps (cron %s, observed normal gap %s) plus %s grace (%s)"
-                    % (
-                        format_duration(age_minutes),
-                        format_duration(gap),
-                        format_duration(observed),
-                        format_duration(grace),
-                        format_duration(threshold),
-                    )
+    effective_gap = max(gap, observed)
+    grace = stale_grace_minutes(effective_gap)
+    threshold = stale_threshold_minutes(effective_gap)
+    record["grace_minutes"] = int(grace)
+    record["stale_after_minutes"] = int(threshold)
+    record["stale_after"] = format_duration(threshold)
+    age_minutes = max(0.0, (now - last_run).total_seconds() / 60.0)
+    if age_minutes > threshold:
+        record["state"] = "STALE"
+        if observed > gap:
+            record["reason"] = (
+                "last run is %s old, older than 2 gaps (cron %s, observed normal gap %s) plus %s grace (%s)"
+                % (
+                    format_duration(age_minutes),
+                    format_duration(gap),
+                    format_duration(observed),
+                    format_duration(grace),
+                    format_duration(threshold),
                 )
-            else:
-                record["reason"] = (
-                    "last run is %s old, older than 2 expected gaps plus %s grace (%s)"
-                    % (
-                        format_duration(age_minutes),
-                        format_duration(grace),
-                        format_duration(threshold),
-                    )
+            )
+        else:
+            record["reason"] = (
+                "last run is %s old, older than 2 expected gaps plus %s grace (%s)"
+                % (
+                    format_duration(age_minutes),
+                    format_duration(grace),
+                    format_duration(threshold),
                 )
-            return record
+            )
+        return record
     record["state"] = "OK"
     return record
 
@@ -818,15 +863,31 @@ def _scan_entries(entries, now, client):
     return records
 
 
+def _skipped_parked(repo, entries):
+    """Return plain skipped lines for workflows marked parked on purpose."""
+    return [
+        {
+            "repo": repo,
+            "workflow": entry["workflow"],
+            "reason": "workflow is parked (State: parked); not checked for a missed schedule",
+        }
+        for entry in entries
+        if entry.get("parked")
+    ]
+
+
 def _repo_workflows(repo, root, now, client):
     """Discover local workflow schedules for one repo and read their runs."""
     entries, parse_errors = _parse_local_workflows(root, repo, now)
-    records = _scan_entries(entries, now, client)
+    skipped = _skipped_parked(repo, entries)
+    active = [entry for entry in entries if not entry.get("parked")]
+    records = _scan_entries(active, now, client)
     api_errors = sum(1 for record in records if record["state"] == "UNKNOWN")
     return {
         "repo": repo,
         "error": None,
         "parse_errors": parse_errors,
+        "skipped": skipped,
         "workflows": records,
         "api_errors": api_errors,
     }
@@ -866,12 +927,15 @@ def scan_api_repo(repo, client, now=None):
             "api_errors": 1,
         }
     entries, parse_errors = _workflow_entries(repo, files, [], now)
-    records = _scan_entries(entries, now, client)
+    skipped = _skipped_parked(repo, entries)
+    active = [entry for entry in entries if not entry.get("parked")]
+    records = _scan_entries(active, now, client)
     api_errors = sum(1 for record in records if record["state"] == "UNKNOWN")
     return {
         "repo": repo,
         "error": None,
         "parse_errors": parse_errors,
+        "skipped": skipped,
         "workflows": records,
         "api_errors": api_errors,
     }
@@ -910,6 +974,15 @@ def load_allowlist(path):
         )
         return entries, errors
     if isinstance(data, dict):
+        unknown_top = sorted(set(data) - set(ALLOWLIST_TOP_FIELDS))
+        if unknown_top:
+            errors.append(
+                {"message": "allow-list has an unknown field %s" % short_reason(unknown_top[0])}
+            )
+            return entries, errors
+        if "schema_version" in data and data["schema_version"] != 1:
+            errors.append({"message": "allow-list schema_version must be 1"})
+            return entries, errors
         raw_entries = data.get("entries")
         if raw_entries is None:
             errors.append({"message": "allow-list has no entries list"})
@@ -926,12 +999,30 @@ def load_allowlist(path):
                 {"message": "allow-list entry %d must be a JSON object" % index}
             )
             continue
-        repo = str(item.get("repo") or "").strip()
-        workflow = str(item.get("workflow") or "").strip()
-        state = str(item.get("state") or "").strip()
-        reason = str(item.get("reason") or "").strip()
+        unknown = sorted(set(item) - set(ALLOWLIST_ENTRY_FIELDS))
+        if unknown:
+            errors.append(
+                {
+                    "repo": str(item.get("repo") or ""),
+                    "workflow": str(item.get("workflow") or ""),
+                    "state": str(item.get("state") or ""),
+                    "message": "has an unknown field %s" % short_reason(unknown[0]),
+                }
+            )
+            continue
+        raw_fields = {key: item.get(key) for key in ALLOWLIST_ENTRY_FIELDS}
+        missing_type = next(
+            (key for key, value in raw_fields.items() if not isinstance(value, str)),
+            None,
+        )
+        repo = str(raw_fields.get("repo") or "").strip()
+        workflow = str(raw_fields.get("workflow") or "").strip()
+        state = str(raw_fields.get("state") or "").strip()
+        reason = str(raw_fields.get("reason") or "").strip()
         problem = None
-        if not REPO_RE.match(repo):
+        if missing_type is not None:
+            problem = "%s must be a string" % missing_type
+        elif not REPO_RE.match(repo):
             problem = "repo must be owner/name"
         elif not WORKFLOW_RE.match(workflow):
             problem = "workflow must be a path under .github/workflows/ ending in .yml or .yaml"
@@ -1153,6 +1244,16 @@ def plain_lines(report):
     for item in report["repos"]:
         if item.get("error"):
             lines.append("%s: %s API error: %s" % (item["repo"], RULE, item["error"]))
+        for skipped in item.get("skipped") or []:
+            lines.append(
+                "%s: %s skipped %s: %s"
+                % (
+                    item["repo"],
+                    RULE,
+                    skipped.get("workflow", ""),
+                    skipped.get("reason", ""),
+                )
+            )
         for error in item["parse_errors"]:
             lines.append(parse_error_line(error))
         for record in item["workflows"]:
