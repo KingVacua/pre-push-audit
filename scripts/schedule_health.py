@@ -19,8 +19,11 @@ file, cron, expected gap, last run time, last success time and a state:
     UNKNOWN     the API call failed or the response could not be read
 
 Grace is one hour, but never less than two hours for gaps of one hour or
-under. A 15 minute job is STALE only after 2 hours 30 minutes of silence.
-A workflow with no `schedule:` trigger is excluded. A workflow whose cron or
+under. When at least four recent runs exist, the effective gap is the larger
+of the cron gap and the median of their three gaps, so a workflow whose
+scheduler normally fires every few hours is not called STALE between normal
+runs. A 15 minute job with a 15 minute history is STALE only after 2 hours
+30 minutes of silence. A workflow with no `schedule:` trigger is excluded. A workflow whose cron or
 YAML cannot be parsed prints one plain line and does not crash. Known and
 explained quiet jobs listed in `contract/schedule-health-allow.json` are
 hidden from the state counts and the exit code; an allow entry with no reason,
@@ -73,6 +76,7 @@ MAX_RESPONSE_BYTES = 1024 * 1024
 GRACE_MINUTES = 60
 SHORT_GAP_GRACE_MINUTES = 120
 SHORT_GAP_LIMIT_MINUTES = 60
+OBSERVED_GAP_RUNS = 4
 COMMIT_PAGE_LIMIT = 100
 COMMIT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 DEFAULT_ALLOWLIST = os.path.join(HERE, "..", "contract", "schedule-health-allow.json")
@@ -579,6 +583,21 @@ def _records_from_runs(entry, runs):
     return records
 
 
+def observed_gap_minutes(readable):
+    """Return the median gap between the four newest runs, or 0 if too few."""
+    if len(readable) < OBSERVED_GAP_RUNS:
+        return 0
+    whens = [when for when, _conclusion in readable[:OBSERVED_GAP_RUNS]]
+    gaps = sorted(
+        (newer - older).total_seconds() / 60.0
+        for newer, older in zip(whens, whens[1:])
+        if newer > older
+    )
+    if len(gaps) < OBSERVED_GAP_RUNS - 1:
+        return 0
+    return int(gaps[len(gaps) // 2])
+
+
 def _base_record(entry):
     crons = entry["crons"]
     cron_text = "; ".join(item["cron"] for item in crons)
@@ -593,6 +612,8 @@ def _base_record(entry):
         "crons": [item["cron"] for item in crons],
         "expected_gap_minutes": int(gap),
         "expected_gap": format_duration(gap) if gap else "-",
+        "observed_gap_minutes": 0,
+        "observed_gap": "-",
         "grace_minutes": int(grace),
         "stale_after_minutes": int(threshold),
         "stale_after": format_duration(threshold) if threshold else "-",
@@ -697,6 +718,9 @@ def classify_runs(
     record["last_success"] = format_time(last_success)
     record["_last_run_dt"] = last_run
     record["_last_success_dt"] = last_success
+    observed = observed_gap_minutes(readable)
+    record["observed_gap_minutes"] = observed
+    record["observed_gap"] = format_duration(observed) if observed else "-"
     recent = readable[:3]
     if len(recent) >= 3 and all(
         conclusion in FAILED_CONCLUSIONS for _when, conclusion in recent
@@ -711,19 +735,36 @@ def classify_runs(
         )
         return record
     gap = record["expected_gap_minutes"]
-    if gap > 0:
+    effective_gap = max(gap, observed) if gap > 0 else 0
+    if effective_gap > 0:
+        grace = stale_grace_minutes(effective_gap)
+        threshold = stale_threshold_minutes(effective_gap)
+        record["grace_minutes"] = int(grace)
+        record["stale_after_minutes"] = int(threshold)
+        record["stale_after"] = format_duration(threshold)
         age_minutes = max(0.0, (now - last_run).total_seconds() / 60.0)
-        threshold = stale_threshold_minutes(gap)
         if age_minutes > threshold:
             record["state"] = "STALE"
-            record["reason"] = (
-                "last run is %s old, older than 2 expected gaps plus %s grace (%s)"
-                % (
-                    format_duration(age_minutes),
-                    format_duration(stale_grace_minutes(gap)),
-                    format_duration(threshold),
+            if observed > gap:
+                record["reason"] = (
+                    "last run is %s old, older than 2 gaps (cron %s, observed normal gap %s) plus %s grace (%s)"
+                    % (
+                        format_duration(age_minutes),
+                        format_duration(gap),
+                        format_duration(observed),
+                        format_duration(grace),
+                        format_duration(threshold),
+                    )
                 )
-            )
+            else:
+                record["reason"] = (
+                    "last run is %s old, older than 2 expected gaps plus %s grace (%s)"
+                    % (
+                        format_duration(age_minutes),
+                        format_duration(grace),
+                        format_duration(threshold),
+                    )
+                )
             return record
     record["state"] = "OK"
     return record

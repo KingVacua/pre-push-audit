@@ -3090,3 +3090,63 @@ Guard: manual - `scripts/red_runs.py` matches the overlong STATUS.md line; wrap 
 Prevention (K-157): keep every `docs/STATUS.md` line at or under 2000 characters; after status or panel changes run `python scripts/doc_truth_check.py` and `python scripts/canon_live_check.py --canon ../canon` before push.
 
 Status: closed.
+
+## 2026-12-28 - weekly audit treated real P58 findings as a crashed check (K-158) - pre-push-audit
+
+Seen: 2026-12-28
+
+Symptom: the weekly-audit run 52271024908 failed at step 8 with `A P1-P20 check did not run in this audit.` even though steps 3 to 7 succeeded and the audit had real findings.
+
+Cause (K-158): the crash guard used `grep -qE ": (P1-P20|P58) "` on `findings-only.txt`, which matched every real P58 finding such as `KingVacua/Orca/tests/...: P58 ...`, set `crashed=1`, and failed the run. The crash marker is only the line `: P58 the check did not run (exit N)`.
+
+Evidence: job log for run 52271024908, job 161647808593, step 3 shows real P58 findings for ApollyonCore, Helios, Orca, VacuaInterval-GraphicNovel and vacua-site, with no `P58 the check did not run` line and no P1-P20 crash line; step 8 then failed with `A P1-P20 check did not run in this audit.` The workflow line was `if grep -qE ": (P1-P20|P58) " "$work/findings-only.txt"; then`.
+
+Fixed by: narrowed the crash guard in `.github/workflows/weekly-audit.yml` to `if grep -qE ": (P1-P20|P58) the check did not run " "$work/findings-only.txt"; then`, so only the real crash marker sets `crashed=1`. Added `tests/test_check_all.py::WeeklyStepTest::test_a_real_p58_finding_is_not_a_crash_but_a_p58_crash_is`, which extracts the exact guard pattern and proves a real P58 finding does not match while P1-P20 and P58 `the check did not run` lines do.
+
+Did not work: weakening step 8 or removing P58 crash detection would hide a P58 check that actually failed to run; matching only `: P58 ` treated all normal P58 findings as crashes.
+
+Guard: manual - `tests/test_check_all.py::WeeklyStepTest::test_a_real_p58_finding_is_not_a_crash_but_a_p58_crash_is` locks the exact crash marker pattern; keep the crash guard matching `the check did not run`, not a rule name alone.
+
+Prevention (K-158): a crash marker is a sentence a workflow writes itself, not any finding from a rule. Match `: P1-P20 the check did not run ` or `: P58 the check did not run `, and test both a real finding and a real crash after changing the weekly workflow.
+
+Status: closed.
+
+## 2026-12-28 - schedule health called normal GitHub scheduler gaps STALE (K-159) - pre-push-audit
+
+Seen: 2026-12-28
+
+Symptom: schedule health run 52271016054 failed with 6 STALE workflows and exited 1 at 09:58 UTC, while every one of the 6 had recent successful runs and no API errors.
+
+Cause (K-159): P61 compared the last run age only with the cron gap (2 expected gaps plus fixed grace), but GitHub Actions runs these 15 minute and 30 minute schedules every 2 to 4 hours in normal operation. The fixed 2 hour grace was below the observed normal cadence, so all six quiet-for-2-to-4-hours workflows were reported STALE.
+
+Evidence: run 52271016054 job 161647790118 step 3 printed `77 scheduled workflows across 18 repositories: 71 OK, 6 STALE, 0 FAILING, 0 NEVER RAN, 0 UNKNOWN, 0 parse errors, 0 API errors.` and `Allow-list hid 0 workflows.` The six STALE lines had ages 2h56m to 3h53m with thresholds 2h30m (15 minute crons) and 3h (30 minute crons). Their newest runs were at 06:05Z to 07:02Z and were alternating `schedule` and `workflow_dispatch` successes about every 2 to 4 hours; historical gaps over 50 runs had a median of about 2 to 2.6 hours and a p90 of about 4 to 4.8 hours.
+
+Fixed by: kept the grace constants (1 hour, 2 hours for gaps of 1 hour or under) and the empty allow-list, and changed `scripts/schedule_health.py` to record `observed_gap_minutes` from the median of the three gaps between the four newest readable runs when at least four runs exist. The effective gap is the larger of the cron gap and the observed gap, and the stale threshold, grace and JSON fields use that effective gap. A dead workflow whose normal history is 15 minutes still fails after 2 hours 30 minutes, while a workflow whose normal history is about 2.6 hours is not called STALE between its normal runs. Added `tests/test_schedule_health.py::ScheduleHealthTest::test_observed_scheduler_cadence_prevents_false_stale` and updated the P61 docs and README rows; the shipped allow-list stays empty and the pinned grace-window test stays unchanged.
+
+Did not work: widening the fixed grace again or adding the six workflows to `contract/schedule-health-allow.json` would hide a truly dead schedule later; keeping the cron-only threshold repeated the same false STALE that K-80 had already tried to fix with a fixed grace.
+
+Guard: manual - `tests/test_schedule_health.py` pins the grace constants, the empty allow-list and the observed-cadence regression; keep the effective gap from observed runs instead of widening the fixed grace.
+
+Prevention (K-159): when a scheduled workflow's real cadence is slower than its cron because of GitHub scheduler delay, compare the last run with its recent observed cadence as well as the cron gap. Do not widen fixed grace constants or add allow-list entries to hide a healthy workflow; prove a dead workflow still turns STALE with the new boundary.
+
+Status: closed.
+
+## 2026-12-28 - self-check dispatched runs that already existed outside its 30-run window (K-160) - pre-push-audit
+
+Seen: 2026-12-28
+
+Symptom: pre-push-audit self-check at 09:57:56Z reported `last: null, reason: "no run on main"` for several scheduled workflows and dispatched `weekly-audit`, `schedule health`, `repository organizer report`, `schedule-reliability` and `stale recycler` in the same minute, though those workflows already had runs on main.
+
+Cause (K-160): self-check assessed workflows from one repo-wide call, `/repos/<repo>/actions/runs?branch=main&per_page=30`. That newest-30 list fills with high-frequency runs, so older weekly and daily workflow runs fall outside it and look absent. The assess step then marks them `no run on main` and `heal` dispatches them by hand, which is why both failed workflows started at the same minute.
+
+Evidence: `status/health.json` on the status branch shows the 09:57:56Z pre-push-audit self-check entry with `last: null, reason: "no run on main"` and dispatches for those workflows, and the two failed runs 52271024908 and 52271016054 both have event `workflow_dispatch` by `github-actions[bot]` at 09:58 UTC. The self-check script had the single global query at `_run_locked`.
+
+Fixed by: added `fill_missing_main_runs` in `.github/self-check/self_check.py` and `scripts/self_check.py`; after the repo-wide list it makes one bounded per-workflow list-runs call on `main` (`per_page=5`) only for scheduled workflows missing from that list, then merges and sorts the runs by time before `assess`. A workflow with a recent run is no longer dispatched, while a workflow whose fetched newest run is really quiet still is. Added `tests/test_self_check.py::RunTest::test_a_workflow_missed_by_the_repo_wide_window_is_not_dispatched` and `test_a_quiet_workflow_outside_the_window_is_still_dispatched`.
+
+Did not work: enlarging the single repo-wide list still drops older workflows on a busy repository, and removing the dispatch path would stop real missed schedules from healing.
+
+Guard: manual - `tests/test_self_check.py::RunTest::test_a_workflow_missed_by_the_repo_wide_window_is_not_dispatched` and `test_a_quiet_workflow_outside_the_window_is_still_dispatched` lock the per-workflow fill behavior; keep both self-check script copies identical.
+
+Prevention (K-160): never treat absence from a repo-wide newest-runs page as proof a workflow never ran. Query each missing scheduled workflow by file with a small bounded page, and prove both "already ran, do not dispatch" and "really quiet, still dispatch" in tests.
+
+Status: closed.

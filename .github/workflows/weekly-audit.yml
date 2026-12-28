@@ -89,7 +89,7 @@ jobs:
           findings=$(wc -l < "$work/findings-only.txt")
           # A P1-P20 finding means the check itself failed, not a rule finding.
           crashed=0
-          if grep -qE ": (P1-P20|P58) " "$work/findings-only.txt"; then
+          if grep -qE ": (P1-P20|P58) the check did not run " "$work/findings-only.txt"; then
             crashed=1
           fi
           mkdir -p reports
