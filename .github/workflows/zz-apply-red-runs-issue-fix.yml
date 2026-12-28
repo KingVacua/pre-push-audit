@@ -1,0 +1,28 @@
+# Purpose: Apply the red-runs issue API error patch.
+# State: live
+name: zz-apply-red-runs-issue-fix
+on:
+  push:
+    branches: [fix/red-runs-issue-api-errors]
+permissions:
+  contents: write
+concurrency:
+  group: apply-red-runs-issue-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Apply patch and remove temp payload
+        run: |
+          set -euo pipefail
+          git config user.name KingVacua
+          git config user.email KingVacua@users.noreply.github.com
+          base64 -d .tmp-job2b/part-00 | gzip -dc | git apply --index
+          git rm -q -r .tmp-job2b
+          git commit -q -m "Make failed issue API calls exit nonzero and cap issue body length"
+          git push origin HEAD:fix/red-runs-issue-api-errors
