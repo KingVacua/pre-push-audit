@@ -3150,3 +3150,23 @@ Guard: manual - `tests/test_self_check.py::RunTest::test_a_workflow_missed_by_th
 Prevention (K-160): never treat absence from a repo-wide newest-runs page as proof a workflow never ran. Query each missing scheduled workflow by file with a small bounded page, and prove both "already ran, do not dispatch" and "really quiet, still dispatch" in tests.
 
 Status: closed.
+
+## 2026-12-28 - automations ci failed after shared self-check sync (K-161) - automations
+
+Seen: 2026-12-28
+
+Symptom: `main` run 52305236084 of workflow `ci` failed at 13:30:15Z in job `test` step `Run tests` after PR #58 synced the shared self-check scripts from canonical.
+
+Cause (K-161): PR #58 updated `.github/self-check/heal_missed_schedules.py` to the canonical expected-gap rule (`gap = workflow["period_minutes"]; if age <= gap:`) and kept the legacy threshold, but `tests/scheduler.test.mjs` still pinned the old exact line `age <= 2 * workflow["period_minutes"]`. The synced copy was right; the repo test checked old bytes instead of the rule.
+
+Evidence: run 52305236084 job `test` failed at step 4 `Run tests`; `npm test` locally failed `tests/scheduler.test.mjs` test `catch-up rules stay in the self-check scheduler scripts` with `AssertionError [ERR_ASSERTION]: heal staleness threshold was removed`, expected `/age <= 2 \* workflow\["period_minutes"\]/`. The Python suite ran 24 tests OK, and `events` and `self-check template` passed on the same head.
+
+Fixed by: changed the `tests/scheduler.test.mjs` assertion to check the expected-gap rule and the legacy threshold by rule, not exact old bytes, and added a test that the healer skips inside the expected gap before dispatch. The carrier-sync check for this class is to run the target repo's full test command on the sync branch before merge. No check was weakened, no skip was added, and other workflows were left alone.
+
+Did not work: no separate failed attempt was recorded; retrying the same sync without running the target repo's tests on the sync branch repeats the same red.
+
+Guard: manual - `tests/scheduler.test.mjs` guards the catch-up rules and the expected-gap skip order; automations `ci` runs `npm test` on every pull request and push.
+
+Prevention (K-161): before a carrier sync merges a shared file into a repo, run that repo's full CI test command on the sync branch (for automations, `npm test`, including both Node and Python tests) and merge only when every job passes; then check the newest `main` run after merge. Never merge on shared-drift checks alone.
+
+Status: closed.
