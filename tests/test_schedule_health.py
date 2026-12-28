@@ -196,6 +196,43 @@ class ScheduleHealthTest(unittest.TestCase):
         self.assertEqual(schedule_health.stale_grace_minutes(1440), 60)
         self.assertEqual(schedule_health.stale_threshold_minutes(1440), 2940)
 
+    def test_observed_scheduler_cadence_prevents_false_stale(self):
+        now = schedule_health.parse_time("2026-12-28T09:58:00Z")
+        text = (
+            "name: fixture\non:\n  schedule:\n    - cron: \"*/15 * * * *\"\n"
+            "jobs:\n  run:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+            "    steps:\n      - run: echo ok\n"
+        )
+        entries, errors = schedule_health._workflow_entries(
+            "KingVacua/Fixture",
+            {".github/workflows/frequent.yml": text.encode("utf-8")},
+            [],
+            now,
+        )
+        self.assertEqual(errors, [])
+        entry = entries[0]
+        runs = self.run_list(
+            ("2026-12-28T06:05:00Z", "success"),
+            ("2026-12-28T02:42:26Z", "success"),
+            ("2026-12-28T00:04:14Z", "success"),
+            ("2026-12-28T00:03:38Z", "success"),
+            ("2026-12-27T22:47:39Z", "success"),
+        )
+        record = schedule_health.classify_runs(entry, runs, now)
+        self.assertEqual(record["observed_gap_minutes"], 158)
+        self.assertEqual(record["stale_after_minutes"], 376)
+        self.assertEqual(record["state"], "OK")
+        dead_runs = self.run_list(
+            ("2026-12-28T07:00:00Z", "success"),
+            ("2026-12-28T06:45:00Z", "success"),
+            ("2026-12-28T06:30:00Z", "success"),
+            ("2026-12-28T06:15:00Z", "success"),
+            ("2026-12-28T06:00:00Z", "success"),
+        )
+        dead = schedule_health.classify_runs(entry, dead_runs, now)
+        self.assertEqual(dead["observed_gap_minutes"], 15)
+        self.assertEqual(dead["state"], "STALE")
+
     def gated_entry(self, state="gated", gate=True):
         header = "# Purpose: Fixture workflow for schedule health.\n# State: %s\n" % state
         if gate:

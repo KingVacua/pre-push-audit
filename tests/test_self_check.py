@@ -11,6 +11,7 @@ import tempfile
 import textwrap
 import unittest
 import urllib.error
+import urllib.parse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,10 +31,11 @@ class FakeClient:
     """Records every call, and answers like the API would."""
 
     def __init__(self, runs=None, workflows=None, fail_dispatch=False, fail_rerun=False, fail_enable=False,
-                 dispatch_error=None, enable_limit_after=None):
+                 dispatch_error=None, enable_limit_after=None, workflow_runs=None):
         self.calls = []
         self.runs = runs or []
         self.workflows = workflows or []
+        self.workflow_runs = workflow_runs or {}
         self.fail_dispatch = fail_dispatch
         self.fail_rerun = fail_rerun
         self.fail_enable = fail_enable
@@ -44,6 +46,14 @@ class FakeClient:
         self.calls.append(("GET", path))
         if path.startswith("/repos/%s/actions/runs" % REPO):
             return {"workflow_runs": self.runs}
+        if (
+            path.startswith("/repos/%s/actions/workflows/" % REPO)
+            and path.split("?")[0].endswith("/runs")
+        ):
+            file_name = urllib.parse.unquote(
+                path.split("/actions/workflows/", 1)[1].split("?")[0].rsplit("/runs", 1)[0]
+            )
+            return {"workflow_runs": self.workflow_runs.get(file_name, [])}
         if path.startswith("/repos/%s/actions/workflows" % REPO):
             return {"workflows": self.workflows}
         return None
@@ -325,6 +335,28 @@ class RunTest(unittest.TestCase):
         self.assertEqual(payload["repo"], REPO)
         self.assertEqual(len(payload["repos"]), 1)
         self.assertEqual(payload["repos"][0]["healed"][0]["action"], "rerun")
+
+    def test_a_workflow_missed_by_the_repo_wide_window_is_not_dispatched(self):
+        client = FakeClient(runs=[], workflow_runs={"heartbeat.yml": [run()]})
+        self.assertEqual(self_check.run(self.args(), now=NOW, client=client), 0)
+        self.assertIn(
+            (
+                "GET",
+                "/repos/%s/actions/workflows/heartbeat.yml/runs?branch=main&per_page=5" % REPO,
+            ),
+            client.calls,
+        )
+        self.assertFalse([call for call in client.calls if call[0] == "POST"])
+
+    def test_a_quiet_workflow_outside_the_window_is_still_dispatched(self):
+        client = FakeClient(
+            runs=[], workflow_runs={"heartbeat.yml": [run(minutes_ago=1000)]}
+        )
+        self.assertEqual(self_check.run(self.args(), now=NOW, client=client), 0)
+        self.assertEqual(
+            [call for call in client.calls if call[0] == "POST"],
+            [("POST", "/repos/%s/actions/workflows/heartbeat.yml/dispatches" % REPO)],
+        )
 
     def test_a_404_for_enable_is_written_as_skipped(self):
         client = FakeClient(runs=[run()], workflows=[{

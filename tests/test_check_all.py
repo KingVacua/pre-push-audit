@@ -363,6 +363,28 @@ class WeeklyStepTest(unittest.TestCase):
         self.assertIn("P2 ", self.findings())
         self.assertNotIn("P1-P20", self.findings())
 
+    def test_a_real_p58_finding_is_not_a_crash_but_a_p58_crash_is(self):
+        with open(WEEKLY, encoding="utf-8") as handle:
+            text = handle.read()
+        match = re.search(r'if grep -qE "([^"]+)" "\$work/findings-only\.txt"; then', text)
+        self.assertIsNotNone(match)
+        pattern = match.group(1)
+
+        def matches(line):
+            return subprocess.run(
+                ["grep", "-qE", pattern], input=line, text=True, capture_output=True
+            ).returncode == 0
+
+        self.assertFalse(
+            matches("KingVacua/Orca/tests/test_time.py:12: P58 wall-clock measurement uses time.monotonic")
+        )
+        self.assertTrue(
+            matches("KingVacua/Orca:1: P58 the check did not run (exit 1). A run that fails is not a clean run.")
+        )
+        self.assertTrue(
+            matches("KingVacua/Orca:1: P1-P20 the check did not run (exit 1). A run that fails is not a clean run.")
+        )
+
     def test_a_broken_check_is_not_a_clean_run(self):
         broken = {
             "an error at import": ("raise RuntimeError('boom')\n", "RuntimeError"),
