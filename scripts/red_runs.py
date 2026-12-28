@@ -363,7 +363,6 @@ class Budget:
         self.request_cap = request_cap
         self.quota_floor = quota_floor
         self.used = 0
-        self.remaining = None
         self.active = True
         self.stopped = False
         self.stop_reason = ""
@@ -373,17 +372,13 @@ class Budget:
             return
         if self.used >= self.request_cap:
             self.stop("request cap reached (%d requests)" % self.request_cap)
-        if self.remaining is not None and self.remaining < self.quota_floor:
-            self.stop("remaining quota is below floor %d" % self.quota_floor)
 
     def finish_request(self, remaining=None):
         if not self.active:
             return
         self.used += 1
-        if remaining is not None:
-            self.remaining = remaining
-            if self.remaining < self.quota_floor:
-                self.stop("remaining quota is below floor %d" % self.quota_floor)
+        if remaining is not None and remaining < self.quota_floor:
+            self.stop("remaining quota is below floor %d" % self.quota_floor)
         if self.used >= self.request_cap:
             self.stop("request cap reached (%d requests)" % self.request_cap)
 
