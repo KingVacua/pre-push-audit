@@ -176,6 +176,89 @@ class RedRunsTest(unittest.TestCase):
             [],
         )
 
+    def test_non_rate_limit_api_error_is_incomplete_and_never_clean(self):
+        folder = self.path("api_error")
+        os.makedirs(os.path.join(folder, "runs"))
+        with open(os.path.join(folder, "repos.txt"), "w", encoding="utf-8") as handle:
+            handle.write("KingVacua/Broken\n")
+        with open(
+            os.path.join(folder, "runs", "KingVacua__Broken.json"),
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            json.dump(
+                {
+                    "repo": "KingVacua/Broken",
+                    "api_error": {"code": 500, "message": "Server Error"},
+                },
+                handle,
+            )
+        md_path = self.path("api.md")
+        json_path = self.path("api.json")
+        client = red_runs.FixtureClient(folder)
+        code, out, err = run_fixture(
+            folder, ["--write", md_path, "--json", json_path], client=client
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("HTTP 500", err)
+        self.assertIn("KingVacua/Broken", err)
+        self.assertNotIn("No findings.", out)
+        self.assertNotIn("Traceback", out + err)
+        with open(json_path, encoding="utf-8") as handle:
+            report = json.load(handle)
+        self.assertEqual(report["skipped_repos"][0]["repo"], "KingVacua/Broken")
+        self.assertEqual(report["api_errors"], [])
+        with open(md_path, encoding="utf-8") as handle:
+            markdown = handle.read()
+        self.assertNotIn("No findings.", markdown)
+
+    def test_failed_job_log_api_call_is_its_own_error_and_exits_nonzero(self):
+        folder = self.path("log_error")
+        os.makedirs(os.path.join(folder, "runs"))
+        with open(os.path.join(folder, "repos.txt"), "w", encoding="utf-8") as handle:
+            handle.write("KingVacua/LogBroken\n")
+        with open(
+            os.path.join(folder, "runs", "KingVacua__LogBroken.json"),
+            "w",
+            encoding="utf-8",
+        ) as handle:
+            json.dump(
+                {
+                    "repo": "KingVacua/LogBroken",
+                    "main_head": "a" * 40,
+                    "runs": [
+                        {
+                            "id": 7101,
+                            "name": "ci",
+                            "path": ".github/workflows/ci.yml",
+                            "event": "push",
+                            "head_branch": "work",
+                            "head_sha": "b" * 40,
+                            "status": "completed",
+                            "conclusion": "failure",
+                            "created_at": "2026-12-16T10:00:00Z",
+                            "html_url": "https://github.com/KingVacua/LogBroken/actions/runs/7101",
+                        }
+                    ],
+                    "jobs": {
+                        "7101": [
+                            {"id": 9101, "name": "checks", "conclusion": "failure"}
+                        ]
+                    },
+                    "logs": {},
+                },
+                handle,
+            )
+        json_path = self.path("logerror.json")
+        code, out, err = run_fixture(folder, ["--json", json_path])
+        self.assertEqual(code, 1)
+        self.assertIn("red runs audit incomplete", err)
+        self.assertIn("HTTP 404", err)
+        self.assertNotIn("No findings.", out)
+        with open(json_path, encoding="utf-8") as handle:
+            report = json.load(handle)
+        self.assertEqual(report["api_errors"][0]["repo"], "KingVacua/LogBroken")
+
     def test_new_unknown_group_opens_one_issue_for_kingvacua_with_marker(self):
         md_path = "reports/red-runs.md"
         client = red_runs.FixtureClient(os.path.join(FIXTURES, "new_cause"))
