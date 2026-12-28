@@ -20,20 +20,14 @@ jobs:
       - name: Apply patch and remove temp files
         run: |
           set -euo pipefail
-          if [ ! -f .tmp-budget/part-02 ]; then
-            echo "waiting for all patch parts"
+          if [ ! -f .tmp-budget2/c19 ]; then
+            echo "waiting for all patch chunks"
             exit 0
           fi
           git config user.name KingVacua
           git config user.email KingVacua@users.noreply.github.com
-          for f in .tmp-budget/part-*; do tr -d '\n' < "$f"; done > /tmp/red-runs-budget.b64
-          python3 - <<'PY'
-          path = "/tmp/red-runs-budget.b64"
-          text = open(path, encoding="utf-8").read()
-          text = text.replace("AalbnuUG", "AalbuUG").replace("tmnzndar", "tmnzdqr")
-          open(path, "w", encoding="utf-8").write(text)
-          PY
-          base64 -d < /tmp/red-runs-budget.b64 | gzip -dc | git apply --index
-          git rm -q -r .tmp-budget .github/workflows/zz-apply-red-runs-budget-patch.yml
+          for f in .tmp-budget2/c*; do tr -d '\n' < "$f"; done > /tmp/red-runs-budget2.b64
+          base64 -d < /tmp/red-runs-budget2.b64 | gzip -dc | git apply --index
+          git rm -q -r .tmp-budget .tmp-budget2 .github/workflows/zz-apply-red-runs-budget-patch.yml
           git commit -q -m "Budget red-runs API calls and stop wasting jobs reads"
           git push origin HEAD:fix/red-runs-api-budget
