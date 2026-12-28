@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-27T22:37:38Z",
+  "changed_at": "2026-12-28T02:21:26Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,10 +10,10 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "live breaks",
+        "workflow": "uptime",
         "sha": "a6fe508",
-        "conclusion": "queued",
-        "started_at": "2026-12-27T22:37:31Z"
+        "conclusion": "pending",
+        "started_at": "2026-12-28T02:21:18Z"
       },
       "late": [
         {
@@ -91,19 +91,50 @@
       ],
       "failed": [
         {
+          "workflow": "pr preflight",
+          "run_id": 52182848880,
+          "conclusion": "failure"
+        },
+        {
           "workflow": "schedule health",
           "run_id": 52153240842,
           "conclusion": "failure"
         }
       ],
-      "healed": [],
+      "healed": [
+        {
+          "workflow": "pr preflight",
+          "action": "rerun",
+          "run_id": 52182848880
+        },
+        {
+          "workflow": "security alert guard",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "customer-trial",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "customers watch",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "ecosystem report",
+          "action": "dispatch"
+        },
+        {
+          "workflow": "flake ledger",
+          "action": "dispatch"
+        }
+      ],
       "skipped": [
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-27T22:37:38Z",
+      "checked_at": "2026-12-28T02:21:26Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
