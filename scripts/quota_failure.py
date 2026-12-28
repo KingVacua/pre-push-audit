@@ -26,6 +26,7 @@ import zipfile
 import report_safety as safety
 
 FAILED_CONCLUSIONS = {"failure", "timed_out", "startup_failure"}
+JOB_CONCLUSIONS = {"failure", "timed_out", "cancelled"}
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TIMESTAMP_PREFIX_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*"
@@ -74,6 +75,31 @@ TEST_BUILD_LINE_RE = re.compile(
     r"|^\s*(?:FAILED|FAIL|ERROR)\s+"
     r")"
 )
+
+
+class BudgetStop(Exception):
+    """The audit reached its API request budget and stops collecting runs."""
+
+
+def jobs_data(client, repo, run_id):
+    """Read one run's jobs once per report, keyed by repo and run id."""
+    cache = getattr(client, "_red_runs_jobs_cache", None)
+    if not isinstance(cache, dict):
+        cache = {}
+        try:
+            setattr(client, "_red_runs_jobs_cache", cache)
+        except Exception:  # noqa: BLE001 - a read-only client simply skips the cache
+            pass
+    key = (repo, str(run_id))
+    if isinstance(cache, dict) and key in cache:
+        return cache[key]
+    data = client.get(
+        "/repos/%s/actions/runs/%s/jobs?%s"
+        % (repo, run_id, "filter=latest&per_page=100")
+    )
+    if isinstance(cache, dict):
+        cache[key] = data
+    return data
 
 
 def clean_log_line(line):
@@ -152,6 +178,9 @@ def classify_run(client, repo, run):
     """
     if not isinstance(run, dict):
         return False, ""
+    conclusion = str(run.get("conclusion") or "").lower()
+    if conclusion and conclusion not in JOB_CONCLUSIONS:
+        return False, ""
     run_id = run.get("id")
     if run_id is None:
         return False, ""
@@ -164,9 +193,9 @@ def classify_run(client, repo, run):
     if not callable(download):
         return False, ""
     try:
-        data = client.get(
-            "/repos/%s/actions/runs/%s/jobs?per_page=100" % (repo, run_id)
-        )
+        data = jobs_data(client, repo, run_id)
+    except BudgetStop:
+        raise
     except Exception:  # noqa: BLE001 - unreadable jobs stay a real failure
         return False, ""
     jobs = data.get("jobs") if isinstance(data, dict) else None
@@ -203,6 +232,8 @@ def classify_run(client, repo, run):
             raw = download(
                 "/repos/%s/actions/jobs/%s/logs" % (repo, str(job_id).strip())
             )
+        except BudgetStop:
+            raise
         except Exception:  # noqa: BLE001 - unreadable log stays a real failure
             return False, ""
         line = quota_line(decode_log(raw))

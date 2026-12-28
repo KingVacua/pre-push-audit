@@ -27,6 +27,12 @@ with no known cause open one issue titled `Red runs audit: <YYYY-MM-DD>`,
 assigned to KingVacua, with marker `red-runs-audit:<date>` alone on a line so a
 rerun does not duplicate. A clean run opens nothing and prints `No findings.`.
 
+The audit reads its request budget from `config/red-runs-budget.json`. It stops
+collecting runs at the request cap or when `X-RateLimit-Remaining` falls under
+the quota floor, then writes the report it has and prints the number of runs
+skipped for quota. It reads `/jobs` only for failed, timed_out or cancelled
+runs, and only once per run in a report.
+
 A GitHub API rate-limit answer gets one retry, then one clear stop message, no
 traceback, and no report file. Reports are written atomically.
 
@@ -63,6 +69,8 @@ DEFAULT_TARGET_REPO = "KingVacua/pre-push-audit"
 DEFAULT_ASSIGNEE = "KingVacua"
 API = "https://api.github.com"
 SCOPE_CONCLUSIONS = ("failure", "timed_out")
+JOB_CONCLUSIONS = ("failure", "timed_out", "cancelled")
+DEFAULT_BUDGET_CONFIG = os.path.join(HERE, "..", "config", "red-runs-budget.json")
 TOKEN_ENVS = ("GH_TOKEN", "GITHUB_TOKEN")
 REPO_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 APPROVAL_RE = re.compile(
@@ -341,6 +349,60 @@ class RateLimitError(ApiError):
         self.retry_after = retry_after
 
 
+BudgetStop = quota_failure.BudgetStop
+
+
+class Budget:
+    """Request cap and quota floor loaded from config/red-runs-budget.json."""
+
+    def __init__(self, request_cap, quota_floor):
+        if isinstance(request_cap, bool) or not isinstance(request_cap, int) or request_cap <= 0:
+            raise ValueError("request_cap must be a positive whole number.")
+        if isinstance(quota_floor, bool) or not isinstance(quota_floor, int) or quota_floor < 0:
+            raise ValueError("quota_floor must be a whole number of zero or more.")
+        self.request_cap = request_cap
+        self.quota_floor = quota_floor
+        self.used = 0
+        self.remaining = None
+        self.active = True
+        self.stopped = False
+        self.stop_reason = ""
+
+    def start_request(self):
+        if not self.active:
+            return
+        if self.used >= self.request_cap:
+            self.stop("request cap reached (%d requests)" % self.request_cap)
+        if self.remaining is not None and self.remaining < self.quota_floor:
+            self.stop(
+                "remaining quota %d is below floor %d"
+                % (self.remaining, self.quota_floor)
+            )
+
+    def finish_request(self, remaining=None):
+        if not self.active:
+            return
+        self.used += 1
+        if remaining is not None:
+            self.remaining = remaining
+            if self.remaining < self.quota_floor:
+                self.stop(
+                    "remaining quota %d is below floor %d"
+                    % (self.remaining, self.quota_floor)
+                )
+        if self.used >= self.request_cap:
+            self.stop("request cap reached (%d requests)" % self.request_cap)
+
+    def stop(self, reason):
+        self.active = False
+        self.stopped = True
+        self.stop_reason = reason
+        raise BudgetStop(reason)
+
+    def close(self):
+        self.active = False
+
+
 class UsageError(Exception):
     """An argument error that the CLI prints as one plain Error: line."""
 
@@ -371,6 +433,34 @@ def _github_token():
         if token:
             return token
     return ""
+
+
+def _remaining_from_headers(headers):
+    if not headers:
+        return None
+    raw = headers.get("X-RateLimit-Remaining")
+    if raw is None and hasattr(headers, "items"):
+        for key, value in headers.items():
+            if str(key).lower() == "x-ratelimit-remaining":
+                raw = value
+                break
+    if raw is None:
+        return None
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return value if value >= 0 else None
+
+
+def load_budget_config(path):
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    if not isinstance(data, dict):
+        raise ValueError("budget config must be a JSON object.")
+    request_cap = data.get("request_cap", data.get("max_requests"))
+    quota_floor = data.get("quota_floor", data.get("remaining_floor"))
+    return Budget(request_cap, quota_floor)
 
 
 def _scalar_text(value):
@@ -514,6 +604,7 @@ class Client:
         self.opener = opener or urllib.request.urlopen
         self._json_cache = {}
         self._raw_cache = {}
+        self._red_runs_budget = None
 
     def _headers(self, accept="application/vnd.github+json"):
         headers = {
@@ -534,9 +625,13 @@ class Client:
         request = urllib.request.Request(
             self.base + path, data=data, headers=headers, method=method
         )
+        budget = getattr(self, "_red_runs_budget", None)
+        if budget is not None:
+            budget.start_request()
         try:
             with self.opener(request, timeout=30) as response:
                 body = response.read()
+                remaining = _remaining_from_headers(getattr(response, "headers", None))
         except urllib.error.HTTPError as error:
             rate_hit, detail = _rate_limit_from_http(error, path)
             if rate_hit:
@@ -558,6 +653,8 @@ class Client:
                 "network error on %s %s: %s"
                 % (method, path.split("?", 1)[0], getattr(error, "reason", error))
             ) from error
+        if budget is not None:
+            budget.finish_request(remaining)
         if raw:
             return body
         try:
@@ -578,10 +675,15 @@ class Client:
         url = self.base + path
         request = urllib.request.Request(url, headers=self._headers(), method="GET")
         opener = urllib.request.build_opener(_NoRedirect())
+        budget = getattr(self, "_red_runs_budget", None)
+        if budget is not None:
+            budget.start_request()
         try:
             with opener.open(request, timeout=60) as response:
                 body = response.read()
+                remaining = _remaining_from_headers(getattr(response, "headers", None))
         except urllib.error.HTTPError as error:
+            remaining = _remaining_from_headers(error.headers)
             location = (error.headers or {}).get("Location")
             if error.code in (301, 302, 303, 307, 308) and location:
                 target = urllib.parse.urljoin(url, location)
@@ -603,6 +705,8 @@ class Client:
                     raise ApiError(
                         "job log download failed: %s" % _one_line(redirect_error)
                     ) from redirect_error
+                if budget is not None:
+                    budget.finish_request(remaining)
                 self._raw_cache[path] = body
                 return body
             rate_hit, detail = _rate_limit_from_http(error, path)
@@ -617,6 +721,8 @@ class Client:
             raise
         except Exception as error:  # noqa: BLE001
             raise ApiError("%s: %s" % (type(error).__name__, _one_line(error))) from error
+        if budget is not None:
+            budget.finish_request(remaining)
         self._raw_cache[path] = body
         return body
 
@@ -753,6 +859,9 @@ class FixtureClient:
         self.rate_limit_attempts = 0
         self.api_error_repos = set()
         self.target_repo = DEFAULT_TARGET_REPO
+        self._red_runs_budget = None
+        self.rate_limit_remaining = None
+        self.rate_limit_remaining_sequence = []
         if os.path.isdir(self.runs_dir):
             names = sorted(os.listdir(self.runs_dir))
         else:
@@ -845,7 +954,29 @@ class FixtureClient:
         query = urllib.parse.parse_qs(parsed.query)
         return match.group(1), match.group(2) or "", query
 
+    def _budget_before(self):
+        budget = getattr(self, "_red_runs_budget", None)
+        if budget is not None:
+            budget.start_request()
+
+    def _budget_after(self):
+        budget = getattr(self, "_red_runs_budget", None)
+        if budget is None:
+            return
+        remaining = getattr(self, "rate_limit_remaining", None)
+        sequence = getattr(self, "rate_limit_remaining_sequence", None)
+        if isinstance(sequence, list) and sequence:
+            remaining = sequence.pop(0)
+            self.rate_limit_remaining = remaining
+        budget.finish_request(remaining)
+
     def get(self, path):
+        self._budget_before()
+        data = self._get(path)
+        self._budget_after()
+        return data
+
+    def _get(self, path):
         repo, rest, query = self._split(path)
         if rest in ("/commits/main",):
             data = self._repo_data(repo)
@@ -926,6 +1057,12 @@ class FixtureClient:
         raise ApiError("unexpected fixture GET path %s" % path)
 
     def download(self, path):
+        self._budget_before()
+        data = self._download(path)
+        self._budget_after()
+        return data
+
+    def _download(self, path):
         repo, rest, _query_args = self._split(path)
         data = self._repo_data(repo)
         match = re.match(r"^/actions/jobs/([^/]+)/logs$", rest)
@@ -1154,13 +1291,15 @@ def run_event(run):
 
 
 def failed_jobs_of(client, repo, run):
-    run_id = _safe_id(run.get("id") if isinstance(run, dict) else None)
+    if not isinstance(run, dict):
+        return []
+    conclusion = str(run.get("conclusion") or "").lower()
+    if conclusion and conclusion not in JOB_CONCLUSIONS:
+        return []
+    run_id = _safe_id(run.get("id"))
     if run_id is None:
         return []
-    data = client.get(
-        "/repos/%s/actions/runs/%s/jobs?%s"
-        % (repo, run_id, _query({"filter": "latest", "per_page": 100}))
-    )
+    data = quota_failure.jobs_data(client, repo, run_id)
     jobs = data.get("jobs") if isinstance(data, dict) else None
     if not isinstance(jobs, list):
         return []
@@ -1351,7 +1490,9 @@ def _cause_summary(cause_counts):
     ), items
 
 
-def collect_report(repos, client, causes, now, days, repos_label, window_start=None):
+def collect_report(repos, client, causes, now, days, repos_label, window_start=None, budget=None):
+    if budget is None:
+        budget = getattr(client, "_red_runs_budget", None)
     window_start = window_start or (now - dt.timedelta(days=days))
     since = window_start
     report = {
@@ -1374,6 +1515,8 @@ def collect_report(repos, client, causes, now, days, repos_label, window_start=N
         "billing_by_repo": {},
         "dropped_quota": 0,
         "quota_runs": [],
+        "skipped_for_quota": 0,
+        "quota_stop": None,
         "approval_expired_count": 0,
         "approval_expired_runs": [],
         "included_runs": 0,
@@ -1383,10 +1526,20 @@ def collect_report(repos, client, causes, now, days, repos_label, window_start=N
         "issue_actions": [],
     }
     grouped = collections.defaultdict(list)
+    candidates = []
+    seen_runs = set()
+    stopped = False
     for repo in repos:
         try:
             head, _newest = newest_main_head(client, repo)
             runs = scope_runs(client, repo, since, until=now)
+        except BudgetStop as error:
+            report["quota_stop"] = {
+                "reason": _one_line(error),
+                "requests": budget.used if budget is not None else 0,
+            }
+            stopped = True
+            break
         except RateLimitError:
             raise
         except ApiError as error:
@@ -1399,85 +1552,108 @@ def collect_report(repos, client, causes, now, days, repos_label, window_start=N
         report["repos_checked"] += 1
         report["main_heads"][repo] = head
         for run in runs:
-            report["runs_collected"] += 1
             conclusion = str(run.get("conclusion") or "").lower()
-            if conclusion in report["conclusions"]:
-                report["conclusions"][conclusion] += 1
             head_sha = _scalar_text(run.get("head_sha"))
             run_id = _safe_id(run.get("id"))
+            run_key = str(run_id) if run_id is not None else None
+            if run_key is not None and run_key in seen_runs:
+                continue
+            if run_key is not None:
+                seen_runs.add(run_key)
+            report["runs_collected"] += 1
+            if conclusion in report["conclusions"]:
+                report["conclusions"][conclusion] += 1
             if head and head_sha == head:
                 report["dropped_current_head"] += 1
                 continue
+            candidates.append((repo, head, head_sha, conclusion, run, run_id))
+
+    if stopped:
+        report["skipped_for_quota"] = len(candidates)
+    else:
+        for index, item in enumerate(candidates):
+            repo, head, head_sha, conclusion, run, run_id = item
             try:
-                is_quota, quota_line = quota_failure.classify_run(client, repo, run)
-            except RateLimitError:
-                raise
-            except ApiError as error:
-                report["api_errors"].append(
-                    {"repo": repo, "run_id": run_id, "reason": _short_error(error)}
-                )
-                is_quota, quota_line = False, ""
-            except Exception:  # noqa: BLE001 - unreadable logs stay real failures
-                is_quota, quota_line = False, ""
-            if is_quota:
-                report["dropped_quota"] += 1
-                report["quota_runs"].append(
-                    {
-                        "repo": repo,
-                        "id": run_id,
-                        "workflow_file": run_workflow_file(run),
-                        "event": run_event(run),
-                        "line": quota_line,
-                        "url": run_url(repo, run),
-                    }
-                )
-                continue
-            try:
-                text, annotations, log_error = collect_run_text(client, repo, run)
-            except RateLimitError:
-                raise
-            if log_error:
-                report["api_errors"].append(
-                    {"repo": repo, "run_id": run_id, "reason": _short_error(log_error)}
-                )
-            evidence_text = text
-            if annotations and not any(line in text for line in annotations):
-                evidence_text = text + "\n" + "\n".join(annotations)
-            if is_billing(evidence_text):
-                report["dropped_billing"] += 1
-                report["billing_by_repo"][repo] = report["billing_by_repo"].get(repo, 0) + 1
-                continue
-            key_line = key_line_from_text(evidence_text) or "(no job log)"
-            if not key_line_from_text(evidence_text) and annotations:
-                key_line = _one_line(annotations[0])[:MAX_KEY_LINE] or "(no job log)"
-            cause = classify_cause(evidence_text, causes)
-            report["included_runs"] += 1
-            record = {
-                "id": run_id,
-                "url": run_url(repo, run),
-                "workflow_file": run_workflow_file(run),
-                "workflow_name": _one_line(run.get("name") or ""),
-                "event": run_event(run),
-                "branch": _one_line(run.get("head_branch") or ""),
-                "head_sha": head_sha,
-                "created_at": format_time(run.get("created_at") or run.get("run_started_at") or ""),
-                "conclusion": conclusion,
-                "key_line": key_line,
-                "cause": cause,
-                "log_error": log_error,
-            }
-            if cause["approval_expired"]:
-                report["approval_expired_count"] += 1
-                report["approval_expired_runs"].append(
-                    {
-                        "repo": repo,
-                        "id": record["id"],
-                        "url": record["url"],
-                        "workflow_file": record["workflow_file"],
-                        "event": record["event"],
-                    }
-                )
-            grouped[(repo, record["workflow_file"], record["event"], key_line)].append(record)
+                try:
+                    is_quota, quota_line = quota_failure.classify_run(client, repo, run)
+                except RateLimitError:
+                    raise
+                except BudgetStop:
+                    raise
+                except ApiError as error:
+                    report["api_errors"].append(
+                        {"repo": repo, "run_id": run_id, "reason": _short_error(error)}
+                    )
+                    is_quota, quota_line = False, ""
+                except Exception:  # noqa: BLE001 - unreadable logs stay real failures
+                    is_quota, quota_line = False, ""
+                if is_quota:
+                    report["dropped_quota"] += 1
+                    report["quota_runs"].append(
+                        {
+                            "repo": repo,
+                            "id": run_id,
+                            "workflow_file": run_workflow_file(run),
+                            "event": run_event(run),
+                            "line": quota_line,
+                            "url": run_url(repo, run),
+                        }
+                    )
+                    continue
+                try:
+                    text, annotations, log_error = collect_run_text(client, repo, run)
+                except RateLimitError:
+                    raise
+                if log_error:
+                    report["api_errors"].append(
+                        {"repo": repo, "run_id": run_id, "reason": _short_error(log_error)}
+                    )
+                evidence_text = text
+                if annotations and not any(line in text for line in annotations):
+                    evidence_text = text + "\n" + "\n".join(annotations)
+                if is_billing(evidence_text):
+                    report["dropped_billing"] += 1
+                    report["billing_by_repo"][repo] = report["billing_by_repo"].get(repo, 0) + 1
+                    continue
+                key_line = key_line_from_text(evidence_text) or "(no job log)"
+                if not key_line_from_text(evidence_text) and annotations:
+                    key_line = _one_line(annotations[0])[:MAX_KEY_LINE] or "(no job log)"
+                cause = classify_cause(evidence_text, causes)
+                report["included_runs"] += 1
+                record = {
+                    "id": run_id,
+                    "url": run_url(repo, run),
+                    "workflow_file": run_workflow_file(run),
+                    "workflow_name": _one_line(run.get("name") or ""),
+                    "event": run_event(run),
+                    "branch": _one_line(run.get("head_branch") or ""),
+                    "head_sha": head_sha,
+                    "created_at": format_time(run.get("created_at") or run.get("run_started_at") or ""),
+                    "conclusion": conclusion,
+                    "key_line": key_line,
+                    "cause": cause,
+                    "log_error": log_error,
+                }
+                if cause["approval_expired"]:
+                    report["approval_expired_count"] += 1
+                    report["approval_expired_runs"].append(
+                        {
+                            "repo": repo,
+                            "id": record["id"],
+                            "url": record["url"],
+                            "workflow_file": record["workflow_file"],
+                            "event": record["event"],
+                        }
+                    )
+                grouped[(repo, record["workflow_file"], record["event"], key_line)].append(record)
+            except BudgetStop as error:
+                report["quota_stop"] = {
+                    "reason": _one_line(error),
+                    "requests": budget.used if budget is not None else 0,
+                }
+                report["skipped_for_quota"] = len(candidates) - index
+                stopped = True
+                break
 
     groups = []
     for (repo, workflow_file, event, key_line), records in grouped.items():
@@ -1613,6 +1789,16 @@ def summary_line(report):
     )
 
 
+def quota_skip_line(report):
+    stop = report.get("quota_stop") if isinstance(report, dict) else None
+    if not stop:
+        return ""
+    skipped = report.get("skipped_for_quota") or 0
+    unit = "run" if skipped == 1 else "runs"
+    reason = _one_line(stop.get("reason") or "budget reached")
+    return "Skipped %d %s for quota: %s." % (skipped, unit, reason)
+
+
 def _table_cell(value):
     text = _one_line(value).replace("|", "\\|")
     return text or "-"
@@ -1710,6 +1896,14 @@ def render_markdown(report, repos_label):
         )
     )
     lines.append("- Successful or cancelled runs: not in scope.")
+    if report.get("quota_stop"):
+        lines.append(
+            "- Skipped for quota budget: **%d** runs (%s)."
+            % (
+                report.get("skipped_for_quota") or 0,
+                _one_line((report.get("quota_stop") or {}).get("reason") or "budget reached"),
+            )
+        )
     if report["skipped_repos"]:
         lines.append(
             "- Repos not read: %d (%s)."
@@ -1736,6 +1930,11 @@ def render_markdown(report, repos_label):
         )
     elif report.get("skipped_repos") or report.get("api_errors"):
         lines.append("Audit incomplete: not every repository and API call was read. This is not a clean pass.")
+    elif report.get("quota_stop"):
+        lines.append(
+            "Audit incomplete: stopped for the quota budget with %d run(s) skipped. This is not a clean pass."
+            % (report.get("skipped_for_quota") or 0)
+        )
     else:
         lines.append("No findings.")
     lines.append("")
@@ -1951,6 +2150,11 @@ def _main(argv=None, client=None, now=None):
         help="comment on tracked causes and open one issue for new groups with no known cause",
     )
     parser.add_argument(
+        "--budget-config",
+        default=DEFAULT_BUDGET_CONFIG,
+        help="path to the API request budget config (default: config/red-runs-budget.json)",
+    )
+    parser.add_argument(
         "--repo",
         default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_TARGET_REPO,
         help="repository that holds the audit issues",
@@ -1973,6 +2177,7 @@ def _main(argv=None, client=None, now=None):
         ("--json", args.json_path),
         ("--fixture", args.fixture),
         ("--causes", args.causes),
+        ("--budget-config", args.budget_config),
     ):
         if value is None:
             continue
@@ -2026,6 +2231,11 @@ def _main(argv=None, client=None, now=None):
     except (OSError, ValueError, UnicodeError) as error:
         _print_error("cannot read causes file: %s" % error)
         return 2
+    try:
+        budget = load_budget_config(args.budget_config)
+    except (OSError, ValueError, UnicodeError, TypeError) as error:
+        _print_error("cannot read budget config: %s" % error)
+        return 2
 
     if client is None:
         if args.fixture:
@@ -2042,6 +2252,10 @@ def _main(argv=None, client=None, now=None):
     if args.issues and isinstance(client, Client) and not client.token:
         _print_error("--issues needs GH_TOKEN or GITHUB_TOKEN; no token is set.")
         return 2
+    try:
+        setattr(client, "_red_runs_budget", budget)
+    except Exception:  # noqa: BLE001 - a read-only test client cannot carry the budget
+        pass
 
     base_now = now if now is not None else dt.datetime.now(dt.timezone.utc)
     if base_now.tzinfo is None:
@@ -2080,6 +2294,7 @@ def _main(argv=None, client=None, now=None):
                 window_days,
                 repo_file,
                 window_start=window_start,
+                budget=budget,
             )
             break
         except RateLimitError as error:
@@ -2108,6 +2323,7 @@ def _main(argv=None, client=None, now=None):
             _print_error("red runs audit stopped: %s. No report was written." % error)
             return 1
 
+    budget.close()
     report_path = args.write or "(not written)"
     if args.issues:
         issue_attempts = 0
@@ -2156,13 +2372,23 @@ def _main(argv=None, client=None, now=None):
         return 1
 
     print(summary_line(report))
+    quota_line = quota_skip_line(report)
+    if quota_line:
+        print(quota_line)
     warning_stream = sys.stderr if args.json_path else sys.stdout
     skipped = report.get("skipped_repos") or []
     api_errors = report.get("api_errors") or []
-    if not report["groups"] and not skipped and not api_errors:
+    if not report["groups"] and not skipped and not api_errors and not report.get("quota_stop"):
         print("No findings.")
     for action in report.get("issue_actions") or []:
         print("Issue: %s" % action, file=warning_stream)
+
+    if report.get("quota_stop") and report["repos_checked"] == 0:
+        _print_error(
+            "quota budget stopped the audit before any repository was checked: %s."
+            % ((report.get("quota_stop") or {}).get("reason") or "budget reached")
+        )
+        return 1
 
     if isinstance(client, FixtureClient):
         fixture_errors = []
