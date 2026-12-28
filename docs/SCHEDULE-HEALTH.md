@@ -12,9 +12,9 @@ Each scheduled workflow gets one plain line with its repository, workflow file, 
 - `STALE`: the last run is older than 2 effective gaps plus grace. Grace is 1 hour, but never less than 2 hours for gaps of 1 hour or under. The effective gap is the larger of the cron gap and the median of the three gaps between the four newest runs when at least four readable runs exist. This matches the check to GitHub's observed scheduler cadence: a workflow whose normal runs are 2 to 4 hours apart is not called `STALE` between normal runs, while a 15 minute job that normally runs every 15 minutes, or a dead job with a normal 15 minute history, is `STALE` after 2 hours 30 minutes of silence. A daily job is `STALE` after 2 days 1 hour. The line names how old the last run is and the threshold.
 - `FAILING`: the last 3 runs all failed (`failure`, `timed_out` or `startup_failure`).
 - `NEVER RAN`: the workflow has no run on `main` and at least one scheduled time has already passed since the workflow file first landed on `main`. P61 computes the last scheduled time before now from the same cron expansion and compares it with the first commit date on `main`. A weekly job that runs on Monday is not `NEVER RAN` before its first Monday.
-- `UNKNOWN`: the list-runs or first-commit API call failed or its response could not be read. The plain line names the error.
+- `UNKNOWN`: the list-runs or first-commit API call failed or its response could not be read, the expected gap is missing, or a run or first-commit timestamp is in the future (clock skew). The plain line names the error. A missing first commit date is `UNKNOWN`, not `NEVER RAN`.
 
-A workflow with no `schedule:` trigger, such as a manual-only workflow, is excluded. A workflow whose cron or YAML cannot be parsed prints one plain line and never crashes. P61 does not edit any repository, workflow or run.
+A workflow with no `schedule:` trigger, such as a manual-only workflow, is excluded. A workflow marked `# State: parked` is skipped with one plain line and is not counted as healthy or stale. A workflow whose cron or YAML cannot be parsed, including an `on: schedule:` trigger with no cron line, prints one plain line and never crashes. P61 does not edit any repository, workflow or run.
 
 ## API calls
 
@@ -49,7 +49,7 @@ The client reads `GH_TOKEN`, then `GITHUB_TOKEN`, from the environment and sends
 
 The allowed state must be `STALE`, `FAILING` or `NEVER RAN`. P61 fails an entry with no reason, a duplicate entry, an entry that matches no scheduled workflow in a scanned repository, an entry whose workflow now reports `OK` (healthy), and an entry whose workflow reports a different state. An entry for a repository that is not in the scan is ignored, so `--repo` can check one repository without commenting on allow entries for another.
 
-An entry whose workflow is still broken in the listed state is hidden from the visible state counts and the exit code. Its plain workflow line still prints the real state and reason, and the final summary line names the count hidden and each reason. A workflow line and a workflow record also carry `allowlisted` and `allowlist_reason`. An API error or parse error is never hidden.
+An entry whose workflow is still broken in the listed state is hidden from the visible state counts and the exit code. Its plain workflow line still prints the real state and reason, and the final summary line names the count hidden and each reason. A workflow line and a workflow record also carry `allowlisted` and `allowlist_reason`. An API error or parse error is never hidden. The file only accepts `schema_version` 1, `about` and `entries`; each entry only accepts the string fields `repo`, `workflow`, `state` and `reason`. An unknown top-level or entry field is a plain allow-list error.
 
 ## Output and exit codes
 
