@@ -155,7 +155,7 @@ RULE_SCRIPT_DEFAULTS = {
 # break helper rather than imported into check_all.py.
 EXTERNAL_SCRIPT_RULES = {10, 21, 22, 23, 24, 30, 35, 40, 57, 65, 81, 84, 87, 88, 97, 98, 99}
 # These rules are enforced by tests that the workflow test step discovers.
-TEST_SCRIPT_RULES = {29, 31, 32, 58, 59}
+TEST_SCRIPT_RULES = {29, 31, 32, 58, 59, 115}
 
 
 def _line_of(text, offset):

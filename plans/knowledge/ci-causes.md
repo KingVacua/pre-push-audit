@@ -3170,3 +3170,23 @@ Guard: manual - `tests/scheduler.test.mjs` guards the catch-up rules and the exp
 Prevention (K-161): before a carrier sync merges a shared file into a repo, run that repo's full CI test command on the sync branch (for automations, `npm test`, including both Node and Python tests) and merge only when every job passes; then check the newest `main` run after merge. Never merge on shared-drift checks alone.
 
 Status: closed.
+
+## 2026-12-28 - shared-file carrier sync could merge with a red target test or red main run (K-162) - pre-push-audit
+
+Seen: 2026-12-28
+
+Symptom: a shared-file sync could pass its own diff checks and merge while the target repository's own tests or newest main run were red, because the carrier-sync rule lived only in words.
+
+Cause (K-162): the K-161 rule was manual. Nothing proved the sync branch changed only the shared file plus its expected generated docs, detected and ran the target repository's own test command on a fresh clone of the sync branch under a time cap, or read the newest main workflow runs on the new main SHA after merge. A sync with a second changed file, no test command, a skipped step, or a main run that was failure, timed_out or startup_failure could merge unnoticed.
+
+Evidence: K-161 records the red automations main run after PR #58 synced the shared self-check file while the repository test still pinned old bytes; Orca #62/#63, Stocks #33/#34, VacuaInterval #126/#127, Canon #48/#49, automations #57/#58, bridge #30/#31 and site #184 each changed one shared file with no repo workflow running the target test command on the sync branch. Guard dry runs on KingVacua/automations, KingVacua/Orca and KingVacua/Stocks-Financial each printed the branch scope, detected test command (`npm test`, `make test` and `python3 -m pytest`) and the step c main-run plan without touching a repository.
+
+Fixed by: added `scripts/carrier_sync_guard.py` with three ordered steps that stop on the first failure: branch existence and changed-file scope against `config/shared-files.json`; test command detection and execution in a fresh sync-branch clone with a time cap; and newest main workflow runs on the new main SHA failing on failure, timed_out or startup_failure. Added headless guard tests for a second changed file, a missing test command, a red main run, dry-run output and a self-break extra file that fails then passes after restore. Documented the commands, the missing-test-command path and the no-merge-with-red-or-skipped-step rule in the generated runbook source, added rule P115, updated the guard-break report and the knowledge script-rule list, and regenerated the runbook and no-automated-guard report. No existing check was weakened and no other workflow was changed.
+
+Did not work: relying on the words of K-161 let the next sync skip the target test command and the main-run check; checking only shared-file drift does not run the target repository's tests or read the new main runs.
+
+Guard: P115
+
+Prevention (K-162): before a shared-file sync merges, run `python3 scripts/carrier_sync_guard.py --repo KingVacua/<repo> --branch <sync-branch>` and require steps a and b to pass; after merge rerun it or pass the new main SHA so step c passes. When step b finds no test command, add a real test command to the target repository and do not merge; never merge with a red or skipped step, and use `--dry-run` first to print the plan.
+
+Status: closed.

@@ -54,6 +54,43 @@ GROUPS = (
     ("owner", "Secrets or settings only you can create"),
 )
 
+CARRIER_SYNC_SECTION = (
+    "## Carrier sync guard",
+    "",
+    "Before you merge a shared-file sync into a target repository, run:",
+    "",
+    "`python3 scripts/carrier_sync_guard.py --repo KingVacua/<repo> --branch <sync-branch>`",
+    "",
+    "Use `--dry-run` to read and print each step without cloning, running tests or "
+    "writing anything. Add `--shared-file <path>` to require one exact changed shared "
+    "file, `--allow-generated <path>` for another expected generated doc, `--timeout "
+    "<seconds>` to change the default 600 second test cap, and `--main-sha <sha>` to "
+    "check a specific new main SHA.",
+    "",
+    "The guard runs three steps in order and stops at the first failure:",
+    "",
+    "1. Branch scope. It proves the sync branch exists and that the diff from main "
+    "changes only a shared file for that repository from `config/shared-files.json` "
+    "plus its expected generated docs. Reject every other path.",
+    "2. Target tests. It finds the target repository's own test command from its own "
+    "files (`package.json` `scripts.test`, a `Makefile` `test:` target, or a pytest "
+    "config such as `pytest.ini`, `pyproject.toml`, `setup.cfg` or `tox.ini`), clones "
+    "the sync branch fresh, and runs that command with the time cap.",
+    "3. Main runs. After merge, it reads the newest main workflow runs on the new main "
+    "SHA and fails if any run is `failure`, `timed_out` or `startup_failure`, or if a "
+    "run is not complete yet. When the branch is not merged yet, rerun the same command "
+    "after merge (or pass `--main-sha <new-main-sha>`) to run this step.",
+    "",
+    "When step 2 finds no test command, the guard fails plainly with `no test command "
+    "found` and you must not merge. Add a real test command to `package.json`, a "
+    "`Makefile` `test` target or a pytest config in the target repository, or ask the "
+    "owner to add one. Do not bypass the guard or add a fake command. A sync never "
+    "merges with a red or skipped step: fix the branch, rerun the guard, and only then "
+    "merge; after merge, check the newest main run and do not call it green until step "
+    "3 passes.",
+    "",
+)
+
 HEALER_SECTION = (
     "## Missed-run healer",
     "",
@@ -348,6 +385,7 @@ def render(entries):
         "",
     ]
     lines.extend(HEALER_SECTION)
+    lines.extend(CARRIER_SYNC_SECTION)
     for key, title in GROUPS:
         lines.append("## %s" % title)
         lines.append("")
