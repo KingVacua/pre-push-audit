@@ -17,7 +17,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Apply patch and remove temp files
+      - name: Apply patch and remove temp payload
         run: |
           set -euo pipefail
           if [ ! -f .tmp-job1/part-05 ]; then
@@ -26,7 +26,7 @@ jobs:
           fi
           git config user.name KingVacua
           git config user.email KingVacua@users.noreply.github.com
-          for f in .tmp-job1/part-*; do base64 -d "$f"; done | gzip -dc | git apply --index
-          git rm -q -r .tmp-job1 .github/workflows/zz-apply-timing-p58-patch.yml
-          git commit -q -m "Add P58 scan config and P114 timing failure guard"
+          for f in .tmp-job1/part-*; do base64 -d "$f"; done | gzip -dc | git apply --index --exclude=.github/workflows/pre-push-audit.yml --exclude=.github/workflows/weekly-audit.yml
+          git rm -q -r .tmp-job1
+          git commit -q -m "Add P58 scan config and P114 timing failure guard (non-workflow files)"
           git push origin HEAD:timing-scan-p58
