@@ -1,5 +1,6 @@
 name: apply-patch-tmp
 on:
+  workflow_dispatch:
   push:
     branches:
       - feat/carrier-sync-guard
