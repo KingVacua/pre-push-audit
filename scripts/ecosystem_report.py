@@ -38,6 +38,7 @@ import urllib.request
 import check_action_pin_agreement
 import check_workflow_state
 import customer_status
+import github_request
 import quota_failure
 import report_safety as safety
 import schedule_reliability
@@ -115,27 +116,22 @@ class Client:
         }
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
-        request = urllib.request.Request(self.base + path, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                raw = response.read(MAX_RESPONSE_BYTES + 1)
-            if len(raw) > MAX_RESPONSE_BYTES:
-                raise ApiError(
-                    "the response for GET %s is larger than the %d-byte size limit"
-                    % (path, MAX_RESPONSE_BYTES)
-                )
-            try:
-                return json.loads(raw) if raw else {}
-            except ValueError as error:
-                raise ApiError("invalid JSON response on GET %s" % path) from error
-        except urllib.error.HTTPError as error:
+            raw = github_request.request_bytes(
+                self.base + path,
+                headers=headers,
+                timeout=30,
+                max_bytes=MAX_RESPONSE_BYTES,
+                display_path=path,
+            )
+        except github_request.RequestFailed as error:
             if error.code == 404:
                 raise NotFound("HTTP 404 on GET %s" % path) from error
-            raise ApiError("HTTP %d on GET %s" % (error.code, path)) from error
-        except ApiError:
-            raise
-        except Exception as error:  # noqa: BLE001 - a network error is a report line
-            raise ApiError("%s: %s" % (type(error).__name__, reason_text(error))) from error
+            raise ApiError(str(error)) from error
+        try:
+            return json.loads(raw) if raw else {}
+        except ValueError as error:
+            raise ApiError("invalid JSON response on GET %s" % path) from error
 
     def download(self, path):
         """Download a job log and return its bytes, following one redirect."""

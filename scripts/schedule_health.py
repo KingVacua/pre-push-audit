@@ -63,6 +63,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONTRACT = os.path.join(HERE, "..", "contract", "contract.json")
 sys.path.insert(0, HERE)
 
+import github_request  # noqa: E402
 import schedule_map  # noqa: E402
 import workflow_text  # noqa: E402
 
@@ -411,58 +412,33 @@ class Client:
         }
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
-        last_error = None
-        for attempt in range(self.retry_attempts):
+
+        def count_call():
             self.calls += 1
-            request = urllib.request.Request(
-                self.base + path, headers=headers, method="GET"
+
+        try:
+            raw = github_request.request_bytes(
+                self.base + path,
+                headers=headers,
+                timeout=self.timeout,
+                opener=self.opener,
+                retry_attempts=self.retry_attempts,
+                base_delay=self.retry_delay,
+                max_bytes=MAX_RESPONSE_BYTES,
+                display_path=path,
+                on_attempt=count_call,
             )
-            try:
-                with self.opener(request, timeout=self.timeout) as response:
-                    try:
-                        raw = response.read(MAX_RESPONSE_BYTES + 1)
-                    except TypeError:
-                        raw = response.read()
-                if len(raw) > MAX_RESPONSE_BYTES:
-                    raise ApiError(
-                        "response is larger than the %d-byte limit" % MAX_RESPONSE_BYTES
-                    )
-                try:
-                    text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
-                    payload = json.loads(text) if text else {}
-                except Exception as error:  # noqa: BLE001 - bad JSON is one plain line
-                    raise ApiError("invalid JSON response: %s" % short_reason(error)) from error
-                runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
-                if not isinstance(runs, list):
-                    raise ApiError("response has no workflow_runs list")
-                return runs[:PER_PAGE]
-            except ApiError:
-                raise
-            except urllib.error.HTTPError as error:
-                retryable = error.code in (429, 500, 502, 503, 504)
-                last_error = ApiError(
-                    "HTTP %d on GET %s" % (error.code, path)
-                )
-                if retryable and attempt + 1 < self.retry_attempts:
-                    if self.retry_delay > 0:
-                        time.sleep(self.retry_delay)
-                    continue
-                raise last_error from error
-            except (urllib.error.URLError, TimeoutError, OSError) as error:
-                last_error = ApiError(
-                    "network error: %s"
-                    % short_reason(getattr(error, "reason", error))
-                )
-                if attempt + 1 < self.retry_attempts:
-                    if self.retry_delay > 0:
-                        time.sleep(self.retry_delay)
-                    continue
-                raise last_error from error
-            except Exception as error:  # noqa: BLE001 - one call failure is plain
-                raise ApiError(
-                    "%s: %s" % (type(error).__name__, short_reason(error))
-                ) from error
-        raise last_error or ApiError("list-runs call failed")
+        except github_request.RequestFailed as error:
+            raise ApiError(str(error)) from error
+        try:
+            text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
+            payload = json.loads(text) if text else {}
+        except Exception as error:  # noqa: BLE001 - bad JSON is one plain line
+            raise ApiError("invalid JSON response: %s" % short_reason(error)) from error
+        runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        if not isinstance(runs, list):
+            raise ApiError("response has no workflow_runs list")
+        return runs[:PER_PAGE]
 
     def first_commit_date(self, repo, workflow_file):
         """Read one bounded commits page for a workflow and cache its first date."""
@@ -500,69 +476,41 @@ class Client:
         }
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
-        last_error = None
-        for attempt in range(self.retry_attempts):
+
+        def count_call():
             self.calls += 1
-            request = urllib.request.Request(
-                self.base + path, headers=headers, method="GET"
+
+        try:
+            raw = github_request.request_bytes(
+                self.base + path,
+                headers=headers,
+                timeout=self.timeout,
+                opener=self.opener,
+                retry_attempts=self.retry_attempts,
+                base_delay=self.retry_delay,
+                max_bytes=COMMIT_MAX_RESPONSE_BYTES,
+                display_path=path,
+                on_attempt=count_call,
             )
-            try:
-                with self.opener(request, timeout=self.timeout) as response:
-                    try:
-                        raw = response.read(COMMIT_MAX_RESPONSE_BYTES + 1)
-                    except TypeError:
-                        raw = response.read()
-                if len(raw) > COMMIT_MAX_RESPONSE_BYTES:
-                    raise ApiError(
-                        "commit response is larger than the %d-byte limit"
-                        % COMMIT_MAX_RESPONSE_BYTES
-                    )
-                try:
-                    text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
-                    payload = json.loads(text) if text else []
-                except Exception as error:  # noqa: BLE001 - bad JSON is one plain line
-                    raise ApiError(
-                        "invalid commit JSON response: %s" % short_reason(error)
-                    ) from error
-                commits = payload if isinstance(payload, list) else []
-                commits = commits[:COMMIT_PAGE_LIMIT]
-                if not commits:
-                    raise ApiError(
-                        "commit response has no commits for %s" % workflow_file
-                    )
-                moment = _commit_date(commits[-1])
-                if moment is None:
-                    raise ApiError(
-                        "commit response has no readable date for %s" % workflow_file
-                    )
-                return moment
-            except ApiError:
-                raise
-            except urllib.error.HTTPError as error:
-                retryable = error.code in (429, 500, 502, 503, 504)
-                last_error = ApiError(
-                    "HTTP %d on GET %s" % (error.code, path)
-                )
-                if retryable and attempt + 1 < self.retry_attempts:
-                    if self.retry_delay > 0:
-                        time.sleep(self.retry_delay)
-                    continue
-                raise last_error from error
-            except (urllib.error.URLError, TimeoutError, OSError) as error:
-                last_error = ApiError(
-                    "network error: %s"
-                    % short_reason(getattr(error, "reason", error))
-                )
-                if attempt + 1 < self.retry_attempts:
-                    if self.retry_delay > 0:
-                        time.sleep(self.retry_delay)
-                    continue
-                raise last_error from error
-            except Exception as error:  # noqa: BLE001 - one call failure is plain
-                raise ApiError(
-                    "%s: %s" % (type(error).__name__, short_reason(error))
-                ) from error
-        raise last_error or ApiError("commit lookup failed")
+        except github_request.RequestFailed as error:
+            raise ApiError(str(error)) from error
+        try:
+            text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
+            payload = json.loads(text) if text else []
+        except Exception as error:  # noqa: BLE001 - bad JSON is one plain line
+            raise ApiError(
+                "invalid commit JSON response: %s" % short_reason(error)
+            ) from error
+        commits = payload if isinstance(payload, list) else []
+        commits = commits[:COMMIT_PAGE_LIMIT]
+        if not commits:
+            raise ApiError("commit response has no commits for %s" % workflow_file)
+        moment = _commit_date(commits[-1])
+        if moment is None:
+            raise ApiError(
+                "commit response has no readable date for %s" % workflow_file
+            )
+        return moment
 
 
 def _commit_date(item):
