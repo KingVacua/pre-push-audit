@@ -48,6 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONTRACT = os.path.join(HERE, "..", "contract", "contract.json")
 sys.path.insert(0, HERE)
 
+import github_request  # noqa: E402
 import workflow_text  # noqa: E402
 
 RULE = "P60"
@@ -378,24 +379,16 @@ class Client:
         }
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
-        request = urllib.request.Request(
-            self.base + path, headers=headers, method="GET"
-        )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                body = response.read(MAX_TARBALL_BYTES + 1)
-        except urllib.error.HTTPError as error:
-            raise ApiError("HTTP %d on GET %s" % (error.code, path)) from error
-        except Exception as error:  # noqa: BLE001 - one repo failure is a plain line
-            raise ApiError(
-                "%s: %s" % (type(error).__name__, short_reason(error))
-            ) from error
-        if len(body) > MAX_TARBALL_BYTES:
-            raise ApiError(
-                "the archive on GET %s is larger than the %d-byte size limit"
-                % (path, MAX_TARBALL_BYTES)
+            return github_request.request_bytes(
+                self.base + path,
+                headers=headers,
+                timeout=self.timeout,
+                max_bytes=MAX_TARBALL_BYTES,
+                display_path=path,
             )
-        return body
+        except github_request.RequestFailed as error:
+            raise ApiError(str(error)) from error
 
 
 def scan_api_repo(repo, client):

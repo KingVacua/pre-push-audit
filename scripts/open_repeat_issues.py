@@ -39,6 +39,7 @@ import urllib.request
 import zipfile
 
 import ecosystem_report
+import github_request
 import quota_failure
 import report_safety as safety
 
@@ -97,29 +98,22 @@ class Client(ecosystem_report.Client):
         if payload is not None:
             data = json.dumps(payload).encode("utf-8")
             headers["Content-Type"] = "application/json"
-        request = urllib.request.Request(
-            self.base + path, data=data, headers=headers, method=method
-        )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                body = response.read(MAX_RESPONSE_BYTES + 1)
-        except urllib.error.HTTPError as error:
+            body = github_request.request_bytes(
+                self.base + path,
+                headers=headers,
+                method=method,
+                data=data,
+                timeout=30,
+                max_bytes=MAX_RESPONSE_BYTES,
+                display_path=path,
+            )
+        except github_request.RequestFailed as error:
             if error.code == 404:
                 raise ecosystem_report.NotFound(
                     "HTTP 404 on %s %s" % (method, path)
                 ) from error
-            raise ecosystem_report.ApiError(
-                "HTTP %d on %s %s" % (error.code, method, path)
-            ) from error
-        except Exception as error:  # noqa: BLE001 - one step failure is a plain line
-            raise ecosystem_report.ApiError(
-                "%s: %s" % (type(error).__name__, ecosystem_report.reason_text(error))
-            ) from error
-        if len(body) > MAX_RESPONSE_BYTES:
-            raise ecosystem_report.ApiError(
-                "the response on %s %s is larger than the %d-byte size limit"
-                % (method, path, MAX_RESPONSE_BYTES)
-            )
+            raise ecosystem_report.ApiError(str(error)) from error
         if raw:
             return body
         try:

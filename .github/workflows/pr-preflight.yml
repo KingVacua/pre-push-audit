@@ -1,6 +1,6 @@
 # Purpose: Check every open pull request in every contract repo before merge and track findings in one issue.
 # State: live
-# Runs every 6 hours at 00:56, 06:56, 12:56 and 18:56 UTC, and by hand.
+# Runs every 6 hours at 01:56, 07:56, 13:56 and 19:56 UTC, and by hand.
 # For each open pull request in the 18 repositories in contract/contract.json,
 # it applies the changed workflow and config files to a scratch copy of fresh
 # main and runs the canonical checker the same way the workflow checker does.
@@ -15,9 +15,11 @@ name: pr preflight
 
 on:
   schedule:
-    # Every 6 hours at minute 56. Minute 56 is free in every other scheduled
-    # workflow in this repository, so P17 sees no clash.
-    - cron: '56 */6 * * *'
+    # Every 6 hours at minute 56, in hours 01, 07, 13 and 19. Minute 56 is
+    # free in every other scheduled workflow in this repository, so P17 sees
+    # no clash. The hours are staggered away from schedule health (16:41 UTC)
+    # so both API-heavy jobs do not run in the same window (K-166).
+    - cron: '56 1,7,13,19 * * *'
   workflow_dispatch:
 
 permissions: {}
