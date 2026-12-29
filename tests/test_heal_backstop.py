@@ -215,6 +215,55 @@ class HealBackstopTest(unittest.TestCase):
         self.assertIn('--repo "$GITHUB_REPOSITORY"', runs)
         self.assertIn("github.event_name != 'pull_request'", str(job.get("if")))
 
+    def test_dropped_heal_schedule_still_gets_dispatched_from_check_workflows_backstop(self):
+        with open(WORKFLOW, encoding="utf-8") as handle:
+            doc = workflow_text.load_yaml(handle.read())
+        triggers = doc.data.get("on")
+        self.assertIsInstance(triggers, dict)
+        self.assertIn("push", triggers)
+        self.assertIn("schedule", triggers)
+        jobs = doc.data.get("jobs")
+        self.assertIn("heal-backstop", jobs)
+        job = jobs["heal-backstop"]
+        permissions = job.get("permissions", {})
+        self.assertEqual(permissions.get("actions"), "write")
+        self.assertEqual(permissions.get("issues"), "write")
+        runs = "\n".join(workflow_text.run_text(step) for step in job.get("steps") or [])
+        self.assertIn("scripts/dispatch_heal_schedule.py", runs)
+        self.assertIn('--repo "$GITHUB_REPOSITORY"', runs)
+        self.assertIn("github.event_name != 'pull_request'", str(job.get("if")))
+
+        # The high-frequency heal-schedules schedule can be dropped and have
+        # no run at all. The check-workflows backstop must still dispatch it.
+        workflows = [
+            {
+                "name": "heal missed schedules",
+                "file": "heal-schedules.yml",
+                "path": ".github/workflows/heal-schedules.yml",
+                "crons": [],
+                "period_minutes": 30,
+                "dispatchable": True,
+                "parked": False,
+            }
+        ]
+        client = FakeClient({"heal-schedules.yml": completed_run(90)})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            result = dispatch_heal_schedule.run_backstop(
+                "KingVacua/pre-push-audit", workflows, client, now=NOW
+            )
+        text = out.getvalue()
+        self.assertEqual(result["code"], 0, text)
+        self.assertEqual(len(client.dispatches), 1, text)
+        path, data = client.dispatches[0]
+        self.assertIn(
+            "/repos/KingVacua/pre-push-audit/actions/workflows/"
+            "heal-schedules.yml/dispatches",
+            path,
+        )
+        self.assertEqual(data, {"ref": "main"})
+        self.assertIn("dispatched heal-schedules.yml", text)
+
     def test_dispatch_retries_403_and_fails_loud_after_retries(self):
         calls = []
         sleeps = []
