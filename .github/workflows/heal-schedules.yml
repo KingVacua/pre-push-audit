@@ -9,9 +9,7 @@
 # GITHUB_TOKEN; no new secret is needed. The shared canonical workflow lives at
 # .github/workflows/heal-schedules.yml in KingVacua/pre-push-audit.
 # The cooldown state `status/heal.json` is committed to the unprotected
-# `status` branch, never to `main`. A low-frequency backstop job in
-# check-workflows.yml dispatches this workflow on pushes to main and on its
-# twice-daily schedule, so a dropped high-frequency schedule still fires (K-166).
+# `status` branch, never to `main`.
 name: heal missed schedules
 
 on:
