@@ -337,6 +337,9 @@ class SharedDriftTest(unittest.TestCase):
             "self-check-template-workflow": (4, ".github/workflows/self-check-template.yml"),
             "alert-guard-script": (18, "scripts/alert_guard.py"),
             "alert-guard-workflow": (18, ".github/workflows/alert-guard.yml"),
+            "heal-backstop-workflow": (4, "templates/heal-backstop.yml"),
+            "heal-backstop-script": (4, "scripts/dispatch_heal_schedule.py"),
+            "github-request": (4, "scripts/github_request.py"),
         }
         self.assertEqual(set(by_name), set(expected))
         for name, (count, canonical) in expected.items():
