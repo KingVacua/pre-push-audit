@@ -4,6 +4,7 @@
 Usage:
     python3 scripts/carrier_sync_guard.py --repo KingVacua/<repo> --branch <sync-branch>
     python3 scripts/carrier_sync_guard.py --repo KingVacua/<repo> --branch <sync-branch> --dry-run
+    python3 scripts/carrier_sync_guard.py --drift-report --dry-run --clones clones
 
 Steps, stopped on the first failure:
   a. Prove the sync branch exists and that the diff from main changes only one
@@ -18,6 +19,13 @@ Steps, stopped on the first failure:
 
 A dry run only reads remote refs and branch files. It prints every step it
 would take and does not run tests or write to any repository.
+
+Drift report mode (`--drift-report`) is read-only and needs `--dry-run`. It
+reads the shared-files table and every contract repository checkout in
+`--clones`, compares each shared file copy with the canonical copy in this
+repository (including the template render and schedule modes), and prints one
+row per repository. An optional `--unreadable FILE` JSON object marks a
+repository as unreadable with its reason. `--json` prints the rows as JSON.
 
 When step b finds no test command the guard fails plainly with no merge. Add a
 real test command to the target repository first; never merge with a red or
@@ -473,12 +481,156 @@ def current_main_sha(repo, remote=None):
     return line[0].split()[0]
 
 
+DRIFT_STATES = ("in sync", "behind", "missing file", "unreadable")
+
+
+def drift_state(message):
+    """Return the report state for one shared-file finding message."""
+    text = str(message or "")
+    low = text.lower()
+    if "cannot be read" in low or "cannot be compared" in low or "cannot read" in low:
+        return "unreadable"
+    if " is missing from " in text or " does not exist" in low:
+        return "missing file"
+    return "behind"
+
+
+def clean_problem(message, limit=400):
+    """Return one short plain line for the first problem of a repository."""
+    text = " ".join(str(message or "").split())
+    text = re.sub(r"\s*\(K-\d+\)\.\s*$", "", text)
+    text = text.split(" Sync through a PR after ")[0].strip()
+    if text and not text.endswith("."):
+        text += "."
+    if len(text) > limit:
+        text = text[: limit - 3].rstrip() + "..."
+    return text or "none"
+
+
+def drift_rows(findings, repos, unreadable=None):
+    """Turn shared-drift findings into one row per contract repository.
+
+    Each row is {"repo", "state", "first_problem"}. `unreadable` maps a
+    repository name to the reason it could not be read.
+    """
+    if not isinstance(repos, (list, tuple)) or not repos:
+        fail("drift report needs the contract repository list")
+    reasons = unreadable if isinstance(unreadable, dict) else {}
+    by_repo = {}
+    for item in findings or []:
+        if not isinstance(item, (tuple, list)) or len(item) < 4:
+            continue
+        label, _line, _rule, message = item[0], item[1], item[2], item[3]
+        text = str(message)
+        repo = None
+        for name in repos:
+            if label == name or str(label).startswith(name + "/"):
+                repo = name
+                break
+        if repo is None:
+            for name in repos:
+                if name in text:
+                    repo = name
+                    break
+        if repo is None:
+            continue
+        by_repo.setdefault(repo, []).append(text)
+    rows = []
+    for repo in repos:
+        reason = reasons.get(repo)
+        if isinstance(reason, str) and reason.strip():
+            rows.append(
+                {
+                    "repo": repo,
+                    "state": "unreadable",
+                    "first_problem": clean_problem(reason),
+                }
+            )
+            continue
+        messages = by_repo.get(repo, [])
+        if not messages:
+            rows.append({"repo": repo, "state": "in sync", "first_problem": "none"})
+            continue
+        state = "behind"
+        for message in messages:
+            found = drift_state(message)
+            if found == "unreadable":
+                state = "unreadable"
+                break
+            if found == "missing file":
+                state = "missing file"
+        rows.append(
+            {
+                "repo": repo,
+                "state": state,
+                "first_problem": clean_problem(messages[0]),
+            }
+        )
+    return rows
+
+
+def load_unreadable(path):
+    """Read the optional JSON map of repository name to unreadable reason."""
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        fail("cannot read unreadable list %s: %s" % (path, error))
+    if not isinstance(data, dict):
+        fail("unreadable list %s must be a JSON object" % path)
+    clean = {}
+    for repo, reason in data.items():
+        if not isinstance(repo, str) or not isinstance(reason, str):
+            fail("unreadable list %s must map repository names to reasons" % path)
+        clean[repo] = reason
+    return clean
+
+
+def drift_scan(clones, table_path=None, contract_path=None, unreadable=None, scan=None):
+    """Read every contract repository in `clones` for shared-file drift.
+
+    This is read-only. It returns one row per contract repository.
+    """
+    import check_shared_drift as shared
+
+    if not os.path.isdir(clones):
+        fail("drift report needs a clones folder, got %r" % (clones,))
+    table = load_table(table_path)
+    repos = known_repositories(table)
+    root = ROOT
+    contract = contract_path or os.path.join(root, "contract", "contract.json")
+    if scan is None:
+        scan = shared.check_findings
+    reasons = dict(unreadable or {})
+    findings = []
+    for repo in repos:
+        clone = shared.find_clone(clones, repo)
+        if not clone or not os.path.isdir(clone):
+            reasons.setdefault(repo, "repository checkout is missing in the clones folder")
+            continue
+        try:
+            findings.extend(
+                scan(
+                    clone,
+                    repo_name=repo,
+                    table_path=table_path,
+                    canonical_dir=root,
+                    contract_path=contract,
+                )
+            )
+        except Exception as error:  # noqa: BLE001 - one unreadable repo must not stop the report
+            reasons[repo] = "repository could not be read (%s)" % error
+    return drift_rows(findings, repos, reasons)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         description="Guard a shared-file carrier sync: branch scope, target tests, main runs."
     )
-    parser.add_argument("--repo", required=True, help="target repository, for example KingVacua/automations")
-    parser.add_argument("--branch", required=True, help="sync branch name, for example sync/selfcheck-hardening")
+    parser.add_argument("--repo", default=None, help="target repository, for example KingVacua/automations")
+    parser.add_argument("--branch", default=None, help="sync branch name, for example sync/selfcheck-hardening")
     parser.add_argument("--dry-run", action="store_true", help="read and print what each step would do")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="test command time cap in seconds")
     parser.add_argument("--main-sha", default=None, help="new main SHA for step c")
@@ -486,12 +638,33 @@ def build_parser():
     parser.add_argument("--allow-generated", action="append", default=[], help="expected generated doc path")
     parser.add_argument("--remote", default=None, help="override git remote URL (tests and local clones)")
     parser.add_argument("--table", default=None, help="shared-files table path")
+    parser.add_argument("--drift-report", action="store_true", help="read every contract repository for shared-file drift; needs --dry-run")
+    parser.add_argument("--clones", default=None, help="folder with the contract repository checkouts for --drift-report")
+    parser.add_argument("--unreadable", default=None, help="JSON file with repository names and unreadable reasons")
+    parser.add_argument("--json", action="store_true", help="print --drift-report rows as JSON")
     return parser
 
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
+        if args.drift_report:
+            if not args.dry_run:
+                fail("drift report is read-only; pass --dry-run")
+            if not args.clones:
+                fail("drift report needs --clones DIR")
+            unreadable = load_unreadable(args.unreadable)
+            rows = drift_scan(args.clones, table_path=args.table, unreadable=unreadable)
+            if args.json:
+                print(json.dumps({"repos": rows}, indent=2))
+            else:
+                for row in rows:
+                    print("%s | %s | %s" % (row["repo"], row["state"], row["first_problem"]))
+            return 0
+        if not args.repo:
+            fail("--repo is required")
+        if not args.branch:
+            fail("--branch is required")
         scope = scope_branch(
             args.repo,
             args.branch,
