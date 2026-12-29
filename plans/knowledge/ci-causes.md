@@ -3370,3 +3370,23 @@ Guard: P61
 Prevention (K-171): schedule health reads live external run data; take one UTC timestamp at the start of the run and use it for every age, cron and threshold comparison and for the report. Keep the one-minute future tolerance explicit and keep the stale boundary strict; never widen grace or allow-list to clear a STALE line. Compare a red run's `last_run` and healer run times with the rerun before calling it a code flake: a healer dispatch between runs explains a same-commit red then green. Run `python3 -m unittest tests.test_schedule_health` after changing schedule health.
 
 Status: closed.
+
+## 2026-12-29 - auto-heal could dispatch a healer on every repeated scan (K-172) - pre-push-audit
+
+Seen: 2026-12-29
+
+Symptom: `scripts/schedule_health.py --auto-heal` dispatched a repository healer for each visible STALE workflow on every scan. A STALE workflow that stayed stale until the next run, or a scan that was repeated within the same expected gap window, could dispatch the same healer again and again. The first auto-heal version had no memory of a dispatch inside the gap window and no per-scan guard against duplicate work.
+
+Cause (K-172): `auto_heal_report()` called `dispatch_workflow()` once for every visible STALE record. It did not read the healer workflow's own recent runs before dispatch, so it could not tell that a healer run from the previous scan was still inside the current expected gap window. It also did not deduplicate a target inside one scan. A scan repeated on a schedule, or a stale workflow that stays stale until the healer run lands, could create a dispatch storm. A missing or blocked token also had no dedicated blocked path for every stale workflow.
+
+Evidence: the code in `scripts/schedule_health.py` looped over every STALE record and called `client.dispatch_workflow(repo, target)` without a run-history check. The new tests in `tests/test_schedule_health_heal_guard.py` reproduce the shape: one STALE workflow dispatched once on scan one, skipped on scan two at five minutes inside a 15-minute expected gap, and allowed again only after 16 minutes; three STALE workflows across three repositories dispatch exactly three times, once each; three STALE workflows in one repository share one healer dispatch and the others report a clear skip; and three STALE workflows with a missing or blocked token dispatch nothing and print one failed line for each workflow.
+
+Fixed by: `auto_heal_report()` now reads the newest run of the target healer with `list_runs()` before dispatch. It skips a dispatch when the newest healer run is inside the workflow's expected gap window and the stale finding is not newer than that healer run. A re-dispatch is allowed after one expected gap has elapsed since the last healer run, or when a fresh STALE finding appears after a success (`last_run` newer than the healer run). Within one scan, each `(repo, workflow)` is handled once and each `(repo, target)` is dispatched once; duplicate targets report `heal_action=skipped` with `heal_reason`, and a failed target is not retried in that scan. A missing token marks every affected STALE workflow `heal_action=failed` and makes no dispatch call; a blocked token reports every affected workflow failed and does not retry that target in the scan. STALE still exits 1 and no existing check or threshold was changed. The JSON and plain output add `heal_reason`, and the summary adds `heal_skipped`.
+
+Did not work: no separate failed attempt was recorded; letting the script dispatch again with no healer-history check or re-dispatching each STALE record in one scan would recreate the storm. Adding the secret or hiding STALE would not fix the code loop.
+
+Guard: P61
+
+Prevention (K-172): before auto-dispatching a healer, read that healer's newest run and compare its age with the watched workflow's expected gap window. Within one scan, key dispatch attempts by repository and target, and key stale records by repository and workflow. Keep one clear failed line for every workflow when the token is missing or blocked, and keep STALE failing. Run `python3 -m unittest tests.test_schedule_health tests.test_schedule_health_followups tests.test_schedule_health_heal_guard` after changing auto-heal. A future change that removes the healer-history read, changes the gap comparison to an unguarded dispatch, loops dispatch per STALE record without a target key, or drops the blocked-token line will fail these tests.
+
+Status: closed.

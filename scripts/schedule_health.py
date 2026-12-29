@@ -1230,6 +1230,7 @@ def build_report(
         record["heal_target"] = record.get("_heal_workflow")
         record["heal_action"] = record.get("heal_action") or None
         record["heal_error"] = record.get("heal_error")
+        record["heal_reason"] = record.get("heal_reason")
         record["healed_at"] = record.get("healed_at")
         record["next_action"] = next_action_for(record)
     counts = {state: 0 for state in STATES}
@@ -1253,6 +1254,7 @@ def build_report(
     }
     summary["heal_dispatched"] = 0
     summary["heal_failed"] = 0
+    summary["heal_skipped"] = 0
     clean_results = []
     for item in results:
         clean = dict(item)
@@ -1342,6 +1344,8 @@ def workflow_line(record):
             line += " heal_target=%s" % record["heal_target"]
         if record.get("heal_error"):
             line += " heal_error=%r" % record["heal_error"]
+        if record.get("heal_reason"):
+            line += " heal_reason=%r" % record["heal_reason"]
     if record.get("reason") and record["state"] != "OK":
         line += " reason=%r" % record["reason"]
     if record.get("next_action"):
@@ -1593,21 +1597,68 @@ def scan_contract(
     )
 
 
+def _blocked_token_reason(client):
+    """Return a plain reason when the client has no token; else None."""
+    if hasattr(client, "token"):
+        token = getattr(client, "token", None)
+        if not str(token or "").strip():
+            return "no token with workflow dispatch permission; not dispatched"
+    return None
+
+
+def _latest_healer_run(client, repo, target):
+    """Return the newest healer run time reported by the API, or None."""
+    runs = client.list_runs(repo, target)
+    latest = None
+    for run in runs or []:
+        if not isinstance(run, dict):
+            continue
+        when = parse_time(
+            run.get("created_at")
+            or run.get("run_started_at")
+            or run.get("updated_at")
+            or ""
+        )
+        if when is not None and (latest is None or when > latest):
+            latest = when
+    return latest
+
+
 def auto_heal_report(report, client):
-    """Dispatch the repository healer for each visible STALE workflow once."""
+    """Dispatch each STALE workflow's healer at most once per scan and gap window."""
+    now = parse_time(report.get("generated_at"))
+    if now is None:
+        now = dt.datetime.now(dt.timezone.utc)
     dispatched = 0
     failed = 0
+    skipped = 0
+    seen_records = set()
+    dispatched_targets = set()
+    failed_targets = {}
     for item in report.get("repos") or []:
         repo = item.get("repo") or ""
         for record in item.get("workflows") or []:
             if record.get("state") != "STALE" or record.get("allowlisted"):
                 continue
+            record_key = (repo, record.get("workflow"))
+            if record_key in seen_records:
+                continue
+            seen_records.add(record_key)
             target = record.get("heal_target") or record.get("_heal_workflow")
             record["healed_at"] = report.get("generated_at")
             record["heal_target"] = target
+            record["heal_error"] = None
+            record["heal_reason"] = None
             if not target:
                 record["heal_action"] = "failed"
                 record["heal_error"] = "no healer workflow found in repository"
+                failed += 1
+                continue
+            blocked = _blocked_token_reason(client)
+            if blocked:
+                record["heal_action"] = "failed"
+                record["heal_error"] = blocked
+                record["next_action"] = "set a token with workflow dispatch permission; then rerun schedule health"
                 failed += 1
                 continue
             method = getattr(client, "dispatch_workflow", None)
@@ -1616,19 +1667,75 @@ def auto_heal_report(report, client):
                 record["heal_error"] = "client cannot dispatch workflows"
                 failed += 1
                 continue
+            target_key = (repo, target)
+            if target_key in failed_targets:
+                record["heal_action"] = "failed"
+                record["heal_error"] = failed_targets[target_key]
+                failed += 1
+                continue
+            if target_key in dispatched_targets:
+                record["heal_action"] = "skipped"
+                record["heal_reason"] = (
+                    "healer %s was already dispatched in this scan; not dispatched twice"
+                    % target
+                )
+                record["next_action"] = (
+                    "wait for healer %s dispatched in this scan to land" % target
+                )
+                skipped += 1
+                continue
+            try:
+                latest = _latest_healer_run(client, repo, target)
+            except Exception as error:  # noqa: BLE001 - never guess and dispatch twice
+                message = (
+                    "cannot read healer run history: %s; not dispatched"
+                    % short_reason(error)
+                )
+                record["heal_action"] = "failed"
+                record["heal_error"] = message
+                failed_targets[target_key] = message
+                failed += 1
+                continue
+            if latest is not None:
+                last_run = parse_time(record.get("last_run") or "")
+                gap = int(record.get("expected_gap_minutes") or 0)
+                age = max(0.0, (now - latest).total_seconds() / 60.0)
+                fresh_after_success = last_run is not None and last_run > latest
+                if not fresh_after_success and gap > 0 and age < gap:
+                    record["heal_action"] = "skipped"
+                    record["heal_reason"] = (
+                        "healer %s ran at %s (%s ago), inside the %s expected gap window; "
+                        "not dispatched twice"
+                        % (
+                            target,
+                            format_time(latest),
+                            format_duration(age),
+                            format_duration(gap),
+                        )
+                    )
+                    record["next_action"] = (
+                        "wait for the healer run to land; a new dispatch is allowed after %s"
+                        % format_duration(gap)
+                    )
+                    skipped += 1
+                    continue
             try:
                 method(repo, target)
             except Exception as error:  # noqa: BLE001 - report each dispatch failure plainly
+                message = short_reason(error)
                 record["heal_action"] = "failed"
-                record["heal_error"] = short_reason(error)
+                record["heal_error"] = message
+                failed_targets[target_key] = message
                 failed += 1
                 continue
+            dispatched_targets.add(target_key)
             record["heal_action"] = "dispatched"
             record["heal_error"] = None
             dispatched += 1
     summary = report.setdefault("summary", {})
     summary["heal_dispatched"] = dispatched
     summary["heal_failed"] = failed
+    summary["heal_skipped"] = skipped
     return dispatched, failed
 
 
