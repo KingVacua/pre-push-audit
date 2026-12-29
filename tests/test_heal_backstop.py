@@ -487,7 +487,7 @@ class HealBackstopTest(unittest.TestCase):
         self.assertNotIn("/issues", " ".join(path for _m, path, *_r in client.calls))
 
     def test_backstop_reports_an_unreadable_repository_without_failing(self):
-        repo = "KingVacua/VacuaInterval-Canon"
+        repo = "KingVacua/pre-push-audit"
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = dispatch_heal_schedule.main(
