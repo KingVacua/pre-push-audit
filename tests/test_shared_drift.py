@@ -175,6 +175,44 @@ class SharedDriftTest(unittest.TestCase):
         self.assertEqual(len(findings), 1, findings)
         self.assertIn("must hold one cron line", findings[0][3])
 
+    def test_schedule_copy_with_a_disjoint_stepped_minute_passes(self):
+        canonical, table, body, workflow = self._schedule_setup()
+        canon_path = os.path.join(canonical, workflow)
+        with open(canon_path, encoding="utf-8") as handle:
+            canon_body = handle.read()
+        with open(canon_path, "w", encoding="utf-8") as handle:
+            handle.write(canon_body.replace("29 9 * * 1", "0-59/5 * * * *"))
+        alpha = os.path.join(self.work, "schedalpha")
+        self.write(
+            os.path.join(alpha, workflow),
+            body.replace("29 9 * * 1", "2-59/5 * * * *"),
+        )
+        findings = csd.check_findings(
+            alpha, "KingVacua/Alpha", table_path=table,
+            canonical_dir=canonical, contract_path=None,
+        )
+        self.assertEqual(findings, [])
+
+    def test_schedule_copy_with_an_overlapping_stepped_minute_is_a_finding(self):
+        canonical, table, body, workflow = self._schedule_setup()
+        canon_path = os.path.join(canonical, workflow)
+        with open(canon_path, encoding="utf-8") as handle:
+            canon_body = handle.read()
+        with open(canon_path, "w", encoding="utf-8") as handle:
+            handle.write(canon_body.replace("29 9 * * 1", "0-59/5 * * * *"))
+        alpha = os.path.join(self.work, "schedalpha")
+        self.write(
+            os.path.join(alpha, workflow),
+            body.replace("29 9 * * 1", "0-59/10 * * * *"),
+        )
+        findings = csd.check_findings(
+            alpha, "KingVacua/Alpha", table_path=table,
+            canonical_dir=canonical, contract_path=None,
+        )
+        self.assertEqual(len(findings), 1, findings)
+        self.assertIn("must use a different minute", findings[0][3])
+        self.assertIn("P57", findings[0][2])
+
     def test_unlisted_shared_file_is_a_finding(self):
         findings = self.findings(BETA, "KingVacua/Beta")
         rel, line, rule, message = line_of(findings, "does not list it")
@@ -319,7 +357,7 @@ class SharedDriftTest(unittest.TestCase):
         table = os.path.join(ROOT, "config", "shared-files.json")
         contract = os.path.join(ROOT, "contract", "contract.json")
         with open(table, encoding="utf-8") as handle:
-            data = json.load(handle)
+            json.load(handle)
         entries, canonical_repo, findings = csd.load_table(table, csd.load_contract(contract)[0])
         self.assertEqual(findings, [])
         self.assertEqual(canonical_repo, "KingVacua/pre-push-audit")

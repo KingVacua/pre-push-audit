@@ -136,7 +136,7 @@ Every attempt appends one JSON line to `.git/pre-push-audit.log`:
 | `scripts/heal_missed_schedules.py` | Shared schedule healer — default cross-repo self-check mode plus `--own-repo` mode (rule P62): `--own-repo` heals only the repository it runs in, reads the local schedule map, checks each scheduled workflow's newest completed `main` run, dispatches a workflow only when it is older than its expected cron gap, never dispatches itself, keeps a 60-minute cooldown in `status/heal.json`, supports `--dry-run`, prints a checked/dispatched/skipped line, and creates or updates one issue titled `Missed schedule healing` with marker `<!-- schedule-heal-summary -->` in place only when it heals something; details are in K-81 and K-82 |
 | `scripts/check_heal_workflow.py` | Schedule-healer presence and cron guard — rule P63: a repository carrying `.github/workflows/self-check.yml` must also carry `.github/workflows/heal-schedules.yml`, and the healer cron must not share a UTC minute with any other workflow in that repository; findings name K-82 |
 | `.github/workflows/heal-schedules.yml` | Shared own-repo healer workflow (rule P63): every 30 minutes at :01 and :31 UTC and by hand with `dry_run`; runs `.github/self-check/heal_missed_schedules.py --own-repo --repo "$GITHUB_REPOSITORY" --root . --state status/heal.json`, uses the built-in `GITHUB_TOKEN`, grants `actions: write`, `issues: write` and `contents: write` only on its own job, commits the cooldown state, and never dispatches another repository; the `heal-backstop` job in `.github/workflows/check-workflows.yml` dispatches this workflow on pushes to main and twice a day so a dropped 30-minute schedule is recovered (K-82, K-166) |
-| `scripts/dispatch_heal_schedule.py` | Heal-schedule backstop dispatcher — posts the workflow dispatch for `.github/workflows/heal-schedules.yml` with the built-in token through the shared 403/429 retry layer; fails plainly when dispatch fails (K-166) |
+| `scripts/dispatch_heal_schedule.py` | Schedule drift backstop — reads every scheduled workflow in its own checkout, reads the newest `main` run for each through the built-in token, dispatches only a workflow older than twice its expected cron gap (fresh, active and never-run workflows are left alone), writes one run-summary line per dispatch with repo, workflow, last run age and expected gap, opens or updates exactly one issue titled `Schedule drift dispatch` (`<!-- schedule-drift-dispatch -->`) and never comments, reports a repository or workflow it cannot read without failing the run, and still holds the shared 403/429 retry layer for one dispatch (K-166, K-169) |
 | `scripts/schedule_health.py` | Schedule health guard — rule P61: reads every workflow with an `on: schedule:` cron in the 18 contract repos through the API, reuses `schedule_map`'s cron expansion for the expected gap and last scheduled time, makes one bounded list-runs call per workflow on `main` (`per_page=5`, 10 second timeout, one short retry), treats a workflow marked `# State: gated` with a `# Gate:` line as `OK` when its newest run was `skipped` by the gate (three failed runs still fail) and, only for a never-run workflow, one bounded cached commit lookup per file for the first commit date; `STALE` means older than 2 effective gaps plus 1 hour grace (never less than 2 hours for gaps of 1 hour or under), where the effective gap is the larger of the cron gap and the median of the three gaps from the four newest runs when four runs exist, and `NEVER RAN` requires a scheduled time after the file landed on `main`; prints one plain line per scheduled workflow with repo, workflow, cron, expected gap, last run time, last success time and state (`OK`, `STALE`, `FAILING`, `NEVER RAN` or `UNKNOWN`), prints a plain line for an unparsable cron or API error, hides explained quiet jobs from `contract/schedule-health-allow.json` with a final hidden-count line that names each reason, fails an allow entry with no reason or a healthy workflow, exits 1 on visible `STALE`, `FAILING`, `NEVER RAN`, `UNKNOWN` or errors, supports `--json`, `--repo` and `--allow-list`; `scripts/check_all.py` runs P61 when a token is available and `.github/workflows/schedule-health.yml` runs the full scan with the built-in token; details are in `docs/SCHEDULE-HEALTH.md` (K-80) |
 | `contract/schedule-health-allow.json` | Allow-list for known and explained quiet scheduled workflows checked by P61; each entry names repo, workflow, state and a one-line reason, and a missing reason or a workflow that is now healthy fails P61 (K-80) |
 | `scripts/schedule_map.py` | Schedule map guard — rule P60: reads every `.github/workflows/*.yml` and `*.yaml` in the 18 contract repos through the API with one bounded tarball call per repo, expands each cron line to UTC `(hour, minute)` pairs (`*`, lists, ranges and step values), prints one plain line per clash and a per-repo busiest-minute table, prints a plain line for each unparsable file or API failure, exits 1 on clashes or errors, supports `--json` and `--repo`; `scripts/check_all.py` runs P60 on every checkout; details are in `docs/SCHEDULE-MAP.md` (K-79) |
@@ -249,6 +249,27 @@ workflow checker, with one API call per workflow, using the existing `GH_TOKEN`
 environment (or a plain skip line when it is absent). When a workflow is stale,
 dispatch it by hand first, then look for the cause in its cron line or its
 permissions.
+
+## Schedule drift dispatch backstops
+
+Four carrier repositories keep the backstop workflow from the canonical
+`templates/heal-backstop.yml`: `VacuaInterval-Canon`, `vacua-site`, `Orca`
+and `vacua-bridge`. Each backstop runs a short cron phase that does not
+clash with another scheduled workflow in its repository, on pushes to `main`
+and by hand. It checks every scheduled workflow in that repository, including
+`heal-schedules.yml` and the collector workflows, and dispatches only a
+workflow whose newest completed `main` run is older than twice its expected
+cron gap. A repository or workflow it cannot read is reported and the run stays
+green.
+
+Each successful dispatch adds one line to the run summary with the repository,
+workflow, last run age and expected gap. When any dispatch happens, the
+backstop opens or updates exactly one issue titled `Schedule drift dispatch`;
+it never opens a second issue and never writes a comment. The cron phase target
+is at most half the shortest watched gap: 15-minute gaps target 7.5 minutes; the
+closest clash-free cron phases used are 5 minutes for `VacuaInterval-Canon`
+and `vacua-bridge`, and 6 minutes for `vacua-site` and `Orca` (details in
+K-169).
 
 ## Checker rules
 
