@@ -4,7 +4,6 @@
 import contextlib
 import datetime as dt
 import io
-import json
 import os
 import sys
 import tempfile

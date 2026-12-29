@@ -409,7 +409,6 @@ def run_backstop(
             result["skipped"] += 1
             continue
         filename = str(workflow.get("file") or "")
-        path = str(workflow.get("path") or (".github/workflows/" + filename))
         name = str(workflow.get("name") or filename or "workflow")
         if not filename:
             print("backstop: skip a workflow with no file name in %s." % repo)

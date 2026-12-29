@@ -51,7 +51,6 @@ Plain Python 3, no third-party packages.
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import importlib.util
 import json
@@ -814,7 +813,6 @@ def _schedule_duplicate_findings(entries, targets):
         if len(rows) <= 1:
             continue
         rows.sort()
-        first_repo = rows[0][0]
         for repo_name, rel, line in rows[1:]:
             message = (
                 "uses cron '%s' with %s; every carrier must use a different minute so the "

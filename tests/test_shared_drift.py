@@ -357,7 +357,7 @@ class SharedDriftTest(unittest.TestCase):
         table = os.path.join(ROOT, "config", "shared-files.json")
         contract = os.path.join(ROOT, "contract", "contract.json")
         with open(table, encoding="utf-8") as handle:
-            data = json.load(handle)
+            json.load(handle)
         entries, canonical_repo, findings = csd.load_table(table, csd.load_contract(contract)[0])
         self.assertEqual(findings, [])
         self.assertEqual(canonical_repo, "KingVacua/pre-push-audit")
