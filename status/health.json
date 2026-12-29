@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-29T20:19:26Z",
+  "changed_at": "2026-12-29T20:51:04Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -11,9 +11,9 @@
       "repo": "KingVacua/pre-push-audit",
       "newest": {
         "workflow": "self-check",
-        "sha": "5c4b98e",
+        "sha": "fe6db4d",
         "conclusion": "in_progress",
-        "started_at": "2026-12-29T20:19:04Z"
+        "started_at": "2026-12-29T20:50:40Z"
       },
       "late": [],
       "failed": [],
@@ -34,13 +34,9 @@
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
-        },
-        {
-          "workflow": "-",
-          "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-29T20:19:26Z",
+      "checked_at": "2026-12-29T20:51:04Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
