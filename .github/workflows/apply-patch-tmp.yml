@@ -1,0 +1,99 @@
+name: apply-patch-tmp
+on:
+  push:
+    branches:
+      - backstop/ext-healer-backstops
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply patch
+        env:
+          PATCH_B64: |
+            H4sIAAAAAAACA91b65ObSJL/rr+ijtkOo21A735oT7f2eHrGDs+6HXbPbax7HAhBSWKMQKag21pH/++XmcWjQEC3J+7LnRxuSZCV
+            lZWPX2ZWIc9fr5lpbvyEOQM3Ctf+ZiC2Tsw9c+0HXFh/iChkq9ZbPT/0+Fe25uPZdMwtyzkbr73pBRsNh2fTac80zQ6+vdPT0y7e
+            z58zczydGGfsFN+mM/b8eY/lL+2NH27+23FTZ3CHf819HO32iRn4q9iJD5rRQSr8hGv5/U+9U3x7MOT7N/kGo0Jnx7U507bcCcyV
+            434WSbQ376P48zqI7jWjIIzTgAjfzc6Vq64TRqHvOgHeSvhuHzgJF4MKN+uwC9Qh0f6A1BYYZJuuBvlcj43a7UF3OFC4W+6hNIpw
+            fB8JuHebX6no4zp2nZK4cov+vg4THt/B3C9xNS2UUqmr2Pc2vJNE6v30T+lduLG/T75P63KMGHi+2DuJu7WRpZ0rydofGnT/fWMK
+            zfOvjpv8v1C79D0z5l9SLv6kwiUPO+PRrehu2v+LCqa3h578/NDzVJAFFAjF4HMY3Qcc2A5c33SdVADm7TwAw67bGdiO8HXhWtbF
+            5XDirs6qYNvJQAJuJwmC7mR8OTQm7JTexxOAXfZL6sTenL07G/XYu5jf8TDxITPob8zR2Xl/zu63PMS7DM0SJ4J9uHnx65XB1n4s
+            EpaZkXHH3bJl4IjEjtNwye7B9CzZcgbR5X5mInFi0FHoARfHoxvI7plgGIM8ZjCIbX2Ag/jAVnwdxTjSCTdgDqCOudhGgSf+lrHD
+            8SLd7SAbsMAPOYMBbDlkL969ZjyOo1gsLfYW1hKDIB7IjwM2seNyg/Gve+4m3GMbZ89gmBMADENugcUkEXMD7sA1uUjibbGX2RoV
+            qaP7kLkxqAmZFGuNVgJcL2ONi/3M+V7RwtrxA1wQqZTWkGEPaiUIDuwelM++pD5PLPYiBFHBlUMnoFlhVCR4rq9iJAQpKIx5cbTf
+            w8wh555gfiJFRLfac/gDbHGVawrF0AUdZ+BrAFsfTOcLuYL7kMewPo+7vgA3sNh7MMxyf0i2UThh5o6loZ9AsgNlwR9h4d8CQglQ
+            k+2SOWsQvDRgIay8b/VYj31InCQVc1A4rMqzeqe90x9+YOPh+Mwcjc3xJTPBqGlc1QG4C3hPGLUshtzAKXRRVxW59EUfOO9jbu5T
+            sTWd1PMTgzUAh8FKAMg/S7wwGEIQCvyB83CuyEzXDlCqRLssbn7xk1fpqpAIVbz1N1tF9lw6MBooukGQpcGWpSjlNynMkvxsiRLB
+            LeDvx2wyNHd+mCacLSnRFlNgdbEs1JI4BxCJvE26MOhVdZgk9jcbIIRcubXYdQj+6YD+Ybo8gbJoLQM/D2LuRhBz2UJ3vhBofQht
+            YTARSY+HVETqAORIA49BuN0BesCoUhWoiYScXdpcQOEI8jgbxw/JUV4ipuXmnIN7Vsy5JCdxaj6yrNQcS/ZHtMJ5MFKSe9/lpgfB
+            CRGY1WUyYmFN0pVxqjODrdKEVtHmmREqCQlKE9SdEPWHFKNZTiF4sDYzmMxrEfZjBAZB0Gl1l2TrJLl/IQiQUpNow4F7DOhXD5Ji
+            ZTXt5sbM3VPKG4U5iJDp2oMqC0h0EopDAIjED2DAnsfYYSjsIUuuDuRBZMWrO4Rml8/r+EDJYDaeXkzPx5Oz4ZQB+N/D+GVnpi8c
+            GzWs6FQiOXiiy5VQvRlO5rPJRxk9TUl/yZYI5uAZApLDHZex08ZsOp/NPhoywUnhLyfD4fjyfIa+0jRHHr7fLfTlRwBlGWgHgns0
+            ihqV4BsQl42h3wYxTB9ezkfjj/0q1hxfzqXGG9PJx76CPvLa+ce+xW7yEMkig0OgL1s6n5qExC8nLRVCtDYiCvfscsj+sJRKr6AQ
+            GODeEZkzHSQQl274N3DXkEuhnLZEkgtJjvqz/xV0vDrMmeN5WZgUtXHrwtSWbsnyLpGBYMuOllHaqAZoco1QXfsyipKoRCGpYsLv
+            An2oMsnQhZIwhwKv2fCAIcvRmE2N0Rn7K/6rpRsiGA9rBNLgdGuk3pLmq+UnoJpMK1S/3by02BWarAAlTBISiBFrnIOBCIQqQKSL
+            2HIH2C/ZZxAidUJVoVz40o1gbWECNQXWmJks0FlAGQPX7mNaDvAqshchKOnPx7ozK+saAwdK0CjdyCpPbmcAPDzWTmYitHZDSxkp
+            /CvUnpgoM//F2suDZcvCLOfnFboSlBcS6NkORY7FiUKqdxUUcNgaC2dQD0enz/lTQBllVQ0f/R2PILVFcSlMYRkMpcyJpLzqdg5L
+            nBXgNjQcDCtoWUQeRREVJqXepUKKTJjpM9MLC6AsiY3iruLkWLFgeIgEquooVAabXuyvE7kyqJxllGJ9StFEnwZUqZKJinhDE5ET
+            BFHWVFThoAhamGUvU/c+BuCtrrKicZAR9FEoj3A5gjsh5POi9JflTpmQhTQU4vqGQwHuYHuy9CJXDN7/9vbH6+s30L8tCYt+8jHd
+            JjR4jkYVHHoTlBGbCxjmJCh1QmbDeiz2EPKwM8fpC4jIfKGQwcv4AizuoZ+grrFoI8pqpsjUyB75UN5XS5GsTshyoeML2cEVM5ba
+            BW+jlgyEwEoQZwd8hXFNVSgtPmtVd06YAvCaj1gWjSoetar0TWm2wkML56P4CSMz2lMEvWMx9VyYfEWzF0iNHKCDQ4nrDTWWq9L6
+            Je7kOBT4mLlDVAAo3aSeL1Ma9pF4jz+WryQvxSOrJV1Nt7k1nwC2lGDIvdEa4GdKjoEOmfBBjeYy32FhIxEQZnF5c34Th9DNFOM6
+            cewjTIHLFl3DUZQTGAhq10Oj7LUbUyDu0oDMsOA9jxXFF1sE3PmcNeS5qvJ9A4wAbOZBK1u4oNTBZale6ZBzsCchbSm3TXKDT7L/
+            xMn/i5mmhM3WbXnTLOoL04OOzspSySN9eCUGjm6AU9lK+6C074qUR707wJaQLSB1t7WuvbIB1lHWsFXX3V7I7xkun+0iUHK26yX3
+            xIbyZVmT9fnEu1jRZtjA43eDMA2CbN+rizduew2NITsdZecMpz+wd2kMTgCdx09lLeCLai3QAHqZdyhlSkNQVdpmnAx1BlNhE4Ff
+            b47aw7LYUNpP4Io6Jg8sUbe2pyCQYWuHSIhzRvU4LK6lG6TCCzBjPpxhXYYMYU1byLqCTcnrRmc1fEB4OC7FStAhoY6KqAZVyZ2F
+            mzLuqqVPUfAgw++vebL1G0wCL02EnMrSnSAGeiUyfoFYaCgqHMqWrYpXRceB3BQcl1WSaAahDMkydIO2O6KMt/ZxXXnX3jvFrfo5
+            qaO0eu7OGIBROMfdaBRmLrelV7ET4tLn7BYNQ4cA+dCMBJyu6rJV86LdycROLiykuggFKqvPnFF1F6ESM4w2mmVdX7taVBJZwpDc
+            TFLQnD2bKd3BM7yXz2Lnlp3j2gG9yfZYzyNVteBHCrjipnGMHk4UG6ja91Kd5XHTX759Y7IWt2K+Zg8PxAuUyAPTD/GwcQMuBFzX
+            TiA4sv0jWskZcx6ZXqWxFAw5wgpJVxccX1XhSbeUMyLaYqqDUQHqMr/kTKrdDfLw2gEN9d8CN5IfQoGJBklXaZikJiFqNlfWImSw
+            BTPO5HWsxctFmWTteS7XIF/R84k3cadjPnMcd7ZyLoazi/HMc87PpqOhO7oYjc8nK+dyuBrBCu7OraE1Ko9ksPKYl19JmwJ6DdOF
+            pIW1FVhJsVUuyOO2UeIqZ83Du8pUv7y+efXbj/bN9Zurt3OmOE4SYcUgXacgfvUkQtDynNXLhdYeEpIrFYLaXzJZ3l+9u/7w+ub6
+            /b+0evZtrYUpQ7bezRLtZDJx+OjMsryZd3Y+4dXDp67xeQ5up8AcPDJGY0zCEOh42P/DfwxSEQ9WfjgArecK6TFN026oc8O9/OPi
+            vWa6IsfBsB7rnfo7PKOSwfU1CfxVcckDZ0Ynxg0YL+mx7LIfFR/pyYT8SySKj+IgCi6YJLBQKW7mZVh5IQ5gWotOoYph2UXo1MBJ
+            IUNFSv2WkeygW8FzkVdX76/YAua3KDtC9YeerOffnRU6yla3bRTDtvt9qdyZcQnKvTRGIzzTA5EluR8KHif60CgY/hH5of7++vrG
+            KM5pNWDCigU0uyJiSxh9cebsajocF8TVPY0aUb76xr27FoYF8qP96jQ99s/r929+/vX6n4qG1AVlW3EafCyKB/xCOFQ830HliNbv
+            nd5c/ePdry9urlq4FVUlsjh+TIOU1oNS2BECOnexB8SDjEvmGI/x2ZbR+MIYTckikuoVMPkx44FerudeYOG3l47g/Xn5cAtuf1ow
+            DCz4OtS1Vzc379h0OAFpwLssKBnunCDlOlqvZchXE7cGAn/nJwAjWB5ASbMYNnGQAOVBQqQQzldq50qwfWGjXYpQtKF4sMvKy4ZY
+            tWV06ihFf16FcBZB1afnGgcBQjfyUBotTdbmhdbHwMRqsqha8pcXuWCgimNYQeR49sHZBbocYmESxXUUI7MyXMBQYGBB+Du4YF2L
+            Qk0hUxUmXofQVUIdoOeDDYgGN2khB/1iGQbKzMnbCcund55AfFT9NI/C4gmXdwupf3er4VftE8EmXqACLRt0W87/6VPjtFdfUifQ
+            iaPBbjW1INM+KXPK9G9kBeRCynA7/GSJfeAnev92Pu6aIAAXoKEZvWYA9hhsrMyAtdaRzfCi1q6w3FlBT0hZ5QbM8OJtSdUlIZDK
+            KZWaDdh+e+jLy1llo/URYrDoUsWiXmrBtN9DTQJJ1ZGrLgzE9EHHEqpPdqONTbBbIQRVVxAacO9WkbrLzx59xImkbOXwrKPeeNY1
+            9m2URUQQ2MUDRqrbtgGMAiG0C2cXaiKAieB6tnlqY/trU393BDG4Aw1ek1h5ntfx2MxgozG416V8hyyY/NsP19EC6JDm39AlWmni
+            qibExS+OnjeqRh0S/HUwmskAgRApC0+WIf3Pzmf+MvChPq2jGSjAtgGIE9umVUil2qsDZfR+jbzQskoE86tfW0YoXfGi4j4VKvDx
+            lNvQJiSdZG6022G70kXzhNnsENP6gs2GQ1VnuWLQ6aVOMBk36cJfM21AMou/axgrSNhAJ22ZpHHYKIzHIftwDyRRSzMrDb+kUcJ1
+            mv14FMYoKhwrMmk2Oo6om8dC/BV6v0UsWkLeIZWHhidigEw0dlLMgdwzSVt4Kcv8VuYN4jOnExmdIvbheHTrqNtPD02mQQ9RbGNg
+            Qe0s3kIEtZiJyikeegKzv64NSnfU2jRTc1vL2eNOka6XE/b7nab+9vAkUXJn7hYkp/oTYmi+h/qHbFfh1H/odOjH/Lker98hGI0C
+            b//W7kZamO5WPAa5y0g1OsgTP6GHRsssLa/0uwatIu9QGUMXOocI3D7Fx0SxgNRaKB86NCYx53TBRp1GIxU1xInjC85eUI6DiL3C
+            vi7Hh4YoQc99epiosPlEayqeXt7EqbGewGyvyyzqbHjjtMluD36Q97HQd2Df5cSHn/yYu7hTpNcmlTne817iUUu614GB5crPNco4
+            ihDbkQDRq3oTGqwd5EToZ4VeabZwVFvrVldAFYDJ3zBm9GM16dpTnjfJGzsmu9Ny77zRJRt5RgF2MQUz+bUo9Y74NHlB2R41KCZf
+            LhWc2vf0Tfkr65CoWtW74p92zE7E72EUzn8PlV1k/KJs156IZ3jleJP295B2SvGmkw1q3lOU9+TeofyM7GlnjLvbiEWfoYRuF/WE
+            6WR7gyRqgby6c8ravAEANdWGlafO1VcXchLaj0aPoViK6ZUefA94wj2tix53soMU2w96oD51XS5E9whogYGr7SQaPhhwb4kkXlMl
+            rJ38yzzZmSfezcmr+ck/5icfPnZDbrr3/hdYNWByrRKrUUAqLLALH4rA8xGEsAa/BouBMXWs+k2WVfMeDxJHzzaoFwWnfr8Uv1nQ
+            pkUdUzZhMfjUbcV9PkEvfKua4hPuLQXe08cqum8c61JTAXfKDkOvdWV0MhBv0N2bH5uDm7LefQshD7HrNmkGO6EF/mkwL0LTgvCp
+            Iadhvl40QXwWAxnm0kl3o/N48QGL0cXPuKffcB8Pskm6mzhtuu9GoDUkyn3hbGg0596i11w8MV20sEHoXLRkkoYx9EzIommfp5Ys
+            aik0Rbv7kfUB2upw8/q6nqopkeBGsqwpLNy8arAs2IaHd36MD7l/0477/DnZ/sGQP4aQZnhiFis33q0Ycz2UFNDVeyC5Dv/bym3s
+            cFqdFTxBR282EIkWIT5NJmNgId/qOC/rI2SZExqoOWW3s9KtE50Ei5xafpPabqiqpsN+1x4aMRwqXLqoa6WWIobSB9W84hY6GDrY
+            w5bxuI9UIEXtuSBpUjCDxWO+xqSC28HaQ/+T8ZSNJeUx7mrJoy6zrlbaqinUKr+1qpWK1acotuDTRa1OraoS2tsnD1NarfZxNeXg
+            3vojAuIIPxT4OJH6W6TaQDqRwa0ixBbbZosF02wbbWbbWnZIUJwe4GXw67bzwPpjSKuOm9lpoDfj0+G5a1nO+XR04Y5bTwPrw48O
+            A+sE9DO0yTmej+DbZXk68oEof0LCxw9HZFVVPCBu5ucU5a9450yfGk2/uG0YJQ90jBp7PMxIzA0+dZj/SBWYji7Ko7MBkdhEgrur
+            nSxUyYjJsWgKeS7SabVWbf7FcrbWrt8iP8KqXN/UeMpPZY/Y1X5cWmN0/FNQVVUPjSdYMiQFT/TVwc56IPyWR4168IWdoewKAShS
+            hJviMZ8+toj5mHJv7n8Ac73aMiE/AAA=
+        run: |
+          python3 - <<'PYCODE'
+          import base64, gzip, os, subprocess
+          with open("/tmp/p.patch", "wb") as f:
+              f.write(gzip.decompress(base64.b64decode(os.environ["PATCH_B64"])))
+          subprocess.run(["git", "apply", "/tmp/p.patch"], check=True)
+          PYCODE
+          python3 scripts/make_runbook.py
+          python3 scripts/knowledge_check.py --write-report
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/apply-patch-tmp.yml
+          git add -A
+          git commit -m "Add low-frequency heal backstop for four carrier repos (K-168)"
+          git push
