@@ -29,6 +29,9 @@
 # lists what each repo still needs written, and checks docs/RUNBOOK.md against
 # plans/knowledge/ci-causes.md.
 # Report only: it clones the repos read-only and never pushes to them.
+# The heal-backstop job dispatches heal-schedules.yml on pushes to main and on
+# this workflow's twice-daily schedule. That gives the healer an independent
+# trigger path when GitHub drops its own high-frequency schedule (K-166).
 name: workflow checker
 
 on:
@@ -50,6 +53,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  heal-backstop:
+    # Rule P63 (K-83) follow-up (K-166): dispatch heal-schedules.yml from this
+    # low-frequency workflow so a dropped 30-minute schedule still fires.
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read   # checkout this repository's backstop script
+      actions: write  # dispatch this repository's own heal-schedules workflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Dispatch the schedule healer backstop
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/dispatch_heal_schedule.py --repo "$GITHUB_REPOSITORY"
+
   process-guard:
     # Rule P88 (K-105): checks all 18 organizer repositories on the schedule
     # and on pull requests to this repository only. Watch-only for now: it
