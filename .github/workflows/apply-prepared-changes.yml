@@ -3,6 +3,9 @@
 name: apply prepared changes
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/heal-backstop-rate-limit
 permissions:
   contents: write
 jobs:
