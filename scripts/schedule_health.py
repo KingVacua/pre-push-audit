@@ -78,6 +78,10 @@ GRACE_MINUTES = 60
 SHORT_GAP_GRACE_MINUTES = 120
 SHORT_GAP_LIMIT_MINUTES = 60
 OBSERVED_GAP_RUNS = 4
+# Tolerance rule (K-171): a run or first-commit timestamp may sit at most
+# FUTURE_TOLERANCE_MINUTES after the one scan timestamp captured at the start
+# of the run. A later timestamp is clock skew (UNKNOWN). The STALE comparison
+# adds no tolerance: exactly at the threshold is OK, only older is STALE.
 FUTURE_TOLERANCE_MINUTES = 1
 ALLOWLIST_TOP_FIELDS = ("schema_version", "about", "entries")
 ALLOWLIST_ENTRY_FIELDS = ("repo", "workflow", "state", "reason")
@@ -165,6 +169,25 @@ def format_time(moment):
     return moment.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def resolve_now(now=None):
+    """Return the one UTC scan timestamp used for every comparison in a run (K-171)."""
+    if now is None:
+        now = dt.datetime.now(dt.timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
+    return now.astimezone(dt.timezone.utc)
+
+
+def beyond_future_tolerance(moment, now):
+    """True when a timestamp is past the one-minute scan tolerance (K-171)."""
+    return moment > now + dt.timedelta(minutes=FUTURE_TOLERANCE_MINUTES)
+
+
+def is_stale_age(age_minutes, threshold_minutes):
+    """True only when a run is strictly older than its threshold (K-171)."""
+    return age_minutes > threshold_minutes
+
+
 # --- cron expected gap (uses schedule_map's one expansion) -----------------
 
 
@@ -236,11 +259,7 @@ def stale_threshold_minutes(gap):
 
 def last_scheduled_before(cron, now):
     """Return the last cron firing at or before now, using schedule_map's expansion."""
-    if now is None:
-        now = dt.datetime.now(dt.timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=dt.timezone.utc)
-    now = now.astimezone(dt.timezone.utc)
+    now = resolve_now(now)
     for days in (2, 14, 140, 800):
         start = now - dt.timedelta(days=days)
         times = _cron_occurrences(cron, start, days, until=now)
@@ -253,11 +272,7 @@ def last_scheduled_before(cron, now):
 
 def expected_gap_minutes(cron, now=None):
     """Return the median gap in minutes between cron firings, using schedule_map."""
-    if now is None:
-        now = dt.datetime.now(dt.timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=dt.timezone.utc)
-    now = now.astimezone(dt.timezone.utc)
+    now = resolve_now(now)
     last_error = None
     for days in (14, 140, 800):
         try:
@@ -643,7 +658,7 @@ def classify_runs(
 ):
     """Return one P61 workflow record from its five newest main runs."""
     record = _base_record(entry)
-    now = _normalize_moment(now) if now is not None else dt.datetime.now(dt.timezone.utc)
+    now = _normalize_moment(now) if now is not None else resolve_now()
     if record["expected_gap_minutes"] <= 0:
         record["state"] = "UNKNOWN"
         record["reason"] = "expected gap is missing"
@@ -677,7 +692,7 @@ def classify_runs(
             record["reason"] = "cannot read first commit date on main: invalid date"
             return record
         record["first_commit"] = format_time(commit_at)
-        if commit_at > now + dt.timedelta(minutes=FUTURE_TOLERANCE_MINUTES):
+        if beyond_future_tolerance(commit_at, now):
             record["state"] = "UNKNOWN"
             record["reason"] = (
                 "first commit date on main is in the future (clock skew): %s"
@@ -718,7 +733,7 @@ def classify_runs(
     future = [
         when
         for when, _conclusion in readable
-        if when > now + dt.timedelta(minutes=FUTURE_TOLERANCE_MINUTES)
+        if beyond_future_tolerance(when, now)
     ]
     if future:
         record["state"] = "UNKNOWN"
@@ -758,7 +773,8 @@ def classify_runs(
     record["stale_after_minutes"] = int(threshold)
     record["stale_after"] = format_duration(threshold)
     age_minutes = max(0.0, (now - last_run).total_seconds() / 60.0)
-    if age_minutes > threshold:
+    # Tolerance rule (K-171): equal to the threshold is OK; no extra tolerance.
+    if is_stale_age(age_minutes, threshold):
         record["state"] = "STALE"
         if observed > gap:
             record["reason"] = (
@@ -915,22 +931,14 @@ def _repo_workflows(repo, root, now, client):
 
 def scan_local(root, repo_name="", client=None, now=None):
     """Scan one local checkout's scheduled workflows and return a repo result."""
-    if now is None:
-        now = dt.datetime.now(dt.timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=dt.timezone.utc)
-    now = now.astimezone(dt.timezone.utc)
+    now = resolve_now(now)
     client = client or Client()
     return _repo_workflows(repo_name, os.path.abspath(root), now, client)
 
 
 def scan_api_repo(repo, client, now=None):
     """Scan one repository through the API and never raise past this call."""
-    if now is None:
-        now = dt.datetime.now(dt.timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=dt.timezone.utc)
-    now = now.astimezone(dt.timezone.utc)
+    now = resolve_now(now)
     try:
         payload = client.get_tarball(repo)
         if not isinstance(payload, (bytes, bytearray)):
@@ -1082,10 +1090,7 @@ def build_report(
     allow_path=None,
 ):
     """Return the full JSON-ready report for one or more repo results."""
-    now = now or dt.datetime.now(dt.timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=dt.timezone.utc)
-    now = now.astimezone(dt.timezone.utc)
+    now = resolve_now(now)
     workflows = [record for item in results for record in item["workflows"]]
     for record in workflows:
         record["allowlisted"] = False
@@ -1344,6 +1349,7 @@ def check_findings(
             "GITHUB_TOKEN"
         ):
             return []
+    now = resolve_now(now)
     result = scan_local(root, repo_name, client=client, now=now)
     allow_path = allowlist_path or DEFAULT_ALLOWLIST
     allow_entries, allow_errors = load_allowlist(allow_path)
@@ -1460,11 +1466,7 @@ def scan_contract(
     else:
         repos = [only_repo]
     client = client or Client()
-    if now is None:
-        now = dt.datetime.now(dt.timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=dt.timezone.utc)
-    now = now.astimezone(dt.timezone.utc)
+    now = resolve_now(now)
     allow_path = allowlist_path or DEFAULT_ALLOWLIST
     if allow_entries is None and allow_errors is None:
         allow_entries, allow_errors = load_allowlist(allow_path)
@@ -1533,11 +1535,7 @@ def main(argv=None, client=None, now=None):
     if args.root and args.repo_full:
         print("Error: give either a checkout path or --repo, not both", file=sys.stderr)
         return 2
-    if now is None:
-        now = dt.datetime.now(dt.timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=dt.timezone.utc)
-    now = now.astimezone(dt.timezone.utc)
+    now = resolve_now(now)
     allow_path = args.allow_list or DEFAULT_ALLOWLIST
     allow_entries, allow_errors = load_allowlist(allow_path)
     if args.root:

@@ -776,6 +776,54 @@ class ClientRequestTest(unittest.TestCase):
         self.assertEqual(client.calls, 2)
         self.assertIn("HTTP 500", str(caught.exception))
 
+    def test_repeated_runs_with_same_input_are_stable_and_use_one_timestamp(self):
+        class TickingDateTime(dt.datetime):
+            ticks = 0
+
+            @classmethod
+            def now(cls, tz=None):
+                TickingDateTime.ticks += 1
+                moment = cls(2026, 12, 20, 12, 0, tzinfo=dt.timezone.utc)
+                return moment + dt.timedelta(minutes=TickingDateTime.ticks)
+
+        class Clock:
+            datetime = TickingDateTime
+            timedelta = dt.timedelta
+            timezone = dt.timezone
+
+        outputs = []
+        for _ in range(3):
+            TickingDateTime.ticks = 0
+            client = FixtureClient("late_outside_grace")
+            out = io.StringIO()
+            with mock.patch.object(schedule_health, "dt", Clock):
+                with contextlib.redirect_stdout(out):
+                    code = schedule_health.main(
+                        ["--repo", client.repo, "--json"], client=client
+                    )
+            self.assertEqual(TickingDateTime.ticks, 1)
+            outputs.append((code, out.getvalue()))
+        self.assertEqual(len(set(outputs)), 1)
+        payload = json.loads(outputs[0][1])
+        self.assertEqual(payload["generated_at"], "2026-12-20T12:01:00Z")
+        self.assertEqual(payload["repos"][0]["workflows"][0]["state"], "STALE")
+
+    def test_scan_timestamp_tolerance_rule(self):
+        now = schedule_health.parse_time("2026-12-20T12:00:00Z")
+        self.assertEqual(schedule_health.FUTURE_TOLERANCE_MINUTES, 1)
+        self.assertFalse(
+            schedule_health.beyond_future_tolerance(
+                now + dt.timedelta(minutes=1), now
+            )
+        )
+        self.assertTrue(
+            schedule_health.beyond_future_tolerance(
+                now + dt.timedelta(minutes=1, seconds=1), now
+            )
+        )
+        self.assertFalse(schedule_health.is_stale_age(150, 150))
+        self.assertTrue(schedule_health.is_stale_age(150.01, 150))
+
     def test_api_refusal_is_an_error_with_clear_message(self):
         class Refusing:
             def __call__(self, request, timeout=10):
