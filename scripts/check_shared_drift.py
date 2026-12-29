@@ -524,6 +524,43 @@ def _cron_line_info(text):
     return " ".join(match.group("cron").split()), line, 1
 
 
+def _minute_set(field):
+    """Expand one cron minute field to the set of minutes it fires."""
+    text = str(field).strip()
+    if not text:
+        raise ValueError("empty minute field")
+    values = set()
+    for part in text.split(","):
+        part = part.strip()
+        if not part:
+            raise ValueError("empty minute item")
+        step = 1
+        base = part
+        if "/" in part:
+            base, step_text = part.split("/", 1)
+            if not step_text.isdigit() or int(step_text) <= 0:
+                raise ValueError("bad minute step %r" % step_text)
+            step = int(step_text)
+        if base == "*":
+            first, last = 0, 59
+        elif "-" in base:
+            bits = base.split("-", 1)
+            if not all(bit.isdigit() for bit in bits):
+                raise ValueError("bad minute range %r" % base)
+            first, last = int(bits[0]), int(bits[1])
+        elif base.isdigit():
+            first = int(base)
+            last = 59 if "/" in part else first
+        else:
+            raise ValueError("bad minute value %r" % base)
+        if first < 0 or last > 59 or first > last:
+            raise ValueError("minute out of range %r" % part)
+        values.update(range(first, last + 1, step))
+    if not values:
+        raise ValueError("minute field is empty")
+    return values
+
+
 def _normalized_schedule(text):
     matches = list(CRON_LINE_RE.finditer(text))
     if len(matches) != 1:
@@ -554,17 +591,18 @@ def _schedule_problem(rel, canonical_text, target_text, repo_name, canonical_rep
             % (rel, target_cron, canonical_cron)
         )
     try:
-        canonical_minute = int(canonical_fields[0])
-        target_minute = int(target_fields[0])
-    except ValueError:
-        return target_line, (
-            "%s uses cron '%s' but the minute is not a whole number; canonical cron is '%s'"
-            % (rel, target_cron, canonical_cron)
+        canonical_minutes = _minute_set(canonical_fields[0])
+    except ValueError as error:
+        return canonical_line, (
+            "canonical cron '%s' has an unreadable minute field (%s)"
+            % (canonical_cron, error)
         )
-    if not 0 <= canonical_minute <= 59 or not 0 <= target_minute <= 59:
+    try:
+        target_minutes = _minute_set(target_fields[0])
+    except ValueError as error:
         return target_line, (
-            "%s uses cron '%s' but the minute is outside 0 to 59; canonical cron is '%s'"
-            % (rel, target_cron, canonical_cron)
+            "%s uses cron '%s' but the minute field cannot be read (%s); canonical cron is '%s'"
+            % (rel, target_cron, error, canonical_cron)
         )
     if target_fields[1:] != canonical_fields[1:]:
         return target_line, (
@@ -576,10 +614,13 @@ def _schedule_problem(rel, canonical_text, target_text, repo_name, canonical_rep
             "canonical repository %s must keep canonical cron '%s', not '%s'"
             % (repo_name, canonical_cron, target_cron)
         )
-    if repo_name != canonical_repo and target_minute == canonical_minute:
+    if repo_name != canonical_repo and (target_minutes & canonical_minutes):
+        shared = ", ".join(str(value) for value in sorted(target_minutes & canonical_minutes))
         return target_line, (
-            "%s uses canonical cron '%s'; each repository must use a different minute so the "
-            "18 carriers do not fire in the same minute" % (rel, target_cron)
+            "%s uses cron '%s' which overlaps canonical cron '%s' at minute(s) %s; "
+            "each repository must use a different minute so the 18 carriers do not "
+            "fire in the same minute"
+            % (rel, target_cron, canonical_cron, shared)
         )
     canonical_norm = _normalized_schedule(canonical_text)
     target_norm = _normalized_schedule(target_text)
