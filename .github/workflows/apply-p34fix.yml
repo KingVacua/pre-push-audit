@@ -13,9 +13,12 @@ jobs:
         with:
           fetch-depth: 0
       - name: Apply patch once
-        if: ${{ !contains(github.event.head_commit.message, 'Use signed patch URL') }}
         run: |
           set -euo pipefail
+          if ! grep -q '1-59/10' templates/heal-backstop.yml; then
+            echo 'patch already applied'
+            exit 0
+          fi
           curl -fsSL 'https://tmpfiles.org/dl/1798561207.e5964a47736187b2/wjAHpDAlT9Vz/ppa.patch' -o ppa.patch
           git apply --whitespace=nowarn ppa.patch
           git config user.name "github-actions[bot]"
