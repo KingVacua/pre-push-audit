@@ -1,0 +1,27 @@
+name: apply ppafix2
+on:
+  push:
+    branches: [feat/backstop-stale-dispatch]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, 'Remove temporary ppafix2 helper') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Apply patch once
+        run: |
+          set -euo pipefail
+          if git apply --reverse --check ppafix2.patch 2>/dev/null; then
+            echo "patch already applied; nothing to do"
+            exit 0
+          fi
+          git apply --whitespace=nowarn ppafix2.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tests/test_heal_backstop.py
+          git commit -m "Make unreadable repository test independent of GITHUB_REPOSITORY"
+          git push origin HEAD:feat/backstop-stale-dispatch
