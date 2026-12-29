@@ -3,9 +3,6 @@
 name: apply prepared changes
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - fix/heal-backstop-rate-limit
 permissions:
   contents: write
 jobs:
@@ -25,7 +22,8 @@ jobs:
           pathlib.Path('/tmp/heal-backstop.patch').write_bytes(gzip.decompress(data))
           PY
           git apply /tmp/heal-backstop.patch
-          git rm -r .tmp-hb .github/workflows/apply-prepared-changes.yml
+          git checkout -- .github/workflows/check-workflows.yml .github/workflows/heal-schedules.yml .github/workflows/pr-preflight.yml .github/workflows/schedule-health.yml
+          git rm -r .tmp-hb
           git add -A
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Fix heal backstop and rate-limit retry (K-166)'
           git push origin HEAD:fix/heal-backstop-rate-limit
