@@ -323,7 +323,7 @@ def _parse_time(value, now=None):
     return moment
 
 
-def fetch_status(repo, opener=urllib.request.urlopen, branch=STATUS_BRANCH):
+def fetch_status(repo, opener=urllib.request.urlopen, branch=STATUS_BRANCH, now=None):
     """Read one repository's status file from the public raw URL. No token."""
     if not isinstance(repo, str) or not REPO_RE.fullmatch(repo.strip("/")):
         return {"repo": short_text(repo, 80), "state": "unreadable", "reason": "repository name is not owner/name"}
@@ -363,7 +363,9 @@ def fetch_status(repo, opener=urllib.request.urlopen, branch=STATUS_BRANCH):
         return {"repo": repo, "state": "unreadable", "reason": "the first repo entry is not an object"}
     if own.get("repo") != repo:
         return {"repo": repo, "state": "unreadable", "reason": "the status file is for a different repository"}
-    checked = _parse_time(own.get("checked_at"), dt.datetime.now(dt.timezone.utc))
+    if now is None:
+        now = dt.datetime.now(dt.timezone.utc)
+    checked = _parse_time(own.get("checked_at"), now)
     if checked is None:
         return {"repo": repo, "state": "unreadable", "reason": "checked_at is missing, unreadable, or in the future"}
     maintenance = own.get("maintenance")
@@ -408,7 +410,7 @@ def build_report(contract, now, window, tz, opener=urllib.request.urlopen):
     for repo in sorted(contract["repos"]):
         if not isinstance(repo, str) or not REPO_RE.fullmatch(repo):
             raise ValueError("contract has a repository name that is not owner/name: %s" % short_text(repo, 80))
-        rows.append(fetch_status(repo, opener=opener))
+        rows.append(fetch_status(repo, opener=opener, now=now))
     return {
         "schema_version": 1,
         "changed_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -521,7 +523,7 @@ def main(argv=None):
 
     try:
         if args.command == "table":
-            fresh = build_table(args.source_root)
+            fresh = build_table(args.source_root, now=now)
             if os.path.lexists(args.out):
                 fresh = keep_plans(load_json(args.out, missing_ok=False), fresh)
             text = json.dumps(fresh, indent=2) + "\n"

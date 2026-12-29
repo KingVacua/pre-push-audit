@@ -50,6 +50,9 @@ DEFAULT_RUN_LIMIT = 100
 LOG_TAIL_LINES = 400
 BRANCH = ecosystem_report.BRANCH
 FAILED_CONCLUSIONS = {"failure", "timed_out", "startup_failure"}
+# Schedule health reads live run history in other repositories. A same-commit
+# red then green there is external state that changed, not a code test flake.
+EXTERNAL_STATE_WORKFLOWS = ("schedule health",)
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s?")
 UNITTEST_HEADER_RE = re.compile(r"^(?:FAIL|ERROR):\s+([^\s(]+)\s+\(([^)]+)\)")
@@ -167,6 +170,23 @@ def fetch_main_runs(client, repo, limit=DEFAULT_RUN_LIMIT):
     return runs
 
 
+def kind_for_workflow(workflow):
+    """Classify one workflow: external-state reds or code flakes."""
+    name = str(workflow or "").strip().lower()
+    for prefix in EXTERNAL_STATE_WORKFLOWS:
+        if name == prefix or name.startswith(prefix + " ("):
+            return "external-state"
+    return "code"
+
+
+def row_kind(row):
+    """Return the row kind, defaulting old rows by workflow name."""
+    kind = str(row.get("kind") or "").strip().lower()
+    if kind in ("code", "external-state"):
+        return kind
+    return kind_for_workflow(row.get("workflow"))
+
+
 def find_flakes(repo, runs):
     """Find failed-then-passed groups on one commit and one workflow."""
     groups = collections.defaultdict(list)
@@ -213,6 +233,7 @@ def find_flakes(repo, runs):
                 "minutes_lost": round(minutes, 2),
                 "failing_test": "",
                 "assertion_text": "",
+                "kind": kind_for_workflow(workflow),
                 "status": "open",
             }
         )
@@ -353,11 +374,13 @@ def update_statuses(rows, repo, runs):
     return changed
 
 
-def recent_groups(rows, now):
-    """Group flake rows from the last 30 days by (repo, test)."""
+def recent_groups(rows, now, kind="code"):
+    """Group rows of one kind from the last 30 days by (repo, test)."""
     cutoff = now - dt.timedelta(days=WINDOW_DAYS)
     groups = collections.defaultdict(list)
     for row in rows:
+        if row_kind(row) != kind:
+            continue
         moment = ecosystem_report.parse_time(row.get("first_failure_time") or "")
         if moment is None or moment < cutoff:
             continue
@@ -370,9 +393,8 @@ def recent_groups(rows, now):
     return groups
 
 
-def summarize(rows, now):
-    """Count flakes, repeated tests and the worst test in the last 30 days."""
-    groups = recent_groups(rows, now)
+def summarize_groups(groups):
+    """Count groups, repeats and the worst group."""
     flakes = sum(len(entries) for entries in groups.values())
     repeats = sum(1 for entries in groups.values() if len(entries) >= 2)
     worst = None
@@ -396,6 +418,18 @@ def summarize(rows, now):
     return {"flakes": flakes, "repeats": repeats, "worst_test": worst}
 
 
+def summarize(rows, now):
+    """Count code flakes and external-state reds separately in the last 30 days."""
+    code = summarize_groups(recent_groups(rows, now, "code"))
+    external = summarize_groups(recent_groups(rows, now, "external-state"))
+    return {
+        "flakes": code["flakes"],
+        "repeats": code["repeats"],
+        "worst_test": code["worst_test"],
+        "external_state": external,
+    }
+
+
 def summary_line(summary):
     """One plain line for logs and the ecosystem report."""
     worst = summary.get("worst_test")
@@ -407,11 +441,28 @@ def summary_line(summary):
         )
     else:
         worst_text = "none"
-    return "Flakes in the last 30 days: %d; repeats: %d; worst test: %s." % (
+    line = "Flakes in the last 30 days: %d; repeats: %d; worst test: %s." % (
         int(summary.get("flakes") or 0),
         int(summary.get("repeats") or 0),
         worst_text,
     )
+    external = summary.get("external_state") or {}
+    if int(external.get("flakes") or 0):
+        worst_ext = external.get("worst_test")
+        if isinstance(worst_ext, dict):
+            ext_text = "%s %s (%d)" % (
+                safety.safe_text(worst_ext.get("repo") or "unknown", 140),
+                safety.safe_text(worst_ext.get("test") or "unknown", 200),
+                int(worst_ext.get("count") or 0),
+            )
+        else:
+            ext_text = "none"
+        line += " External-state reds: %d; repeats: %d; worst: %s." % (
+            int(external.get("flakes") or 0),
+            int(external.get("repeats") or 0),
+            ext_text,
+        )
+    return line
 
 
 def render_issue_body(rows, now):
@@ -439,6 +490,41 @@ def render_issue_body(rows, now):
     if not ordered:
         lines.append("| _none_ | _none_ | 0 | - | - |")
     for (repo, test), entries in ordered:
+        statuses = {str(row.get("status") or "open").lower() for row in entries}
+        state = "closed" if statuses == {"closed"} else "open"
+        last_time = max(
+            (str(row.get("first_failure_time") or "") for row in entries),
+            default="",
+        )
+        lines.append(
+            "| %s | %s | %d | %s | %s |"
+            % (
+                safety.safe_text(repo, 140),
+                safety.safe_text(test, 200),
+                len(entries),
+                state,
+                ecosystem_report.format_time(last_time),
+            )
+        )
+    lines.extend(
+        [
+            "",
+            "## External-state reds (not code flakes)",
+            "",
+            "These are checks that watch live state in other repositories. A red then green on the same commit can mean the external state changed.",
+            "",
+            "| Repo | Test | Reds | Status | Last seen |",
+            "| --- | --- | ---: | --- | --- |",
+        ]
+    )
+    ext_groups = recent_groups(rows, now, "external-state")
+    ext_ordered = sorted(
+        ext_groups.items(),
+        key=lambda item: (-len(item[1]), item[0][0], item[0][1]),
+    )
+    if not ext_ordered:
+        lines.append("| _none_ | _none_ | 0 | - | - |")
+    for (repo, test), entries in ext_ordered:
         statuses = {str(row.get("status") or "open").lower() for row in entries}
         state = "closed" if statuses == {"closed"} else "open"
         last_time = max(
@@ -486,6 +572,7 @@ def update_issue(client, issue_repo, rows, now):
         issue for issue in matches if str(issue.get("state") or "").lower() == "open"
     ]
     existing = open_matches[0] if open_matches else (matches[0] if matches else None)
+    # External-state reds are shown in the issue body but never open it alone.
     required = int(summary.get("repeats") or 0) >= 1
     if not required:
         if existing is not None and str(existing.get("state") or "").lower() == "open":

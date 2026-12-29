@@ -165,6 +165,8 @@ def messages(plans, now=None):
 
 def state(plans, include_all=False, now=None):
     """The shared state file every tool may read."""
+    if now is None:
+        now = dt.datetime.now(dt.timezone.utc)
     open_items = []
     for plan_item in plans:
         for need in plan_item["needs"]:
@@ -183,7 +185,7 @@ def state(plans, include_all=False, now=None):
                 )
     return {
         "schema_version": SCHEMA,
-        "generated_at": (now or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "contract": "contract/contract.json",
         "repos_checked": len(plans),
         "repos_ready": len(

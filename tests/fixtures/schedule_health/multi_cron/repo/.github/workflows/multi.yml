@@ -1,0 +1,16 @@
+# Purpose: Fixture workflow with two cron lines for schedule health.
+# State: live
+name: multi
+on:
+  schedule:
+    - cron: "9,24,39,54 * * * *"
+    - cron: "7 4 1 * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo ok
