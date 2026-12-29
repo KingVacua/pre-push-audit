@@ -315,5 +315,116 @@ class FlakeLedgerTest(unittest.TestCase):
         self.assertIn("Error: Give either --repo owner/name or --all-repos.", err.getvalue())
 
 
+class ExternalStateSplitTest(unittest.TestCase):
+    def setUp(self):
+        self.now = NOW
+
+    def rows(self):
+        return [
+            {
+                "repo": REPO,
+                "commit": "c" * 40,
+                "workflow": "workflow checker",
+                "first_failure_time": "2026-12-20T10:00:00Z",
+                "later_success_time": "2026-12-20T10:05:00Z",
+                "failing_test": "test_example.ExampleTest.test_slow_check",
+                "status": "open",
+            },
+            {
+                "repo": REPO,
+                "commit": "d" * 40,
+                "workflow": "schedule health",
+                "first_failure_time": "2026-12-19T09:00:00Z",
+                "later_success_time": "2026-12-19T09:15:00Z",
+                "failing_test": "",
+                "status": "open",
+            },
+            {
+                "repo": REPO,
+                "commit": "e" * 40,
+                "workflow": "schedule health",
+                "first_failure_time": "2026-12-18T09:00:00Z",
+                "later_success_time": "2026-12-18T09:15:00Z",
+                "failing_test": "",
+                "kind": "external-state",
+                "status": "open",
+            },
+        ]
+
+    def test_new_schedule_health_row_is_external_state(self):
+        runs = [
+            {
+                "id": 700,
+                "head_sha": SHA_A,
+                "workflow": "schedule health",
+                "conclusion": "failure",
+                "created_at": "2026-12-20T10:00:00Z",
+                "moment": dt.datetime(2026, 12, 20, 10, 0, tzinfo=dt.timezone.utc),
+            },
+            {
+                "id": 701,
+                "head_sha": SHA_A,
+                "workflow": "schedule health",
+                "conclusion": "success",
+                "created_at": "2026-12-20T10:10:00Z",
+                "moment": dt.datetime(2026, 12, 20, 10, 10, tzinfo=dt.timezone.utc),
+            },
+        ]
+        found = flake_ledger.find_flakes(REPO, runs)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["kind"], "external-state")
+
+    def test_summary_splits_code_flakes_from_external_state_reds(self):
+        summary = flake_ledger.summarize(self.rows(), self.now)
+        self.assertEqual(summary["flakes"], 1)
+        self.assertEqual(summary["repeats"], 0)
+        self.assertEqual(summary["worst_test"]["test"], "test_example.ExampleTest.test_slow_check")
+        self.assertEqual(summary["external_state"]["flakes"], 2)
+        self.assertEqual(summary["external_state"]["repeats"], 1)
+        line = flake_ledger.summary_line(summary)
+        self.assertIn(
+            "Flakes in the last 30 days: 1; repeats: 0; worst test: %s test_example.ExampleTest.test_slow_check (1)."
+            % REPO,
+            line,
+        )
+        self.assertIn("External-state reds: 2; repeats: 1; worst: %s schedule health (check) (2)." % REPO, line)
+
+    def test_issue_body_lists_external_state_reds_separately(self):
+        body = flake_ledger.render_issue_body(self.rows(), self.now)
+        self.assertIn("| Repo | Test | Flakes | Status | Last seen |", body)
+        self.assertIn("## External-state reds (not code flakes)", body)
+        self.assertIn("| %s | schedule health (check) | 2 | open |" % REPO, body)
+
+    def test_only_external_state_repeats_do_not_open_the_issue(self):
+        client = FixtureClient("repeat_issue")
+        code, action, number = None, None, None
+        action, number = flake_ledger.update_issue(
+            client,
+            REPO,
+            [
+                {
+                    "repo": REPO,
+                    "commit": "d" * 40,
+                    "workflow": "schedule health",
+                    "first_failure_time": "2026-12-19T09:00:00Z",
+                    "later_success_time": "2026-12-19T09:15:00Z",
+                    "status": "open",
+                },
+                {
+                    "repo": REPO,
+                    "commit": "e" * 40,
+                    "workflow": "schedule health",
+                    "first_failure_time": "2026-12-18T09:00:00Z",
+                    "later_success_time": "2026-12-18T09:15:00Z",
+                    "status": "open",
+                },
+            ],
+            self.now,
+        )
+        self.assertEqual(action, "none")
+        self.assertIsNone(number)
+        self.assertEqual(client.issues, [])
+
+
 if __name__ == "__main__":
     unittest.main()

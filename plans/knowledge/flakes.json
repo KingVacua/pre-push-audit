@@ -14,7 +14,8 @@
       "minutes_lost": 7.97,
       "failing_test": "",
       "assertion_text": "",
-      "status": "open"
+      "status": "open",
+      "kind": "code"
     },
     {
       "repo": "KingVacua/pre-push-audit",
@@ -29,7 +30,8 @@
       "minutes_lost": 3.05,
       "failing_test": "test_rehearsal_hardening.RehearsalHardeningTest.test_child_timeout_fails_named_step_and_cleanup_runs",
       "assertion_text": "AssertionError: 'first_report' != 'owner_dues'",
-      "status": "open"
+      "status": "open",
+      "kind": "code"
     },
     {
       "repo": "KingVacua/pre-push-audit",
@@ -44,7 +46,8 @@
       "minutes_lost": 13.05,
       "failing_test": "",
       "assertion_text": "",
-      "status": "open"
+      "status": "open",
+      "kind": "external-state"
     },
     {
       "repo": "KingVacua/vacua-site",
@@ -59,7 +62,8 @@
       "minutes_lost": 4.58,
       "failing_test": "",
       "assertion_text": "",
-      "status": "open"
+      "status": "open",
+      "kind": "code"
     },
     {
       "repo": "KingVacua/pre-push-audit",
@@ -74,7 +78,8 @@
       "minutes_lost": 13.4,
       "failing_test": "",
       "assertion_text": "",
-      "status": "open"
+      "status": "open",
+      "kind": "external-state"
     }
   ]
 }

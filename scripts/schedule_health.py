@@ -476,6 +476,42 @@ class Client:
             raise ApiError("response has no workflow_runs list")
         return runs[:PER_PAGE]
 
+    def dispatch_workflow(self, repo, workflow_file, ref="main"):
+        """Dispatch one workflow on one repository with a single bounded POST."""
+        path = "/repos/%s/actions/workflows/%s/dispatches" % (
+            urllib.parse.quote(str(repo).strip("/"), safe="/"),
+            urllib.parse.quote(str(workflow_file), safe=""),
+        )
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "kingvacua-schedule-health",
+        }
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+
+        def count_call():
+            self.calls += 1
+
+        try:
+            github_request.request_bytes(
+                self.base + path,
+                headers=headers,
+                method="POST",
+                data=json.dumps({"ref": ref}).encode("utf-8"),
+                timeout=self.timeout,
+                opener=self.opener,
+                retry_attempts=1,
+                base_delay=self.retry_delay,
+                max_bytes=MAX_RESPONSE_BYTES,
+                display_path=path,
+                on_attempt=count_call,
+            )
+        except github_request.RequestFailed as error:
+            raise _api_error(error) from error
+        return True
+
     def first_commit_date(self, repo, workflow_file):
         """Read one bounded commits page for a workflow and cache its first date."""
         key = (str(repo), str(workflow_file))
@@ -912,12 +948,36 @@ def _skipped_parked(repo, entries):
     ]
 
 
+def _heal_workflow_for(files):
+    """Return the repository's healer workflow when it holds one."""
+    keys = set(files or ())
+    for workflow in SELF_HEAL_WORKFLOWS:
+        if workflow in keys:
+            return workflow
+    return None
+
+
+def _local_heal_workflow(root):
+    """Return the local checkout's healer workflow when it holds one."""
+    for workflow in SELF_HEAL_WORKFLOWS:
+        if os.path.isfile(os.path.join(root, workflow.replace("/", os.sep))):
+            return workflow
+    return None
+
+
+def _attach_heal_targets(records, target):
+    """Record the healer workflow each result can dispatch."""
+    for record in records:
+        record["_heal_workflow"] = target
+
+
 def _repo_workflows(repo, root, now, client):
     """Discover local workflow schedules for one repo and read their runs."""
     entries, parse_errors = _parse_local_workflows(root, repo, now)
     skipped = _skipped_parked(repo, entries)
     active = [entry for entry in entries if not entry.get("parked")]
     records = _scan_entries(active, now, client)
+    _attach_heal_targets(records, _local_heal_workflow(root))
     api_errors = sum(1 for record in records if record["state"] == "UNKNOWN")
     return {
         "repo": repo,
@@ -961,6 +1021,7 @@ def scan_api_repo(repo, client, now=None):
     active = [entry for entry in entries if not entry.get("parked")]
     records = _scan_entries(active, now, client)
     _forgive_after_self_heal(records, active, repo, files, client, now)
+    _attach_heal_targets(records, _heal_workflow_for(files))
     api_errors = sum(1 for record in records if record["state"] == "UNKNOWN")
     return {
         "repo": repo,
@@ -1160,6 +1221,17 @@ def build_report(
                     % (entry["state"], record["state"]),
                 }
             )
+    for record in workflows:
+        record["scan_time"] = format_time(now)
+        last_run = parse_time(record.get("last_run"))
+        age = max(0.0, (now - last_run).total_seconds() / 60.0) if last_run else None
+        record["age_minutes"] = round(age, 1) if age is not None else None
+        record["age"] = format_duration(age) if age is not None else "-"
+        record["heal_target"] = record.get("_heal_workflow")
+        record["heal_action"] = record.get("heal_action") or None
+        record["heal_error"] = record.get("heal_error")
+        record["healed_at"] = record.get("healed_at")
+        record["next_action"] = next_action_for(record)
     counts = {state: 0 for state in STATES}
     for record in workflows:
         if record.get("allowlisted"):
@@ -1179,6 +1251,8 @@ def build_report(
         "hidden_by_allowlist": len(hidden),
         "allowlist_errors": len(allow_issues),
     }
+    summary["heal_dispatched"] = 0
+    summary["heal_failed"] = 0
     clean_results = []
     for item in results:
         clean = dict(item)
@@ -1217,10 +1291,38 @@ def report_exit_code(report):
 # --- plain and JSON output --------------------------------------------------
 
 
+def next_action_for(record):
+    """Return the next action for a non-OK workflow, or None when OK."""
+    state = record.get("state")
+    repo = record.get("repo") or ""
+    workflow = record.get("workflow") or ""
+    target = record.get("heal_target") or record.get("_heal_workflow")
+    url = "https://github.com/%s/actions/workflows/%s" % (
+        repo,
+        workflow.rsplit("/", 1)[-1],
+    )
+    if state == "OK":
+        return None
+    if state == "STALE":
+        if target:
+            return "dispatch %s on %s" % (target, repo)
+        return "open %s and dispatch a run; check the schedule" % url
+    if state == "FAILING":
+        return "open %s and fix the failing run" % url
+    if state == "NEVER RAN":
+        if target:
+            return "dispatch %s on %s once" % (target, repo)
+        return "open %s and dispatch a run once" % url
+    if state == "UNKNOWN":
+        return "check the API error and rerun schedule health"
+    return None
+
+
 def workflow_line(record):
     """Return the one plain line for one scheduled workflow."""
     line = (
-        "%s %s cron=%r expected_gap=%s last_run=%s last_success=%s state=%s"
+        "%s %s cron=%r expected_gap=%s last_run=%s last_success=%s state=%s "
+        "scan_time=%s age=%s"
         % (
             record["repo"],
             record["workflow"],
@@ -1229,10 +1331,21 @@ def workflow_line(record):
             record["last_run"] or "-",
             record["last_success"] or "-",
             record["state"],
+            record.get("scan_time") or "-",
+            record.get("age") or "-",
         )
     )
+    heal_action = record.get("heal_action")
+    if heal_action:
+        line += " heal_action=%s" % heal_action
+        if record.get("heal_target"):
+            line += " heal_target=%s" % record["heal_target"]
+        if record.get("heal_error"):
+            line += " heal_error=%r" % record["heal_error"]
     if record.get("reason") and record["state"] != "OK":
         line += " reason=%r" % record["reason"]
+    if record.get("next_action"):
+        line += " next_action=%r" % record["next_action"]
     return line
 
 
@@ -1480,6 +1593,45 @@ def scan_contract(
     )
 
 
+def auto_heal_report(report, client):
+    """Dispatch the repository healer for each visible STALE workflow once."""
+    dispatched = 0
+    failed = 0
+    for item in report.get("repos") or []:
+        repo = item.get("repo") or ""
+        for record in item.get("workflows") or []:
+            if record.get("state") != "STALE" or record.get("allowlisted"):
+                continue
+            target = record.get("heal_target") or record.get("_heal_workflow")
+            record["healed_at"] = report.get("generated_at")
+            record["heal_target"] = target
+            if not target:
+                record["heal_action"] = "failed"
+                record["heal_error"] = "no healer workflow found in repository"
+                failed += 1
+                continue
+            method = getattr(client, "dispatch_workflow", None)
+            if not callable(method):
+                record["heal_action"] = "failed"
+                record["heal_error"] = "client cannot dispatch workflows"
+                failed += 1
+                continue
+            try:
+                method(repo, target)
+            except Exception as error:  # noqa: BLE001 - report each dispatch failure plainly
+                record["heal_action"] = "failed"
+                record["heal_error"] = short_reason(error)
+                failed += 1
+                continue
+            record["heal_action"] = "dispatched"
+            record["heal_error"] = None
+            dispatched += 1
+    summary = report.setdefault("summary", {})
+    summary["heal_dispatched"] = dispatched
+    summary["heal_failed"] = failed
+    return dispatched, failed
+
+
 def print_report(report, as_json=False):
     """Print the report as JSON or plain lines."""
     if as_json:
@@ -1531,11 +1683,18 @@ def main(argv=None, client=None, now=None):
         default=None,
         help="path to contract/schedule-health-allow.json (default: contract/schedule-health-allow.json)",
     )
+    parser.add_argument(
+        "--auto-heal",
+        action="store_true",
+        help="dispatch the repository healer for each visible STALE workflow once",
+    )
     args = parser.parse_args(argv)
     if args.root and args.repo_full:
         print("Error: give either a checkout path or --repo, not both", file=sys.stderr)
         return 2
     now = resolve_now(now)
+    if args.auto_heal and client is None:
+        client = Client()
     allow_path = args.allow_list or DEFAULT_ALLOWLIST
     allow_entries, allow_errors = load_allowlist(allow_path)
     if args.root:
@@ -1555,6 +1714,8 @@ def main(argv=None, client=None, now=None):
             allow_errors=allow_errors,
             allow_path=allow_path,
         )
+        if args.auto_heal:
+            auto_heal_report(report, client)
         print_report(report, args.json)
         return report_exit_code(report)
     try:
@@ -1570,6 +1731,8 @@ def main(argv=None, client=None, now=None):
     except ScheduleHealthError as error:
         print("Error: %s" % short_reason(error), file=sys.stderr)
         return 2
+    if args.auto_heal:
+        auto_heal_report(report, client)
     print_report(report, args.json)
     return report_exit_code(report)
 

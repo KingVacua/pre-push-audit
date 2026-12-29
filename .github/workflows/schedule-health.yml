@@ -7,11 +7,16 @@
 # makes one bounded list-runs call per workflow on main with per_page 5, a
 # short timeout and a short retry, and prints one plain line per scheduled
 # workflow with repo, workflow, cron, expected gap, last run time, last
-# success time and state (OK, STALE, FAILING, NEVER RAN or UNKNOWN). It exits
-# nonzero on STALE, FAILING, NEVER RAN, UNKNOWN, parse errors or API errors.
+# success time, state, scan time, age and next action (OK, STALE, FAILING,
+# NEVER RAN or UNKNOWN). It exits nonzero on STALE, FAILING, NEVER RAN,
+# UNKNOWN, parse errors or API errors. With --auto-heal it dispatches the
+# repository healer once for each visible STALE workflow and reports blocked
+# permission clearly; STALE still fails. A second step with if: always()
+# writes a 30-day trend view and keeps the Markdown and JSON in the run.
 # It never pushes, comments on another repository, edits another repository
-# or merges. The job uses this repository's built-in GITHUB_TOKEN for API
-# quota; no new secret is needed.
+# or merges. The job uses secrets.GH_TOKEN when set, else the built-in
+# GITHUB_TOKEN. A token that can dispatch other repositories is optional; auto-
+# heal reports a blocked dispatch and never hides the STALE finding.
 name: schedule health
 
 on:
@@ -46,8 +51,34 @@ jobs:
 
       - name: Check every scheduled workflow
         env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
         run: |
           set -Eeuo pipefail
-          python3 scripts/schedule_health.py --contract contract/contract.json
+          python3 scripts/schedule_health.py --contract contract/contract.json --auto-heal
+
+      - name: Write the 30-day schedule health trend
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/schedule_health_trend.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow .github/workflows/schedule-health.yml \
+            --days 30 \
+            --write reports/schedule-health-trend.md \
+            --json reports/schedule-health-trend.json \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the schedule health trend
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: schedule-health-trend
+          path: |
+            reports/schedule-health-trend.md
+            reports/schedule-health-trend.json
+          retention-days: 90
+          if-no-files-found: error
