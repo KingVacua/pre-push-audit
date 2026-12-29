@@ -243,6 +243,45 @@
         "KingVacua/vacua-prompt-library",
         "KingVacua/vacua-site"
       ]
+    },
+    {
+      "name": "heal-backstop-workflow",
+      "rule": "P57",
+      "canonical": "templates/heal-backstop.yml",
+      "copy": ".github/workflows/heal-backstop.yml",
+      "compare": "schedule",
+      "repos": [
+        "KingVacua/Orca",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/vacua-bridge",
+        "KingVacua/vacua-site"
+      ]
+    },
+    {
+      "name": "heal-backstop-script",
+      "rule": "P57",
+      "canonical": "scripts/dispatch_heal_schedule.py",
+      "copy": "scripts/dispatch_heal_schedule.py",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Orca",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/vacua-bridge",
+        "KingVacua/vacua-site"
+      ]
+    },
+    {
+      "name": "github-request",
+      "rule": "P57",
+      "canonical": "scripts/github_request.py",
+      "copy": "scripts/github_request.py",
+      "compare": "exact",
+      "repos": [
+        "KingVacua/Orca",
+        "KingVacua/VacuaInterval-Canon",
+        "KingVacua/vacua-bridge",
+        "KingVacua/vacua-site"
+      ]
     }
   ]
 }

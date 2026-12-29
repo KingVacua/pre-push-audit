@@ -3290,3 +3290,23 @@ Guard: P61
 Prevention (K-167): when P61 reports STALE, first compare each `last_run` with the check start and read the repo's healer run history before changing thresholds; check the summary line for `0 API errors`. Never widen the grace, expected gap or allow-list to clear a STALE line. Compare the repo's own cron gap with the observed gap and keep the check failing when the schedule really went quiet. An external repo whose healer schedule can be dropped needs its own independent low-frequency backstop, which is the owner's decision. Run `python3 -m unittest tests.test_schedule_health` after changing schedule health.
 
 Status: closed.
+
+## 2026-12-29 - four external repos had no low-frequency backstop for a dropped healer schedule (K-168) - pre-push-audit, VacuaInterval-Canon, vacua-site, vacua-bridge, Orca
+
+Seen: 2026-12-29
+
+Symptom: when GitHub dropped the high-frequency schedules in `VacuaInterval-Canon`, `vacua-site`, `vacua-bridge` and `Orca`, their 30-minute `heal-schedules.yml` healer stayed quiet with no independent trigger path. Only a hand dispatch of each healer recovered the missing runs, so the same drop could leave every schedule in those repos silent again.
+
+Cause (K-168): `pre-push-audit` had a low-frequency `heal-backstop` job in its twice-daily workflow checker after K-166, but the four external repos had only the 30-minute healer schedule and the 15-minute self-check schedule. Both are high-frequency schedules that GitHub can drop together. No low-frequency workflow in those repos dispatched the healer on its own, so a dropped healer schedule had no path back until a person dispatched it by hand.
+
+Evidence: schedule health run 52484723604 showed `KingVacua/VacuaInterval-Canon` healer and self-check STALE since 2026-12-29T03:53Z and `KingVacua/vacua-site` `services-live.yml` STALE since 2026-12-29T04:55Z, and run 52493002975 found `KingVacua/vacua-bridge` healer and self-check STALE since 2026-12-29T03:59Z. Recovery needed hand dispatches of `heal-schedules.yml` in `VacuaInterval-Canon` (09:12Z), `vacua-site` (09:12Z), `vacua-bridge` (09:43Z) and `Orca` (09:47Z). The four repos held `.github/workflows/heal-schedules.yml` and `.github/self-check/heal_missed_schedules.py`, and each healer run was healthy when dispatched; none held a low-frequency backstop workflow.
+
+Fixed by: added the canonical `.github/workflows/heal-backstop.yml` template as `templates/heal-backstop.yml` in `pre-push-audit`, and copied it to the four repos with only the cron minute changed: `VacuaInterval-Canon` at `12 4,16 * * *`, `vacua-site` at `20 4,16 * * *`, `Orca` at `21 4,16 * * *` and `vacua-bridge` at `34 4,16 * * *` UTC. Each workflow runs twice a day, on pushes to `main` and by hand, and holds only `contents: read` and `actions: write` to dispatch that repository's own `heal-schedules.yml` through the shared `scripts/dispatch_heal_schedule.py` and `scripts/github_request.py`. The existing healer decides which scheduled workflows are truly missing and never dispatches a fresh one; no healer check, threshold, timeout or existing workflow was changed. The shared-files table now lists the backstop workflow, the dispatch script and the shared request layer, and the four repos stay in step on the shared-drift check. Added tests in `tests/test_heal_backstop.py` that lock the low-frequency template shape and prove the backstop dispatches a stale workflow and does nothing when every workflow is fresh. Regenerated `docs/RUNBOOK.md`.
+
+Did not work: no separate failed attempt was recorded; copying only the healer workflow did not help because its own 30-minute schedule was the path that GitHub dropped, and raising the healer frequency or grace would not add an independent trigger.
+
+Guard: manual - `tests/test_heal_backstop.py` locks the low-frequency template shape, the stale dispatch and the fresh no-op; no P rule covers the backstop dispatch path yet.
+
+Prevention (K-168): every repository that relies on an own-repo healer keeps one low-frequency backstop workflow that dispatches the healer on an independent schedule, on pushes to `main` and by hand, with a staggered cron minute. Change the shared template and scripts once in `pre-push-audit`, sync every carrier copy so the shared-drift check stays clean, and keep only the cron minute different per repository. Never weaken the healer or widen its gap to hide a dropped schedule. Run `python3 scripts/check_shared_drift.py <repo> --table config/shared-files.json --canonical-dir .` and `python3 -m unittest tests.test_heal_backstop tests.test_heal_own_schedules tests.test_shared_drift` after changing this path.
+
+Status: closed.
