@@ -154,6 +154,77 @@ class CarrierSyncGuardTests(unittest.TestCase):
             self.assertIn("npm test", text)
             self.assertIn("step c would read", text)
 
+    def test_drift_rows_marks_in_sync_behind_missing_and_unreadable(self):
+        repos = ["KingVacua/a", "KingVacua/b", "KingVacua/c", "KingVacua/d"]
+        findings = [
+            (
+                "KingVacua/b/hooks/pre-push-audit.sh",
+                4,
+                "P57",
+                "hooks/pre-push-audit.sh differs from the canonical copy hooks/pre-push-audit.sh (10 bytes here, 12 bytes there). Sync through a PR after scripts/check_all.py <repo> --repo-name KingVacua/<name> --skip-p26 passes (K-73).",
+            ),
+            (
+                "KingVacua/c/install.sh",
+                1,
+                "P57",
+                "install.sh is missing from KingVacua/c. The shared-files table lists this repo. Copy install.sh from KingVacua/pre-push-audit into it (K-73).",
+            ),
+            (
+                "KingVacua/d/scripts/check_workflows.py",
+                1,
+                "P57",
+                "scripts/check_workflows.py cannot be read (Permission denied); drift cannot be checked (K-73).",
+            ),
+        ]
+        rows = guard.drift_rows(findings, repos)
+        self.assertEqual(
+            [row["state"] for row in rows],
+            ["in sync", "behind", "missing file", "unreadable"],
+        )
+        self.assertEqual(rows[0]["first_problem"], "none")
+        self.assertIn("differs from the canonical", rows[1]["first_problem"])
+        self.assertIn("is missing from", rows[2]["first_problem"])
+        self.assertIn("cannot be read", rows[3]["first_problem"])
+        self.assertNotIn("Sync through a PR", rows[1]["first_problem"])
+
+    def test_drift_rows_unreadable_reason_wins(self):
+        rows = guard.drift_rows(
+            [],
+            ["KingVacua/a"],
+            {"KingVacua/a": "repository could not be cloned: HTTP 500"},
+        )
+        self.assertEqual(rows[0]["state"], "unreadable")
+        self.assertIn("HTTP 500", rows[0]["first_problem"])
+
+    def test_drift_report_refuses_without_dry_run(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = guard.main(["--drift-report", "--clones", "/nonexistent"])
+        self.assertEqual(code, 1)
+        self.assertIn("read-only", err.getvalue())
+        self.assertIn("--dry-run", err.getvalue())
+
+    def test_drift_scan_reads_every_contract_repository(self):
+        repos = guard.known_repositories(guard.load_table())
+        self.assertEqual(len(repos), 18)
+        with tempfile.TemporaryDirectory() as tmp:
+            clones = os.path.join(tmp, "clones")
+            for repo in repos[1:]:
+                os.makedirs(os.path.join(clones, repo.split("/", 1)[1]))
+            scanned = []
+
+            def scan(clone, **kwargs):
+                scanned.append(kwargs["repo_name"])
+                return []
+
+            rows = guard.drift_scan(clones, scan=scan)
+            self.assertEqual(len(rows), 18)
+            self.assertEqual(scanned, sorted(repos[1:]))
+            self.assertEqual(rows[0]["repo"], sorted(repos)[0])
+            self.assertEqual(rows[0]["state"], "unreadable")
+            self.assertIn("missing", rows[0]["first_problem"])
+            self.assertTrue(all(row["state"] == "in sync" for row in rows[1:]))
+
     def test_self_break_extra_file_fails_then_restored_check_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = os.path.join(tmp, "repo")
