@@ -44,7 +44,10 @@ jobs:
 
       - name: Check every open pull request in every contract repo
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          # Use the optional GH_TOKEN secret when present; otherwise use the
+          # built-in token so public reads do not share the low anonymous IP
+          # quota (K-166).
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
           ISSUE_TOKEN: ${{ github.token }}
         run: |-
           set +e
