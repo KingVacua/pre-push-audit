@@ -145,7 +145,7 @@ When step 2 finds no test command, the guard fails plainly with `no test command
 ### K-169 - stale workflows waited twice their gap before a backstop could dispatch them
 - What you see: stale workflows waited twice their gap before a backstop could dispatch them.
 - Check first: 1) Check `audit-poll.yml`. 2) Run `python3 -m unittest tests.test_heal_backstop tests.test_shared_drift tests.test_heal_own_schedules`. 3) Check `scripts/dispatch_heal_schedule.py`, `scripts/check_shared_drift.py`.
-- Fix in GitHub web page: Updated `scripts/check_shared_drift.py` P57 to compare expanded minute sets for stepped cron phases so a copy passes only when its firing minutes are disjoint from the canonical minute field, and added P57 tests for disjoint and overlapping stepped minutes.
+- Fix in GitHub web page: Updated `scripts/check_shared_drift.py` P57 to compare expanded minute sets for comma and stepped cron phases so a copy passes only when its firing minutes are disjoint from the canonical minute field, and added P57 tests for disjoint and overlapping stepped minutes.
 - Fix in repo: `scripts/dispatch_heal_schedule.py`, `scripts/check_shared_drift.py`, `tests/test_heal_backstop.py`, `.github/workflows/check-workflows.yml` and 2 more in the entry
 - Can it wait: ask Buffy
 

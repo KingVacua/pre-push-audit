@@ -268,8 +268,8 @@ backstop opens or updates exactly one issue titled `Schedule drift dispatch`;
 it never opens a second issue and never writes a comment. The cron phase target
 is at most half the shortest watched gap: 15-minute gaps target 7.5 minutes; the
 closest clash-free cron phases used are 5 minutes for `VacuaInterval-Canon`
-and `vacua-bridge`, and 6 minutes for `vacua-site` and `Orca` (details in
-K-169).
+and `vacua-bridge`, and 6 minutes for `vacua-site` and `Orca`; the minutes are
+written as explicit lists to satisfy P34 (details in K-169).
 
 ## Checker rules
 

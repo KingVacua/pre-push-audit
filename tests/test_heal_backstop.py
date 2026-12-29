@@ -28,7 +28,7 @@ NOW = dt.datetime(2026, 12, 29, 12, 0, tzinfo=dt.timezone.utc)
 
 REPO_WORKFLOWS = {
     "KingVacua/VacuaInterval-Canon": {
-        "cron": "0-59/5 * * * *",
+        "cron": "0,5,10,15,20,25,30,35,40,45,50,55 * * * *",
         "period": 5,
         "stale": ("self-check.yml", 40),
         "fresh": "heal-schedules.yml",
@@ -41,7 +41,7 @@ REPO_WORKFLOWS = {
         ],
     },
     "KingVacua/vacua-site": {
-        "cron": "4-59/6 * * * *",
+        "cron": "4,10,16,22,28,34,40,46,52,58 * * * *",
         "period": 6,
         "stale": ("live-watch.yml", 144),
         "fresh": "audit-poll.yml",
@@ -66,7 +66,7 @@ REPO_WORKFLOWS = {
         ],
     },
     "KingVacua/Orca": {
-        "cron": "2-59/6 * * * *",
+        "cron": "2,8,14,20,26,32,38,44,50,56 * * * *",
         "period": 5,
         "stale": ("heartbeat.yml", 750),
         "fresh": "self-check.yml",
@@ -80,7 +80,7 @@ REPO_WORKFLOWS = {
         ],
     },
     "KingVacua/vacua-bridge": {
-        "cron": "3-58/5 * * * *",
+        "cron": "3,8,13,18,23,28,33,38,43,48,53,58 * * * *",
         "period": 5,
         "stale": ("self-check.yml", 40),
         "fresh": "heal-schedules.yml",
@@ -297,7 +297,7 @@ class HealBackstopTest(unittest.TestCase):
         self.assertIn("schedule", triggers)
         self.assertIn("workflow_dispatch", triggers)
         crons = [item["cron"] for item in triggers["schedule"]]
-        self.assertEqual(crons, ["1-59/10 * * * *"])
+        self.assertEqual(crons, ["1,11,21,31,41,51 * * * *"])
         jobs = doc.data.get("jobs")
         self.assertIn("backstop", jobs)
         job = jobs["backstop"]
