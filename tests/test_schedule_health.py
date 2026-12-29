@@ -233,6 +233,111 @@ class ScheduleHealthTest(unittest.TestCase):
         self.assertEqual(dead["observed_gap_minutes"], 15)
         self.assertEqual(dead["state"], "STALE")
 
+    @staticmethod
+    def make_tarball(files):
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+            for rel, text in files.items():
+                data = text.encode("utf-8") if isinstance(text, str) else text
+                info = tarfile.TarInfo("KingVacua-Fixture-abc123/" + rel)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        return buffer.getvalue()
+
+    def test_canon_real_cadence_is_still_stale_without_new_runs(self):
+        now = schedule_health.parse_time("2026-12-29T08:48:00Z")
+        for cron, gap in (("1,31 * * * *", 30), ("9,24,39,54 * * * *", 15)):
+            text = (
+                "name: fixture\non:\n  schedule:\n    - cron: \"%s\"\n"
+                "jobs:\n  run:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+                "    steps:\n      - run: echo ok\n" % cron
+            )
+            entries, errors = schedule_health._workflow_entries(
+                "KingVacua/Fixture",
+                {".github/workflows/check.yml": text.encode("utf-8")},
+                [],
+                now,
+            )
+            self.assertEqual(errors, [])
+            entry = entries[0]
+            self.assertEqual(entry["crons"][0]["gap_minutes"], gap)
+            runs = self.run_list(
+                ("2026-12-29T03:53:17Z", "success"),
+                ("2026-12-29T03:16:08Z", "success"),
+                ("2026-12-28T21:20:56Z", "success"),
+                ("2026-12-28T20:43:40Z", "success"),
+                ("2026-12-28T10:49:29Z", "success"),
+            )
+            record = schedule_health.classify_runs(entry, runs, now)
+            self.assertEqual(record["observed_gap_minutes"], 37)
+            self.assertEqual(record["stale_after_minutes"], 194)
+            self.assertEqual(record["state"], "STALE")
+
+    def test_self_heal_after_check_start_forgives_stale_once(self):
+        workflow_text = (
+            "name: fixture\non:\n  schedule:\n    - cron: \"*/30 * * * *\"\n"
+            "jobs:\n  run:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+            "    steps:\n      - run: echo ok\n"
+        )
+        workflow = ".github/workflows/nightly.yml"
+        healer = ".github/workflows/heal-schedules.yml"
+        files = {workflow: workflow_text, healer: workflow_text}
+        now = schedule_health.parse_time("2026-12-29T08:47:00Z")
+
+        class HealClient:
+            def __init__(self, heal_at, fresh=False):
+                self.heal_at = heal_at
+                self.fresh = fresh
+                self.nightly_calls = 0
+
+            def get_tarball(self, repo):
+                return ScheduleHealthTest.make_tarball(files)
+
+            def first_commit_date(self, repo, workflow_file):
+                return None
+
+            def list_runs(self, repo, workflow_file):
+                if workflow_file == healer:
+                    return ScheduleHealthTest.run_list((self.heal_at, "success"))
+                self.nightly_calls += 1
+                runs = [
+                    ("2026-12-29T03:53:00Z", "success"),
+                    ("2026-12-29T03:23:00Z", "success"),
+                    ("2026-12-29T02:53:00Z", "success"),
+                    ("2026-12-29T02:23:00Z", "success"),
+                    ("2026-12-29T01:53:00Z", "success"),
+                ]
+                if self.fresh and self.nightly_calls > 1:
+                    runs.insert(0, ("2026-12-29T08:47:30Z", "success"))
+                return ScheduleHealthTest.run_list(*runs)
+
+        def nightly(result):
+            return [
+                item for item in result["workflows"] if item["workflow"] == workflow
+            ][0]
+
+        before = schedule_health.scan_api_repo(
+            "KingVacua/Fixture", HealClient("2026-12-29T08:40:00Z"), now=now
+        )
+        record = nightly(before)
+        self.assertEqual(record["state"], "STALE")
+        self.assertIsNone(record["self_heal_after_start"])
+
+        forgiven = schedule_health.scan_api_repo(
+            "KingVacua/Fixture", HealClient("2026-12-29T08:47:30Z"), now=now
+        )
+        record = nightly(forgiven)
+        self.assertEqual(record["state"], "OK")
+        self.assertIn("self-heal ran after the check started", record["reason"])
+        self.assertIn("heal-schedules.yml at 2026-12-29T08:47:30Z", record["self_heal_after_start"])
+
+        rechecked = schedule_health.scan_api_repo(
+            "KingVacua/Fixture", HealClient("2026-12-29T08:47:30Z", fresh=True), now=now
+        )
+        record = nightly(rechecked)
+        self.assertEqual(record["state"], "OK")
+        self.assertIn("recheck shows OK", record["reason"])
+
     def gated_entry(self, state="gated", gate=True):
         header = "# Purpose: Fixture workflow for schedule health.\n# State: %s\n" % state
         if gate:
@@ -670,6 +775,28 @@ class ClientRequestTest(unittest.TestCase):
             client.list_runs("KingVacua/Orca", "heartbeat.yml")
         self.assertEqual(client.calls, 2)
         self.assertIn("HTTP 500", str(caught.exception))
+
+    def test_api_refusal_is_an_error_with_clear_message(self):
+        class Refusing:
+            def __call__(self, request, timeout=10):
+                raise urllib.error.HTTPError(
+                    request.full_url,
+                    403,
+                    "Forbidden",
+                    {"x-ratelimit-remaining": "0"},
+                    io.BytesIO(b""),
+                )
+
+        client = schedule_health.Client(
+            "t", opener=Refusing(), retry_attempts=1, retry_delay=0
+        )
+        with self.assertRaises(schedule_health.ApiError) as caught:
+            client.list_runs("KingVacua/Canon", ".github/workflows/heal-schedules.yml")
+        message = str(caught.exception)
+        self.assertIn("GitHub API refused the request", message)
+        self.assertIn("HTTP 403", message)
+        self.assertIn("not marked clean or stale", message)
+        self.assertIn("x-ratelimit-remaining=0", message)
 
 
 if __name__ == "__main__":

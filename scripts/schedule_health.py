@@ -84,6 +84,11 @@ ALLOWLIST_ENTRY_FIELDS = ("repo", "workflow", "state", "reason")
 COMMIT_PAGE_LIMIT = 100
 COMMIT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 DEFAULT_ALLOWLIST = os.path.join(HERE, "..", "contract", "schedule-health-allow.json")
+SELF_HEAL_WORKFLOWS = (
+    ".github/workflows/heal-schedules.yml",
+    ".github/workflows/self-check.yml",
+)
+API_REFUSAL_CODES = (403, 429)
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 WORKFLOW_RE = re.compile(r"^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$")
 STATE_LINE_RE = re.compile(r"^\s*#\s*State\s*:\s*(.*?)\s*$", re.IGNORECASE | re.MULTILINE)
@@ -107,6 +112,22 @@ def short_reason(error, limit=240):
     if len(text) > limit:
         text = text[: max(0, limit - 3)].rstrip() + "..."
     return text
+
+
+def _api_error(error):
+    """Name an API refusal as an error, never as staleness or a clean result."""
+    code = getattr(error, "code", None)
+    if code is None:
+        match = re.search(r"HTTP (\d{3})", str(error))
+        if match:
+            code = int(match.group(1))
+    text = short_reason(error)
+    if code in API_REFUSAL_CODES:
+        return ApiError(
+            "GitHub API refused the request (HTTP %d); not marked clean or stale: %s"
+            % (code, text)
+        )
+    return ApiError(text)
 
 
 def format_duration(minutes):
@@ -429,7 +450,7 @@ class Client:
                 on_attempt=count_call,
             )
         except github_request.RequestFailed as error:
-            raise ApiError(str(error)) from error
+            raise _api_error(error) from error
         try:
             text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
             payload = json.loads(text) if text else {}
@@ -493,7 +514,7 @@ class Client:
                 on_attempt=count_call,
             )
         except github_request.RequestFailed as error:
-            raise ApiError(str(error)) from error
+            raise _api_error(error) from error
         try:
             text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
             payload = json.loads(text) if text else []
@@ -598,6 +619,7 @@ def _base_record(entry):
         "runs": [],
         "allowlisted": False,
         "allowlist_reason": None,
+        "self_heal_after_start": None,
     }
 
 
@@ -763,6 +785,56 @@ def classify_runs(
     return record
 
 
+def _self_heal_after(client, repo, files, since):
+    """Return the first successful healer run at or after the check start."""
+    for workflow in SELF_HEAL_WORKFLOWS:
+        if workflow not in files:
+            continue
+        try:
+            runs = client.list_runs(repo, workflow)
+        except Exception:  # noqa: BLE001 - a healer read failure keeps staleness
+            continue
+        for when, conclusion in _records_from_runs({}, runs):
+            if conclusion == "success" and when >= since:
+                return {"workflow": workflow, "at": when}
+    return None
+
+
+def _forgive_after_self_heal(records, active, repo, files, client, now):
+    """Recheck and forgive stale records when a healer ran after the check started."""
+    stale = [record for record in records if record["state"] == "STALE"]
+    if not stale:
+        return
+    healer = _self_heal_after(client, repo, files, now)
+    if healer is None:
+        return
+    stamp = "%s at %s" % (healer["workflow"], format_time(healer["at"]))
+    by_workflow = {entry["workflow"]: entry for entry in active}
+    for record in stale:
+        entry = by_workflow.get(record["workflow"])
+        if entry is None:
+            continue
+        record["self_heal_after_start"] = stamp
+        try:
+            fresh_runs = client.list_runs(repo, record["workflow"])
+        except Exception:  # noqa: BLE001 - keep the stale result when recheck fails
+            continue
+        fresh = classify_runs(entry, fresh_runs, now)
+        if fresh["state"] == "OK":
+            fresh["self_heal_after_start"] = stamp
+            fresh["reason"] = (
+                "self-heal ran after the check started (%s); recheck shows OK" % stamp
+            )
+            record.clear()
+            record.update(fresh)
+        else:
+            record["state"] = "OK"
+            record["reason"] = (
+                "self-heal ran after the check started (%s); "
+                "stale snapshot forgiven for this scan" % stamp
+            )
+
+
 def _unknown_record(entry, reason):
     record = _base_record(entry)
     record["state"] = "UNKNOWN"
@@ -865,7 +937,9 @@ def scan_api_repo(repo, client, now=None):
             raise ApiError("the archive response is not bytes")
         files = schedule_map.tarball_workflow_files(bytes(payload))
     except Exception as error:  # noqa: BLE001 - one repo failure is a plain line
-        if not isinstance(error, (ApiError, schedule_map.ApiError)):
+        if isinstance(error, (ApiError, schedule_map.ApiError)):
+            error = _api_error(error)
+        else:
             error = ApiError("%s: %s" % (type(error).__name__, short_reason(error)))
         return {
             "repo": repo,
@@ -878,6 +952,7 @@ def scan_api_repo(repo, client, now=None):
     skipped = _skipped_parked(repo, entries)
     active = [entry for entry in entries if not entry.get("parked")]
     records = _scan_entries(active, now, client)
+    _forgive_after_self_heal(records, active, repo, files, client, now)
     api_errors = sum(1 for record in records if record["state"] == "UNKNOWN")
     return {
         "repo": repo,
