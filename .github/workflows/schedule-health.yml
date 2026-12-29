@@ -1,6 +1,6 @@
 # Purpose: Check every scheduled workflow in every contract repo for STALE, FAILING or NEVER RAN runs with the built-in token.
 # State: live
-# Runs every day at 13:41 UTC (07:41 America/Chicago), and by hand.
+# Runs every day at 16:41 UTC (10:41 America/Chicago), and by hand.
 # Reads every workflow with an on: schedule: cron in the 18 repositories in
 # contract/contract.json through the GitHub API, read-only. It reuses
 # schedule_map's cron expansion to work out each workflow's expected gap,
@@ -16,9 +16,11 @@ name: schedule health
 
 on:
   schedule:
-    # Daily at minute 41, hour 13. This minute is free in every other
+    # Daily at minute 41, hour 16. This minute is free in every other
     # scheduled workflow in this repository, so P17 and P60 see no clash.
-    - cron: '41 13 * * *'
+    # The hour is staggered away from pr preflight (01:56, 07:56, 13:56 and
+    # 19:56 UTC) so both API-heavy jobs do not run in the same window (K-166).
+    - cron: '41 16 * * *'
   workflow_dispatch:
 
 permissions:
