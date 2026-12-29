@@ -26,6 +26,16 @@ WORKFLOW = os.path.join(ROOT, ".github", "workflows", "check-workflows.yml")
 TEMPLATE = os.path.join(ROOT, "templates", "heal-backstop.yml")
 NOW = dt.datetime(2026, 12, 29, 12, 0, tzinfo=dt.timezone.utc)
 
+CRON_FOR_PERIOD = {
+    5: "0,5,10,15,20,25,30,35,40,45,50,55 * * * *",
+    6: "4,10,16,22,28,34,40,46,52,58 * * * *",
+    15: "4,19,34,49 * * * *",
+    30: "0,30 * * * *",
+    360: "0 0,6,12,18 * * *",
+    1440: "0 0 * * *",
+    10080: "0 0 * * 1",
+}
+
 REPO_WORKFLOWS = {
     "KingVacua/VacuaInterval-Canon": {
         "cron": "0,5,10,15,20,25,30,35,40,45,50,55 * * * *",
@@ -186,7 +196,7 @@ def fake_workflows(repo):
             "name": name,
             "file": filename,
             "path": ".github/workflows/" + filename,
-            "crons": [],
+            "crons": [CRON_FOR_PERIOD[period]],
             "period_minutes": period,
             "dispatchable": True,
             "parked": False,
@@ -239,7 +249,7 @@ class HealBackstopTest(unittest.TestCase):
                 "name": "heal missed schedules",
                 "file": "heal-schedules.yml",
                 "path": ".github/workflows/heal-schedules.yml",
-                "crons": [],
+                "crons": ["1,31 * * * *"],
                 "period_minutes": 30,
                 "dispatchable": True,
                 "parked": False,
@@ -462,6 +472,45 @@ class HealBackstopTest(unittest.TestCase):
             self.assertEqual(len(client.issues), 1)
             for method, call_path, *_rest in client.calls:
                 self.assertNotIn("/comments", call_path)
+
+    def test_backstop_fails_on_bad_hand_listed_gap_without_dispatch(self):
+        repo = "KingVacua/Orca"
+        valid = {
+            "name": "self-check",
+            "file": "self-check.yml",
+            "path": ".github/workflows/self-check.yml",
+            "crons": ["4,19,34,49 * * * *"],
+            "period_minutes": 15,
+            "dispatchable": True,
+            "parked": False,
+        }
+        cases = (
+            ("missing", lambda item: item.pop("period_minutes")),
+            ("unparseable", lambda item: item.update(period_minutes="fifteen")),
+            ("differs", lambda item: item.update(period_minutes=17)),
+        )
+        for label, mutate in cases:
+            with self.subTest(label=label):
+                workflow = dict(valid)
+                mutate(workflow)
+                client = FakeClient(
+                    {"self-check.yml": completed_run(minutes_ago=30)}
+                )
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    result = dispatch_heal_schedule.run_backstop(
+                        repo,
+                        [workflow],
+                        client,
+                        now=NOW,
+                        healer=heal_missed_schedules,
+                    )
+                text = out.getvalue()
+                self.assertEqual(result["code"], 1, text)
+                self.assertEqual(result["gap_errors"], 1, text)
+                self.assertEqual(client.dispatches, [], text)
+                self.assertEqual(client.issue_posts, [], text)
+                self.assertIn("self-check.yml", text)
 
     def test_backstop_writes_no_issue_when_every_workflow_is_fresh(self):
         repo = "KingVacua/Orca"

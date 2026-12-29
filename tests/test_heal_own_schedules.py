@@ -216,6 +216,98 @@ class HealOwnSchedulesTest(unittest.TestCase):
         self.assertIn("checked 1 workflow(s); dispatched 0; skipped 1", out)
         self.assertFalse(os.path.exists(self.state))
 
+    def test_fixture_twice_cron_gap_flags_and_would_dispatch(self):
+        # The fixture workflow has a 15 minute cron gap. At twice that gap
+        # (30 minutes old) the check must flag it and say it would dispatch.
+        client = FakeClient({"heartbeat.yml": completed_run(minutes_ago=30)})
+        code, out, err = self.run_heal(client, dry_run=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertEqual(client.dispatches, [])
+        self.assertIn("dry-run: would dispatch heartbeat.yml", out)
+        self.assertIn("last run 30m old, expected gap 15m", out)
+        self.assertIn("dispatched 0; skipped 0; dry_run=true", out)
+
+    def test_fixture_one_minute_over_cron_gap_not_flagged(self):
+        # One minute over the 15 minute cron gap is scheduler noise, not a
+        # missed schedule: 16 minutes old must not be flagged or dispatched.
+        client = FakeClient({"heartbeat.yml": completed_run(minutes_ago=16)})
+        code, out, err = self.run_heal(client, dry_run=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertEqual(client.dispatches, [])
+        self.assertNotIn("would dispatch", out)
+        self.assertIn("inside expected gap", out)
+        self.assertIn("dispatched 0; skipped 1", out)
+
+    def test_gap_derives_from_cron_and_checks_hand_listed_gap(self):
+        workflow = {"crons": [CRON], "period_minutes": 15}
+        self.assertEqual(heal.workflow_gap_minutes(workflow, NOW), 15)
+        for listed in (14, 15, 16, "15", "15m"):
+            with self.subTest(listed=listed):
+                self.assertEqual(
+                    heal.workflow_gap_minutes(
+                        {"crons": [CRON], "period_minutes": listed}, NOW
+                    ),
+                    15,
+                )
+        for listed in (None, "", "fifteen", 0, -1, 13, 17):
+            with self.subTest(listed=listed):
+                with self.assertRaises(ValueError):
+                    heal.workflow_gap_minutes(
+                        {"crons": [CRON], "period_minutes": listed}, NOW
+                    )
+        with self.assertRaises(ValueError):
+            heal.workflow_gap_minutes({"period_minutes": 15}, NOW)
+        with self.assertRaises(ValueError):
+            heal.workflow_gap_minutes(
+                {"crons": ["bad cron"], "period_minutes": 15}, NOW
+            )
+
+    def test_bad_hand_listed_gap_fails_check_and_does_not_dispatch(self):
+        valid = {
+            "name": "Apollyon heartbeat",
+            "file": "heartbeat.yml",
+            "path": ".github/workflows/heartbeat.yml",
+            "crons": [CRON],
+            "period_minutes": 15,
+            "dispatchable": True,
+            "parked": False,
+        }
+        cases = (
+            ("missing", lambda item: item.pop("period_minutes"), "missing"),
+            (
+                "unparseable",
+                lambda item: item.update(period_minutes="fifteen"),
+                "cannot be parsed",
+            ),
+            (
+                "differs",
+                lambda item: item.update(period_minutes=17),
+                "differs from the cron gap",
+            ),
+        )
+        for label, mutate, message in cases:
+            with self.subTest(label=label):
+                workflow = dict(valid)
+                mutate(workflow)
+
+                def fake_scheduled_workflows(root, now, errors=None, item=workflow):
+                    return [dict(item)]
+
+                client = FakeClient({"heartbeat.yml": completed_run(minutes_ago=30)})
+                with mock.patch.object(
+                    heal,
+                    "scheduled_workflows",
+                    side_effect=fake_scheduled_workflows,
+                ):
+                    code, out, err = self.run_heal(client)
+                self.assertEqual(code, 1, out + err)
+                self.assertEqual(client.dispatches, [])
+                self.assertEqual(client.issue_posts, [])
+                self.assertIn(message, err)
+                self.assertIn("dispatched 0; skipped 1", out)
+
     def test_refuses_second_dispatch_inside_hour(self):
         client = FakeClient({"heartbeat.yml": completed_run(minutes_ago=40)})
         code, out, err = self.run_heal(client)
