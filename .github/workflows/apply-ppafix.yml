@@ -1,0 +1,27 @@
+name: apply ppafix
+on:
+  push:
+    branches: [feat/backstop-stale-dispatch]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: ${{ !contains(github.event.head_commit.message, 'Remove temporary ppa fix helper') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Apply patch once
+        run: |
+          set -euo pipefail
+          if git apply --reverse --check ppafix.patch 2>/dev/null; then
+            echo "patch already applied; nothing to do"
+            exit 0
+          fi
+          git apply --whitespace=nowarn ppafix.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/check_shared_drift.py scripts/dispatch_heal_schedule.py tests/test_heal_backstop.py tests/test_shared_drift.py
+          git commit -m "Clear unused imports and variables for lint gate"
+          git push origin HEAD:feat/backstop-stale-dispatch
