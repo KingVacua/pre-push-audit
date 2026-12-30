@@ -1,0 +1,461 @@
+{
+  "findings": [
+    {
+      "detail": "job heal-backstop actions: write",
+      "file": ".github/workflows/check-workflows.yml",
+      "job": "heal-backstop",
+      "kind": "unused write",
+      "scope": "actions"
+    },
+    {
+      "detail": "job heal-backstop issues: write",
+      "file": ".github/workflows/check-workflows.yml",
+      "job": "heal-backstop",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job pr-failure-preflight issues: write",
+      "file": ".github/workflows/check-workflows.yml",
+      "job": "pr-failure-preflight",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job heal-backstop widens actions to write",
+      "file": ".github/workflows/check-workflows.yml",
+      "job": "heal-backstop",
+      "kind": "widened job",
+      "scope": "actions"
+    },
+    {
+      "detail": "job heal-backstop widens issues to write",
+      "file": ".github/workflows/check-workflows.yml",
+      "job": "heal-backstop",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job pr-failure-preflight widens issues to write",
+      "file": ".github/workflows/check-workflows.yml",
+      "job": "pr-failure-preflight",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job intake issues: write",
+      "file": ".github/workflows/customer-intake.yml",
+      "job": "intake",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job intake widens contents to write",
+      "file": ".github/workflows/customer-intake.yml",
+      "job": "intake",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job intake widens issues to write",
+      "file": ".github/workflows/customer-intake.yml",
+      "job": "intake",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job monthly widens contents to write",
+      "file": ".github/workflows/customer-monthly.yml",
+      "job": "monthly",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job onboard issues: write",
+      "file": ".github/workflows/customer-onboard.yml",
+      "job": "onboard",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job onboard widens contents to write",
+      "file": ".github/workflows/customer-onboard.yml",
+      "job": "onboard",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job onboard widens issues to write",
+      "file": ".github/workflows/customer-onboard.yml",
+      "job": "onboard",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job scan widens contents to write",
+      "file": ".github/workflows/customer-scan.yml",
+      "job": "scan",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job watch actions: write",
+      "file": ".github/workflows/customers-watch.yml",
+      "job": "watch",
+      "kind": "unused write",
+      "scope": "actions"
+    },
+    {
+      "detail": "job watch widens actions to write",
+      "file": ".github/workflows/customers-watch.yml",
+      "job": "watch",
+      "kind": "widened job",
+      "scope": "actions"
+    },
+    {
+      "detail": "job watch widens contents to write",
+      "file": ".github/workflows/customers-watch.yml",
+      "job": "watch",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job watch widens pull-requests to write",
+      "file": ".github/workflows/customers-watch.yml",
+      "job": "watch",
+      "kind": "widened job",
+      "scope": "pull-requests"
+    },
+    {
+      "detail": "job report actions: write",
+      "file": ".github/workflows/ecosystem-report.yml",
+      "job": "report",
+      "kind": "unused write",
+      "scope": "actions"
+    },
+    {
+      "detail": "job report issues: write",
+      "file": ".github/workflows/ecosystem-report.yml",
+      "job": "report",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job report widens actions to write",
+      "file": ".github/workflows/ecosystem-report.yml",
+      "job": "report",
+      "kind": "widened job",
+      "scope": "actions"
+    },
+    {
+      "detail": "job report widens contents to write",
+      "file": ".github/workflows/ecosystem-report.yml",
+      "job": "report",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job report widens issues to write",
+      "file": ".github/workflows/ecosystem-report.yml",
+      "job": "report",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job report widens pull-requests to write",
+      "file": ".github/workflows/ecosystem-report.yml",
+      "job": "report",
+      "kind": "widened job",
+      "scope": "pull-requests"
+    },
+    {
+      "detail": "job ledger actions: write",
+      "file": ".github/workflows/flake-ledger.yml",
+      "job": "ledger",
+      "kind": "unused write",
+      "scope": "actions"
+    },
+    {
+      "detail": "job ledger issues: write",
+      "file": ".github/workflows/flake-ledger.yml",
+      "job": "ledger",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job ledger widens actions to write",
+      "file": ".github/workflows/flake-ledger.yml",
+      "job": "ledger",
+      "kind": "widened job",
+      "scope": "actions"
+    },
+    {
+      "detail": "job ledger widens contents to write",
+      "file": ".github/workflows/flake-ledger.yml",
+      "job": "ledger",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job ledger widens issues to write",
+      "file": ".github/workflows/flake-ledger.yml",
+      "job": "ledger",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job ledger widens pull-requests to write",
+      "file": ".github/workflows/flake-ledger.yml",
+      "job": "ledger",
+      "kind": "widened job",
+      "scope": "pull-requests"
+    },
+    {
+      "detail": "job heal actions: write",
+      "file": ".github/workflows/heal-schedules.yml",
+      "job": "heal",
+      "kind": "unused write",
+      "scope": "actions"
+    },
+    {
+      "detail": "job heal issues: write",
+      "file": ".github/workflows/heal-schedules.yml",
+      "job": "heal",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job heal widens actions to write",
+      "file": ".github/workflows/heal-schedules.yml",
+      "job": "heal",
+      "kind": "widened job",
+      "scope": "actions"
+    },
+    {
+      "detail": "job heal widens contents to write",
+      "file": ".github/workflows/heal-schedules.yml",
+      "job": "heal",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job heal widens issues to write",
+      "file": ".github/workflows/heal-schedules.yml",
+      "job": "heal",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job report widens contents to write",
+      "file": ".github/workflows/heartbeat.yml",
+      "job": "report",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job live-breaks issues: write",
+      "file": ".github/workflows/live-breaks.yml",
+      "job": "live-breaks",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job live-breaks widens issues to write",
+      "file": ".github/workflows/live-breaks.yml",
+      "job": "live-breaks",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job summary issues: write",
+      "file": ".github/workflows/money-summary.yml",
+      "job": "summary",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job summary widens issues to write",
+      "file": ".github/workflows/money-summary.yml",
+      "job": "summary",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job watch issues: write",
+      "file": ".github/workflows/money-watchdog.yml",
+      "job": "watch",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job watch widens issues to write",
+      "file": ".github/workflows/money-watchdog.yml",
+      "job": "watch",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job report actions: write",
+      "file": ".github/workflows/organizer-report.yml",
+      "job": "report",
+      "kind": "unused write",
+      "scope": "actions"
+    },
+    {
+      "detail": "job report widens actions to write",
+      "file": ".github/workflows/organizer-report.yml",
+      "job": "report",
+      "kind": "widened job",
+      "scope": "actions"
+    },
+    {
+      "detail": "job report widens contents to write",
+      "file": ".github/workflows/organizer-report.yml",
+      "job": "report",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job report widens pull-requests to write",
+      "file": ".github/workflows/organizer-report.yml",
+      "job": "report",
+      "kind": "widened job",
+      "scope": "pull-requests"
+    },
+    {
+      "detail": "job remind issues: write",
+      "file": ".github/workflows/owner-dues.yml",
+      "job": "remind",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job remind widens issues to write",
+      "file": ".github/workflows/owner-dues.yml",
+      "job": "remind",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job preflight issues: write",
+      "file": ".github/workflows/pr-preflight.yml",
+      "job": "preflight",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job preflight widens issues to write",
+      "file": ".github/workflows/pr-preflight.yml",
+      "job": "preflight",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job audit issues: write",
+      "file": ".github/workflows/red-runs.yml",
+      "job": "audit",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job audit widens issues to write",
+      "file": ".github/workflows/red-runs.yml",
+      "job": "audit",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job check actions: write",
+      "file": ".github/workflows/self-check.yml",
+      "job": "check",
+      "kind": "unused write",
+      "scope": "actions"
+    },
+    {
+      "detail": "job check widens actions to write",
+      "file": ".github/workflows/self-check.yml",
+      "job": "check",
+      "kind": "widened job",
+      "scope": "actions"
+    },
+    {
+      "detail": "job check widens contents to write",
+      "file": ".github/workflows/self-check.yml",
+      "job": "check",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job keepalive widens contents to write",
+      "file": ".github/workflows/self-check.yml",
+      "job": "keepalive",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job issue issues: write",
+      "file": ".github/workflows/site-payload-drift.yml",
+      "job": "issue",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job issue widens issues to write",
+      "file": ".github/workflows/site-payload-drift.yml",
+      "job": "issue",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job recycle contents: write",
+      "file": ".github/workflows/stale-recycler.yml",
+      "job": "recycle",
+      "kind": "unused write",
+      "scope": "contents"
+    },
+    {
+      "detail": "job recycle issues: write",
+      "file": ".github/workflows/stale-recycler.yml",
+      "job": "recycle",
+      "kind": "unused write",
+      "scope": "issues"
+    },
+    {
+      "detail": "job recycle pull-requests: write",
+      "file": ".github/workflows/stale-recycler.yml",
+      "job": "recycle",
+      "kind": "unused write",
+      "scope": "pull-requests"
+    },
+    {
+      "detail": "job recycle widens contents to write",
+      "file": ".github/workflows/stale-recycler.yml",
+      "job": "recycle",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
+      "detail": "job recycle widens issues to write",
+      "file": ".github/workflows/stale-recycler.yml",
+      "job": "recycle",
+      "kind": "widened job",
+      "scope": "issues"
+    },
+    {
+      "detail": "job recycle widens pull-requests to write",
+      "file": ".github/workflows/stale-recycler.yml",
+      "job": "recycle",
+      "kind": "widened job",
+      "scope": "pull-requests"
+    },
+    {
+      "detail": "job audit widens issues to write",
+      "file": ".github/workflows/weekly-audit.yml",
+      "job": "audit",
+      "kind": "widened job",
+      "scope": "issues"
+    }
+  ],
+  "repo": "KingVacua/pre-push-audit",
+  "schema_version": 1
+}

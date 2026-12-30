@@ -1,9 +1,11 @@
-# Purpose: Audit workflow permissions in the contract repos weekly and fail on hard findings.
+# Purpose: Audit workflow permissions in the contract repos weekly and on pull requests, and ratchet this repository.
 # State: live
-# Runs every Thursday at 09:37 UTC (03:37 America/Chicago) and by hand.
-# Reads every workflow in the 18 contract repos, prints one summary line and
-# one table, and exits 1 only on write-all or untrusted checkout. Report only:
-# it never edits another repository, a workflow, a run or an issue.
+# Runs every Thursday at 09:37 UTC (03:37 America/Chicago), by hand, and on pull requests to this repository.
+# Weekly/manual: reads every workflow in the 18 contract repos, prints one summary line and
+# one table, exits 1 on write-all or untrusted checkout, and fails when this repository gains a
+# finding not in data/permissions-audit.json. Pull requests scan only this repository's local
+# checkout and fail only when this repository gains a new finding. Report only: it never edits
+# another repository, a workflow, a run or an issue.
 name: permissions audit
 
 on:
@@ -12,6 +14,7 @@ on:
     # scheduled workflow in this repository, so P17 and P60 see no clash.
     - cron: '37 9 * * 4'
   workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: read
@@ -24,7 +27,7 @@ jobs:
   audit:
     name: Audit workflow permissions in every contract repo
     permissions:
-      contents: read   # read the contract and checkout
+      contents: read   # actions/checkout and "Audit every workflow and ratchet this repository" read the repository and contract (P73)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -32,10 +35,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Audit every workflow
+      - name: Audit every workflow and ratchet this repository
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
         run: |
           set -Eeuo pipefail
-          python3 scripts/permissions_audit.py --contract contract/contract.json --check
+          python3 scripts/permissions_audit.py --contract contract/contract.json --check --check-repo KingVacua/pre-push-audit --snapshot data/permissions-audit.json
+
+      - name: Ratchet this repository on pull requests
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/permissions_audit.py --repo KingVacua/pre-push-audit --checkout . --check-repo --snapshot data/permissions-audit.json

@@ -169,6 +169,218 @@ class PermissionsAuditTest(unittest.TestCase):
         self.assertEqual(code, 2, out + err)
         self.assertIn("Error:", err)
 
+    def snapshot_path(self):
+        return os.path.join(self.temp.name, "permissions-audit.json")
+
+    def make_two_repo_contract(self, first, second):
+        clones = os.path.join(self.temp.name, "clones")
+        repos = {}
+        for repo, names in ((REPO, first), ("KingVacua/Other", second)):
+            short = repo.split("/", 1)[1]
+            workflows = os.path.join(clones, short, ".github", "workflows")
+            os.makedirs(workflows, exist_ok=True)
+            for name in names:
+                source = os.path.join(fixture_root(name), ".github", "workflows")
+                for file_name in sorted(os.listdir(source)):
+                    shutil.copyfile(
+                        os.path.join(source, file_name),
+                        os.path.join(workflows, "%s.yml" % name),
+                    )
+            repos[repo] = {"role": "app"}
+        contract = os.path.join(self.temp.name, "contract.json")
+        with open(contract, "w", encoding="utf-8") as handle:
+            json.dump({"schema_version": 1, "repos": repos}, handle)
+        return contract, clones
+
+    def test_write_snapshot_and_check_repo_passes_known_findings(self):
+        contract, clones = self.make_contract(("clean", "unused_write", "widened_job"))
+        snapshot = self.snapshot_path()
+        code, out, err = self.run_main(
+            [
+                "--contract",
+                contract,
+                "--clones",
+                clones,
+                "--repo",
+                REPO,
+                "--check-repo",
+                "--snapshot",
+                snapshot,
+                "--write-snapshot",
+            ]
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("Permissions snapshot written:", out)
+        with open(snapshot, encoding="utf-8") as handle:
+            saved = json.load(handle)
+        self.assertEqual(saved["repo"], REPO)
+        self.assertEqual(len(saved["findings"]), 2)
+        self.assertIn("unused write", {item["kind"] for item in saved["findings"]})
+        self.assertIn("widened job", {item["kind"] for item in saved["findings"]})
+
+        code, out, err = self.run_main(
+            [
+                "--contract",
+                contract,
+                "--clones",
+                clones,
+                "--repo",
+                REPO,
+                "--check-repo",
+                "--snapshot",
+                snapshot,
+            ]
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(
+            "Permissions ratchet: %s has 2 known findings, 0 new, 0 removed." % REPO,
+            out,
+        )
+
+    def test_check_repo_fails_on_new_finding_and_ignores_other_repo(self):
+        contract, clones = self.make_two_repo_contract(
+            ("clean", "unused_write"),
+            ("write_all",),
+        )
+        snapshot = self.snapshot_path()
+        code, out, err = self.run_main(
+            [
+                "--contract",
+                contract,
+                "--clones",
+                clones,
+                "--repo",
+                REPO,
+                "--check-repo",
+                "--snapshot",
+                snapshot,
+                "--write-snapshot",
+            ]
+        )
+        self.assertEqual(code, 0, out + err)
+
+        # The other repo has a hard write-all finding, but --check-repo only
+        # rachets the selected repository and must not fail on the other repo.
+        code, out, err = self.run_main(
+            [
+                "--contract",
+                contract,
+                "--clones",
+                clones,
+                "--check-repo",
+                REPO,
+                "--snapshot",
+                snapshot,
+            ]
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("0 new", out)
+
+        # Add a new finding to the selected repo: the ratchet must fail.
+        source = os.path.join(fixture_root("widened_job"), ".github", "workflows", "widened_job.yml")
+        shutil.copyfile(source, os.path.join(clones, "Fixture", ".github", "workflows", "widened_job.yml"))
+        code, out, err = self.run_main(
+            [
+                "--contract",
+                contract,
+                "--clones",
+                clones,
+                "--repo",
+                REPO,
+                "--check-repo",
+                "--snapshot",
+                snapshot,
+            ]
+        )
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("1 new", out)
+        self.assertIn("new: .github/workflows/widened_job.yml: widened job", out)
+
+        # Writing the snapshot records the reviewed finding and unblocks the check.
+        code, out, err = self.run_main(
+            [
+                "--contract",
+                contract,
+                "--clones",
+                clones,
+                "--repo",
+                REPO,
+                "--check-repo",
+                "--snapshot",
+                snapshot,
+                "--write-snapshot",
+            ]
+        )
+        self.assertEqual(code, 0, out + err)
+        code, out, err = self.run_main(
+            [
+                "--contract",
+                contract,
+                "--clones",
+                clones,
+                "--repo",
+                REPO,
+                "--check-repo",
+                "--snapshot",
+                snapshot,
+            ]
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("2 known findings, 0 new", out)
+
+    def test_check_repo_missing_snapshot_fails(self):
+        contract, clones = self.make_contract(("clean",))
+        code, out, err = self.run_main(
+            [
+                "--contract",
+                contract,
+                "--clones",
+                clones,
+                "--repo",
+                REPO,
+                "--check-repo",
+                "--snapshot",
+                self.snapshot_path(),
+            ]
+        )
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("cannot read snapshot", err)
+
+    def test_checkout_scans_local_repo_without_clones(self):
+        contract, _clones = self.make_contract(("unused_write",))
+        checkout = os.path.join(self.temp.name, "clones", "Fixture")
+        snapshot = self.snapshot_path()
+        code, out, err = self.run_main(
+            [
+                "--contract",
+                contract,
+                "--repo",
+                REPO,
+                "--checkout",
+                checkout,
+                "--check-repo",
+                "--snapshot",
+                snapshot,
+                "--write-snapshot",
+            ]
+        )
+        self.assertEqual(code, 0, out + err)
+        code, out, err = self.run_main(
+            [
+                "--contract",
+                contract,
+                "--repo",
+                REPO,
+                "--checkout",
+                checkout,
+                "--check-repo",
+                "--snapshot",
+                snapshot,
+            ]
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("Permissions audit: 1 workflows across 1 repos;", out)
+
 
 if __name__ == "__main__":
     unittest.main()
