@@ -25,6 +25,8 @@ Usage:
     python3 scripts/permissions_audit.py --clones clones --check
     python3 scripts/permissions_audit.py --repo KingVacua/Orca
     python3 scripts/permissions_audit.py --json
+    python3 scripts/permissions_audit.py --check-repo KingVacua/pre-push-audit --snapshot data/permissions-audit.json
+    python3 scripts/permissions_audit.py --check-repo KingVacua/pre-push-audit --snapshot data/permissions-audit.json --write-snapshot
 
 Plain Python 3, no third-party packages.
 """
@@ -39,6 +41,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONTRACT = os.path.join(HERE, "..", "contract", "contract.json")
+DEFAULT_SNAPSHOT = os.path.join(HERE, "..", "data", "permissions-audit.json")
+DEFAULT_RATCHET_REPO = "KingVacua/pre-push-audit"
 sys.path.insert(0, HERE)
 
 import check_job_permissions as job_permissions  # noqa: E402
@@ -578,30 +582,164 @@ def build_report(records, repos=None):
     }
 
 
+def snapshot_entry(record, finding):
+    """Return the stable snapshot shape for one finding."""
+    return {
+        "file": str(record.get("file") or ""),
+        "kind": str(finding.get("kind") or ""),
+        "job": finding.get("job"),
+        "scope": finding.get("scope"),
+        "detail": str(finding.get("detail") or ""),
+    }
+
+
+def snapshot_key(entry):
+    return (
+        str(entry.get("file") or ""),
+        str(entry.get("kind") or ""),
+        str(entry.get("job") or ""),
+        str(entry.get("scope") or ""),
+        str(entry.get("detail") or ""),
+    )
+
+
+def snapshot_entries(records, repo):
+    """Return every finding for one repository in stable sorted order."""
+    entries = []
+    for record in records:
+        if record.get("repo") != repo:
+            continue
+        for finding in record.get("findings") or []:
+            entry = snapshot_entry(record, finding)
+            if entry["kind"]:
+                entries.append(entry)
+    entries.sort(key=snapshot_key)
+    return entries
+
+
+def load_snapshot(path):
+    """Read a ratchet snapshot; return (repo, entries) or raise ValueError."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except OSError as error:
+        raise ValueError("cannot read snapshot %s: %s" % (path, short_reason(error)))
+    except ValueError as error:
+        raise ValueError("invalid snapshot %s: %s" % (path, short_reason(error)))
+    if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
+        raise ValueError("invalid snapshot %s: no findings list" % path)
+    repo = data.get("repo")
+    findings = []
+    for item in data["findings"]:
+        if not isinstance(item, dict) or not item.get("kind"):
+            raise ValueError("invalid snapshot %s: bad finding entry" % path)
+        findings.append(
+            {
+                "file": str(item.get("file") or ""),
+                "kind": str(item.get("kind") or ""),
+                "job": item.get("job"),
+                "scope": item.get("scope"),
+                "detail": str(item.get("detail") or ""),
+            }
+        )
+    return (str(repo) if repo else None), findings
+
+
+def write_snapshot(path, repo, entries):
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent and not os.path.isdir(parent):
+        os.makedirs(parent, exist_ok=True)
+    payload = {
+        "schema_version": 1,
+        "repo": repo,
+        "findings": sorted(entries, key=snapshot_key),
+    }
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+
+
+def ratchet_compare(records, repo, snapshot_repo, known):
+    """Return (current, new, removed) lists for one repository."""
+    current = snapshot_entries(records, repo)
+    known_keys = {snapshot_key(entry) for entry in known}
+    current_keys = {snapshot_key(entry) for entry in current}
+    new = [entry for entry in current if snapshot_key(entry) not in known_keys]
+    removed = [entry for entry in known if snapshot_key(entry) not in current_keys]
+    return current, new, removed
+
+
+def _ratchet_label(entry):
+    finding = {"kind": entry.get("kind") or "", "detail": entry.get("detail") or ""}
+    return "%s: %s" % (entry.get("file") or "-", _format_finding(finding))
+
+
 def main(argv=None, client=None):
     parser = argparse.ArgumentParser(
         description="Audit workflow permissions across contract repositories."
     )
     parser.add_argument("--contract", default=DEFAULT_CONTRACT)
     parser.add_argument("--clones", default=None, help="directory of local repo checkouts")
+    parser.add_argument("--checkout", default=None, help="local checkout path for one repository")
     parser.add_argument("--repo", default=None, help="one repository owner/name")
     parser.add_argument("--check", action="store_true", help="exit 1 on hard findings")
     parser.add_argument("--json", action="store_true", help="print JSON instead of the table")
+    parser.add_argument(
+        "--check-repo",
+        nargs="?",
+        const="__default__",
+        default=None,
+        metavar="REPO",
+        help="fail when this repo gains a finding not in --snapshot (default: %s)" % DEFAULT_RATCHET_REPO,
+    )
+    parser.add_argument(
+        "--snapshot",
+        default=DEFAULT_SNAPSHOT,
+        help="ratchet snapshot path (default: data/permissions-audit.json)",
+    )
+    parser.add_argument(
+        "--write-snapshot",
+        action="store_true",
+        help="write current findings for the ratchet repo to --snapshot",
+    )
     args = parser.parse_args(argv)
+    ratchet_repo = args.check_repo
+    if ratchet_repo == "__default__":
+        ratchet_repo = args.repo or DEFAULT_RATCHET_REPO
+    snapshot_repo = ratchet_repo or args.repo
+    if args.write_snapshot and not snapshot_repo:
+        print("Error: --write-snapshot needs --check-repo or --repo", file=sys.stderr)
+        return 2
     try:
         repos = load_contract(args.contract)
     except ValueError as error:
         print("Error: %s" % short_reason(error), file=sys.stderr)
         return 2
+    if args.checkout and not args.repo and ratchet_repo:
+        args.repo = ratchet_repo
     if args.repo:
         if args.repo not in repos:
             print("Error: %s is not in the contract" % args.repo, file=sys.stderr)
             return 2
         repos = [args.repo]
+    if ratchet_repo and ratchet_repo not in repos:
+        print(
+            "Error: ratchet repo %s is not in the scanned repositories" % ratchet_repo,
+            file=sys.stderr,
+        )
+        return 2
     client = client or Client()
     records = []
     for repo in repos:
-        if args.clones:
+        if args.checkout:
+            root = os.path.abspath(args.checkout)
+            if not os.path.isdir(root):
+                records.append(
+                    _read_error_record(repo, "-", "no local checkout at %s" % args.checkout)
+                )
+                continue
+            records.extend(scan_local(repo, root))
+        elif args.clones:
             root = find_clone(os.path.abspath(args.clones), repo)
             if root is None:
                 records.append(_read_error_record(repo, "-", "no local clone found in %s" % args.clones))
@@ -610,14 +748,67 @@ def main(argv=None, client=None):
         else:
             records.extend(scan_api(repo, client))
     report = build_report(records, len(repos))
+    ratchet = None
+    written = False
+    written_line = ""
+    if args.write_snapshot:
+        entries = snapshot_entries(records, snapshot_repo)
+        try:
+            write_snapshot(args.snapshot, snapshot_repo, entries)
+        except OSError as error:
+            print("Error: cannot write snapshot %s: %s" % (args.snapshot, short_reason(error)), file=sys.stderr)
+            return 2
+        written = True
+        written_line = (
+            "Permissions snapshot written: %s (%d findings for %s)."
+            % (args.snapshot, len(entries), snapshot_repo)
+        )
+    ratchet_failed = False
+    if ratchet_repo:
+        try:
+            snapshot_repo_name, known = load_snapshot(args.snapshot)
+        except ValueError as error:
+            print("Error: %s" % short_reason(error), file=sys.stderr)
+            return 1 if "cannot read snapshot" in str(error) else 2
+        if snapshot_repo_name and snapshot_repo_name != ratchet_repo:
+            print(
+                "Error: snapshot %s is for %s, not %s"
+                % (args.snapshot, snapshot_repo_name, ratchet_repo),
+                file=sys.stderr,
+            )
+            return 2
+        current, new, removed = ratchet_compare(records, ratchet_repo, snapshot_repo_name, known)
+        ratchet = {
+            "repo": ratchet_repo,
+            "known": len(known),
+            "current": len(current),
+            "new": new,
+            "removed": removed,
+        }
+        ratchet_failed = bool(new)
     if args.json:
+        if ratchet is not None:
+            report["ratchet"] = ratchet
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
         print(report["summary_line"])
         for line in table_lines(records):
             print(line)
+        if written:
+            print(written_line)
+        if ratchet is not None:
+            print(
+                "Permissions ratchet: %s has %d known findings, %d new, %d removed."
+                % (ratchet_repo, len(known), len(new), len(removed))
+            )
+            for entry in new:
+                print("  new: %s" % _ratchet_label(entry))
+            if removed:
+                print("  Run with --write-snapshot to record the %d removed finding(s)." % len(removed))
     counts = _counts(records)
     if args.check and (counts["write-all"] or counts["untrusted checkout"]):
+        return 1
+    if ratchet_failed:
         return 1
     return 0
 
