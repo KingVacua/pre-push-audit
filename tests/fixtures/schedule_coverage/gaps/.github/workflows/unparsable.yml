@@ -1,0 +1,15 @@
+# Purpose: Fixture scheduled workflow with an unparsable cron.
+# State: live
+name: Unparsable cron workflow
+on:
+  schedule:
+    - cron: '61 10 * * 3'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: echo bad cron

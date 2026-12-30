@@ -1,0 +1,14 @@
+# Purpose: Fixture scheduled workflow with a job without timeout-minutes.
+# State: live
+name: No timeout workflow
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo no timeout

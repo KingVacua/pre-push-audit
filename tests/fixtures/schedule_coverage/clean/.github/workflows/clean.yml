@@ -1,0 +1,15 @@
+# Purpose: Fixture clean scheduled workflow with dispatch, timeout and a recent run.
+# State: live
+name: Clean scheduled workflow
+on:
+  schedule:
+    - cron: '33 10 * * 3'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: echo clean

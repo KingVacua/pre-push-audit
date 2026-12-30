@@ -1,0 +1,15 @@
+# Purpose: Fixture scheduled workflow whose newest run failed.
+# State: live
+name: Failed run workflow
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: echo failed run
