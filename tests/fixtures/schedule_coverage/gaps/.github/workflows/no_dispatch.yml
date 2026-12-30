@@ -1,0 +1,14 @@
+# Purpose: Fixture scheduled workflow without workflow_dispatch.
+# State: live
+name: No dispatch workflow
+on:
+  schedule:
+    - cron: '0 9 * * *'
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: echo no dispatch

@@ -1,0 +1,15 @@
+# Purpose: Fixture scheduled workflow with no run on main in the last 7 days.
+# State: live
+name: Missing run workflow
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: echo missing run

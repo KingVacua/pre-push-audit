@@ -1,0 +1,15 @@
+# Purpose: Fixture scheduled workflow that fires less often than weekly.
+# State: live
+name: Monthly workflow
+on:
+  schedule:
+    - cron: '0 9 1 * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: echo monthly
