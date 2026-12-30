@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-30T20:09:13Z",
+  "changed_at": "2026-12-30T20:56:06Z",
   "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
@@ -10,35 +10,34 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "newest": {
-        "workflow": "self-check",
+        "workflow": "uptime",
         "sha": "d0267ae",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-30T20:08:44Z"
+        "conclusion": "pending",
+        "started_at": "2026-12-30T20:55:58Z"
       },
-      "late": [
-        {
-          "workflow": "schedule coverage",
-          "file": "schedule-coverage.yml",
-          "last": null,
-          "reason": "no run on main"
-        }
-      ],
+      "late": [],
       "failed": [
         {
+          "workflow": "workflow checker",
+          "run_id": 52830324354,
+          "conclusion": "failure"
+        },
+        {
           "workflow": "pr preflight",
-          "run_id": 52791611449,
+          "run_id": 52833640928,
           "conclusion": "failure"
         }
       ],
       "healed": [
         {
-          "workflow": "pr preflight",
+          "workflow": "workflow checker",
           "action": "rerun",
-          "run_id": 52791611449
+          "run_id": 52830324354
         },
         {
-          "workflow": "schedule coverage",
-          "action": "dispatch"
+          "workflow": "pr preflight",
+          "action": "rerun",
+          "run_id": 52833640928
         }
       ],
       "skipped": [
@@ -55,7 +54,7 @@
           "reason": "skipped a run with an unreadable workflow path"
         }
       ],
-      "checked_at": "2026-12-30T20:09:13Z",
+      "checked_at": "2026-12-30T20:56:06Z",
       "window_local": "02:00-03:00",
       "window_tz": "America/Chicago",
       "window_utc": "08:00-09:00 UTC",
