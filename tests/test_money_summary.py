@@ -385,7 +385,7 @@ class MoneySummaryTest(unittest.TestCase):
         ) as handle:
             operations = handle.read()
         self.assertIn(
-            "72 scheduled triggers across 63 scheduled workflow files", operations
+            "73 scheduled triggers across 64 scheduled workflow files", operations
         )
         self.assertIn("money-summary", operations)
 

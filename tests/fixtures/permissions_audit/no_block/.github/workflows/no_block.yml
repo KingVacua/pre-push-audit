@@ -1,0 +1,14 @@
+name: No top permissions block workflow
+
+on:
+  workflow_dispatch:
+
+jobs:
+  run:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Say no block
+        run: echo no block

@@ -1,0 +1,14 @@
+name: Write all workflow
+
+on:
+  workflow_dispatch:
+
+permissions: write-all
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Say write all
+        run: echo write all
