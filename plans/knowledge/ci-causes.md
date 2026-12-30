@@ -3401,7 +3401,7 @@ Cause (K-173): the `heal-backstop-script` and `github-request` entries in `confi
 
 Evidence: the failed scheduled run 52807340210 on main `4f986a9b` reported exactly two P65 findings for `KingVacua/pre-push-audit` at `scripts/dispatch_heal_schedule.py` and `scripts/github_request.py`, with `drift (18 repos, 146 copies, 2 drift)`. Fresh depth-1 clones of all 18 contract repositories showed the copies are byte-identical to canonical and only these two entries omit `KingVacua/pre-push-audit`.
 
-Fixed by: added `KingVacua/pre-push-audit` in alphabetical order to the `repos` list of the `heal-backstop-script` and `github-request` entries in `config/shared-files.json`. No copy, workflow or checker was changed. P65 and P57 still compare every listed and unlisted copy strictly.
+Fixed by: added `KingVacua/pre-push-audit` in alphabetical order to the `repos` list of the `heal-backstop-script` and `github-request` entries in `config/shared-files.json`, and updated the shipped-table count expectation in `tests/test_shared_drift.py` from 4 to 5 carriers for those two entries. No copy, workflow or checker was changed. P65 and P57 still compare every listed and unlisted copy strictly.
 
 Did not work: no separate failed route was needed. Deleting the scripts from `pre-push-audit` would break its own imports and tests, and skipping the canonical repository in P65 would loosen the check and hide future unlisted copies.
 

@@ -1210,9 +1210,9 @@ When step 2 finds no test command, the guard fails plainly with `no test command
 
 ### K-173 - canonical shared-file home was missing from the shared-files table
 - What you see: canonical shared-file home was missing from the shared-files table.
-- Check first: 1) Open run 52807340210. 2) Run `python3 scripts/check_shared_drift.py . --repo-name KingVacua/pre-push-audit --clones clones --table config/shared-files.json --canonical-dir . --contract contract/contract.json --p65`.
+- Check first: 1) Open run 52807340210. 2) Run `python3 scripts/check_shared_drift.py . --repo-name KingVacua/pre-push-audit --clones clones --table config/shared-files.json --canonical-dir . --contract contract/contract.json --p65`. 3) Check `tests/test_shared_drift.py`.
 - Fix in GitHub web page: ask Buffy
-- Fix in repo: `scripts/check_shared_drift.py`, `contract/contract.json`
+- Fix in repo: `tests/test_shared_drift.py`, `scripts/check_shared_drift.py`, `contract/contract.json`
 - Can it wait: ask Buffy
 
 ## Secrets or settings only you can create
