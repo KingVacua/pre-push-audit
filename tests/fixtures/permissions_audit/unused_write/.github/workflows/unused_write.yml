@@ -1,0 +1,15 @@
+name: Unused write workflow
+
+on:
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Read only
+        run: echo no issue call

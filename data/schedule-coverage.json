@@ -381,6 +381,13 @@
     },
     {
       "crons": [
+        "37 9 * * 4"
+      ],
+      "repo": "KingVacua/pre-push-audit",
+      "workflow": ".github/workflows/permissions-audit.yml"
+    },
+    {
+      "crons": [
         "56 1,7,13,19 * * *"
       ],
       "repo": "KingVacua/pre-push-audit",

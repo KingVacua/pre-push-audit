@@ -3450,3 +3450,23 @@ Guard: P116 - `scripts/check_scheduled_dispatch.py` runs in `scripts/check_all.p
 Prevention (K-175): keep `data/schedule-coverage.json` committed and change it only with `--write-snapshot` after reviewing the printed added workflows; treat a removed schedule as a hard gap and restore it or accept it with an explicit snapshot update. Rewrite `docs/schedule-gaps.md` on every run so the soft gap list never goes stale. Match newest runs by workflow file path, not display name, and keep timeout-minutes between 1 and 60. Run `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit`, `python3 -m unittest tests.test_schedule_coverage tests.test_scheduled_dispatch`, and `python3 scripts/schedule_coverage_audit.py --check` after changing the audit, a scheduled workflow or its timeout.
 
 Status: closed.
+
+## 2026-12-30 - workflow permissions had no read-only cross-repo report (K-176) - pre-push-audit
+
+Seen: 2026-12-30, on `KingVacua/pre-push-audit` after the schedule coverage audit was added.
+
+Symptom: the repository had local rules P37, P73 and P79 for one checkout, but no read-only report across all contract repositories that names workflows with no top-level `permissions:` block, `write-all`, a write scope no step uses, a job that widens the top-level access, or an untrusted checkout under `pull_request_target` or `workflow_run`. A risky workflow in another repo stayed invisible until a site-specific checker failed.
+
+Cause (K-176): the existing permission checks run per repository inside `check_all.py` and P79 has its own write allowlist and job model. There was no small audit script or weekly job that reads every workflow in every contract repo and prints the exact top-level and job-level permissions beside each finding. There was also no split between hard findings that should fail CI and soft findings that should be reviewed without failing every repo at once.
+
+Evidence: before the fix there was no `scripts/permissions_audit.py`, no `docs/permissions-audit.md`, no `.github/workflows/permissions-audit.yml` and no `tests/test_permissions_audit.py`. The new fixtures cover clean, no block, write-all, unused write, widened job and `pull_request_target` checkout. `tests/test_permissions_audit.py` proves each finding kind, exact permission values, report mode exit 0, `--check` exit 1 only on write-all or untrusted checkout, and contract errors exit 2.
+
+Fixed by: added `scripts/permissions_audit.py`, `docs/permissions-audit.md`, `.github/workflows/permissions-audit.yml`, fixtures under `tests/fixtures/permissions_audit/` and `tests/test_permissions_audit.py`. The audit scans every contract repo read-only through the API or local clones, records top-level and job-level permissions, prints the exact summary line and a table, and runs `--check` weekly on Thursday at 03:37 America/Chicago. Updated `docs/OPERATIONS.md` counts and row, `data/schedule-coverage.json` for the new scheduled workflow, and the money test expected count. No other repository was edited and no existing check was weakened.
+
+Did not work: relying only on per-repo P37/P73/P79; making every finding fail `--check`; checking only a top-level block; treating `permissions: {}` as missing; flagging `write-all` only at top level; adding an allowlist that hides real unused writes; editing another repo.
+
+Prevention (K-176): give every workflow the smallest permissions it uses: a top-level `permissions: {}` or read-only block and job-level blocks that grant only scopes with a clear step call. Never use `permissions: write-all`. Do not combine `pull_request_target` or `workflow_run` with a checkout of untrusted code. Run `python3 scripts/permissions_audit.py --contract contract/contract.json --check` after adding or changing a workflow, and `python3 -m unittest tests.test_permissions_audit` after changing the audit. Keep the weekly permissions audit job and its `workflow_dispatch` trigger in place.
+
+Guard: manual - `.github/workflows/permissions-audit.yml` runs `scripts/permissions_audit.py --check` every Thursday and by hand; `tests/test_permissions_audit.py` locks each finding kind and both hard kinds.
+
+Status: closed.
