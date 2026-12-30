@@ -1,0 +1,41 @@
+# Purpose: Audit workflow permissions in the contract repos weekly and fail on hard findings.
+# State: live
+# Runs every Thursday at 09:37 UTC (03:37 America/Chicago) and by hand.
+# Reads every workflow in the 18 contract repos, prints one summary line and
+# one table, and exits 1 only on write-all or untrusted checkout. Report only:
+# it never edits another repository, a workflow, a run or an issue.
+name: permissions audit
+
+on:
+  schedule:
+    # Thursday at minute 37, hour 09 UTC. This minute is free in every other
+    # scheduled workflow in this repository, so P17 and P60 see no clash.
+    - cron: '37 9 * * 4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: permissions-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Audit workflow permissions in every contract repo
+    permissions:
+      contents: read   # read the contract and checkout
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Audit every workflow
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/permissions_audit.py --contract contract/contract.json --check
