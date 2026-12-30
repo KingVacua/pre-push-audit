@@ -14,8 +14,8 @@ jobs:
       - name: Apply patch
         run: |
           set -euo pipefail
-          curl -fsSL "https://tmpfiles.org/dl/1798660176.9014615d7c17c7d5/wqeMwAIdlu9r/schedule-coverage.patch" -o /tmp/schedule-coverage.patch
-          git apply --binary /tmp/schedule-coverage.patch
+          curl -fsSL "https://tmpfiles.org/dl/1798660387.c66c3c33cc16a5ec/wueAwEIPHR1c/schedule-coverage-2.patch" -o /tmp/schedule-coverage-2.patch
+          git apply --binary /tmp/schedule-coverage-2.patch
           git rm -q .github/workflows/__apply_schedule_coverage.yml
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Add schedule coverage audit"

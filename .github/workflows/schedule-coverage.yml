@@ -1,0 +1,46 @@
+# Purpose: Audit every scheduled workflow in the contract repos weekly and fail on hard gaps.
+# State: live
+# Runs every Thursday at 08:19 UTC (02:19 America/Chicago) and by hand.
+# Reads every workflow with an on: schedule: trigger in the 20 contract repos,
+# prints one summary line and one table, and exits 1 on a hard gap: unparsable
+# cron, no newest run on main in the last 7 days, or a scheduled job without
+# timeout-minutes. Soft gaps (no workflow_dispatch, less often than weekly, a
+# failed newest run) are printed but do not fail the run. Report only: it
+# never edits another repository, a workflow, a run or an issue.
+name: schedule coverage
+
+on:
+  schedule:
+    # Thursday at minute 19, hour 08 UTC. This minute is free in every other
+    # scheduled workflow in this repository, so P17 and P60 see no clash.
+    - cron: '19 8 * * 4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: schedule-coverage-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Audit schedule coverage in every contract repo
+    permissions:
+      contents: read   # read the contract and checkout
+      actions: read    # read scheduled workflow runs from every contract repo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Audit every scheduled workflow
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/schedule_coverage_audit.py --contract contract/contract.json --check
