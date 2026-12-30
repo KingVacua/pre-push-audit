@@ -42,8 +42,14 @@ changes the local hour by one.
    `on.schedule` has no cron line, or the workflow YAML cannot be read.
 2. **No newest run on main in the last 7 days**: the API returns no run for the
    workflow, or its newest run on `main` is older than 7 days.
-3. **Job with no timeout-minutes**: any job in the scheduled workflow has no
-   plain integer `timeout-minutes` value.
+3. **Job with no timeout-minutes, or a timeout above 60**: any job in the
+   scheduled workflow has no plain integer `timeout-minutes` value, a value below
+   1, or a value above 60 (the P83 limit).
+4. **Newest run is for another workflow**: the API run path does not match the
+   workflow file, even when the workflow names are the same.
+5. **Schedule removed since the snapshot**: `data/schedule-coverage.json` lists
+   a scheduled workflow or cron that the live scan no longer finds. A workflow
+   that quietly drops its `on: schedule:` block is a hard gap.
 
 ### Soft gaps (printed and listed, do not fail `--check`)
 
@@ -52,10 +58,36 @@ changes the local hour by one.
    than 7 days (for example a monthly run).
 3. **Newest run failed**: the newest run on `main` ended with `failure`,
    `timed_out` or `startup_failure`.
+4. **Added since the snapshot**: a scheduled workflow or cron is not in
+   `data/schedule-coverage.json`. The run prints the added workflow and tells you
+   to run with `--write-snapshot`.
 
 An API read error is shown in the table as `API error: ...` and counted on the
 summary line; it is not treated as a missing run because the run history was
 not read.
+
+## Snapshot and soft gap review
+
+`data/schedule-coverage.json` is the committed snapshot. It lists every found
+scheduled workflow with its repo, workflow file and crons. Each audit run reads
+this file and compares it with the live scan:
+
+- A workflow or cron in the snapshot that is gone is a hard gap. A job that
+  quietly stopped being scheduled must fail `--check`.
+- A workflow or cron that is not in the snapshot is printed as an added
+  schedule. The run prints a `--write-snapshot` flag so you can review and
+  record it.
+- Only `--write-snapshot` writes the snapshot. A normal report or `--check` run
+  never changes it.
+
+Each run also rewrites `docs/schedule-gaps.md` with one row per soft gap. A row
+names the repo, the workflow file, the gap kind, and what fixing it means. The
+file is generated output and is never edited by hand, so it cannot go stale.
+
+A scheduled workflow in this repo must keep its `workflow_dispatch` trigger.
+Rule P116 (`scripts/check_scheduled_dispatch.py`) runs inside `scripts/check_all.py`
+and fails when any workflow has an `on: schedule:` trigger without
+`workflow_dispatch`.
 
 ## How to read the output
 
@@ -63,7 +95,7 @@ Report mode prints one summary line, then one Markdown table. Rows with hard
 gaps sort first, then rows with soft gaps, then clean rows.
 
 ```text
-Schedule coverage: <count> scheduled workflows across <repos> repos; <hard> hard gaps, <soft> soft gaps.
+Schedule coverage: <count> scheduled workflows across <repos> repos; <hard> hard gaps, <soft> soft gaps; snapshot: <added> added, <removed> removed.
 | Repo | Workflow | Name | Cron (plain; next fire CT) | Jobs (timeout-minutes) | Dispatch | Newest run on main | Gaps |
 ```
 
@@ -84,9 +116,17 @@ same report as one object.
   without repository activity; keep the keepalive file current. If the
   workflow is monthly, this hard rule still applies, so add a `workflow_dispatch`
   run or a weekly check as appropriate.
-- **Job with no timeout-minutes**: add `timeout-minutes: <1-60>` to the job.
-  The repository already requires 1 to 60 minutes on every job with steps
-  (rule P83).
+- **Job with no timeout-minutes, or a timeout above 60**: add or lower
+  `timeout-minutes: <1-60>` on the job. The repository already requires 1 to 60
+  minutes on every job with steps (rule P83).
+- **Newest run is for another workflow**: give the workflow a unique name and
+  path, then check its own run history. The audit matches runs by workflow file,
+  not by the display name.
+- **Schedule removed since the snapshot**: restore the `on: schedule:` block and
+  the cron from `data/schedule-coverage.json`. Only run `--write-snapshot` after
+  you decide the removal is intended.
+- **Added since the snapshot**: review the new workflow or cron, then run the
+  audit with `--write-snapshot` and commit `data/schedule-coverage.json`.
 - **No `workflow_dispatch`**: add `workflow_dispatch:` under `on:` so a human
   can start the workflow.
 - **Less often than weekly**: keep the monthly schedule if intended, and know
@@ -110,6 +150,9 @@ python3 scripts/schedule_coverage_audit.py --clones clones --check
 # One repository, or JSON output
 python3 scripts/schedule_coverage_audit.py --repo KingVacua/Orca
 python3 scripts/schedule_coverage_audit.py --json
+
+# Update the committed snapshot after reviewing added schedules (local checkout)
+python3 scripts/schedule_coverage_audit.py --clones clones --write-snapshot
 ```
 
 The audit reads `GH_TOKEN` or `GITHUB_TOKEN` from the environment when set and
@@ -124,5 +167,9 @@ for each hard and soft gap kind, and one workflow holding the four checked
 cron lines. `tests/test_schedule_coverage.py` runs the scan with a stubbed API
 call, so it needs no network. It locks the four cron readings and next Chicago
 times, the clean case, every gap kind, the report-mode exit 0, the `--check`
-exit 1 on hard gaps, the `--check` exit 0 on soft-only gaps, and the printed
-API error line.
+exit 1 on hard gaps, the `--check` exit 0 on soft-only gaps, the printed API
+error line, the snapshot flag, and the regenerated review file. Three break
+tests copy a fixture, break it on purpose, and prove the audit names the right
+workflow file and gap kind: a dropped `schedule:` block between two scans, a
+huge `timeout-minutes`, and a newest run from a different workflow with the
+same name. `tests/test_scheduled_dispatch.py` breaks the P116 dispatch guard.

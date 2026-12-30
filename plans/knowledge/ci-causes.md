@@ -3430,3 +3430,23 @@ Guard: manual - `tests/test_schedule_coverage.py` locks the four known cron read
 Prevention (K-174): run the schedule coverage audit with an authenticated token in CI (the workflow uses `secrets.GH_TOKEN || github.token`) so the newest-run lookup does not hit the anonymous hourly quota. If a row shows `API error`, check the endpoint directly and rerun before calling the workflow missing; never turn an API refusal into `no newest run`. Keep the hard-gap list strict: only unparsable cron, no newest run on `main` in the last 7 days, and a scheduled job without `timeout-minutes` fail `--check`. When adding a scheduled workflow, give every job a `timeout-minutes` value, add `workflow_dispatch`, and check the cron reading in `docs/schedule-coverage.md` with the fixture tests.
 
 Status: closed.
+
+## 2026-12-30 - schedule coverage could miss a quiet schedule removal and stale soft gaps (K-175) - pre-push-audit
+
+Seen: 2026-12-30, on `KingVacua/pre-push-audit` after PR #320 added the schedule coverage audit and the first weekly workflow.
+
+Symptom: the audit printed only the live scan, so a workflow that quietly dropped its `on: schedule:` block disappeared from the report instead of becoming a hard gap. A job with a huge timeout passed, a newest run from a different workflow with the same display name could look valid, and the soft gap list lived only in the run log. A person had to read every old log to find the soft gaps, and a scheduled workflow could lose `workflow_dispatch` without a local checker rule failing.
+
+Cause (K-175): the audit had no committed snapshot to compare against, no review file written on each run, and no path-only check on the newest run. It checked only a missing timeout, not a timeout above 60. Rule P88 checked `workflow_dispatch` through the external process guard, but no local `check_all` rule failed a scheduled workflow that lost its manual trigger.
+
+Evidence: `schedule_coverage_audit.py` had no `--write-snapshot`, no `docs/schedule-gaps.md` writer, and `_timeout_value` accepted any integer. Three break tests in `tests/test_schedule_coverage.py` failed before the fix: dropping the legal cron and `schedule:` block from the clean fixture left the report with no hard gap; changing `timeout-minutes` from 10 to 999 passed; and returning a run with `workflow=.github/workflows/other.yml` and the same display name passed as a valid newest run. `tests/test_scheduled_dispatch.py` proved P116 fails a scheduled workflow with no `workflow_dispatch`.
+
+Fixed by: added `data/schedule-coverage.json` and snapshot helpers in `scripts/schedule_coverage_audit.py`; a removed scheduled workflow or cron is now a hard gap, an added one is printed with a `--write-snapshot` flag, and only `--write-snapshot` writes the snapshot. Added `docs/schedule-gaps.md` and a writer that rewrites one row per soft gap on every run. Added the timeout above 60, below 1 and newest-run-for-another-workflow hard gaps. Added rule P116 in `scripts/check_scheduled_dispatch.py`, wired it into `scripts/check_all.py`, `scripts/knowledge_check.py`, `README.md` and `tests/test_check_all.py`, and added `tests/test_scheduled_dispatch.py`. Updated `docs/schedule-coverage.md` and `docs/OPERATIONS.md`. No other repository was edited and no existing check was weakened.
+
+Did not work: keeping the snapshot empty and treating every run as clean; making an added workflow a hard gap so a planned new schedule fails CI before review; comparing newest runs by workflow display name; checking only a missing timeout; relying only on the API process guard for `workflow_dispatch`; editing another repo or weakening P88.
+
+Guard: P116 - `scripts/check_scheduled_dispatch.py` runs in `scripts/check_all.py` on every checkout and fails a workflow with an `on: schedule:` trigger and no `workflow_dispatch`, naming the file, line and K-175; `tests/test_scheduled_dispatch.py` proves the failure and passing cases.
+
+Prevention (K-175): keep `data/schedule-coverage.json` committed and change it only with `--write-snapshot` after reviewing the printed added workflows; treat a removed schedule as a hard gap and restore it or accept it with an explicit snapshot update. Rewrite `docs/schedule-gaps.md` on every run so the soft gap list never goes stale. Match newest runs by workflow file path, not display name, and keep timeout-minutes between 1 and 60. Run `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit`, `python3 -m unittest tests.test_schedule_coverage tests.test_scheduled_dispatch`, and `python3 scripts/schedule_coverage_audit.py --check` after changing the audit, a scheduled workflow or its timeout.
+
+Status: closed.

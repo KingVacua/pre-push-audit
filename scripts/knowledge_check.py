@@ -150,6 +150,7 @@ RULE_SCRIPT_DEFAULTS = {
     79: "check_workflow_permissions",
     83: "check_workflow_timeouts",
     114: "check_timing_failure_guard",
+    116: "check_scheduled_dispatch",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.
