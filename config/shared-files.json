@@ -266,6 +266,7 @@
       "repos": [
         "KingVacua/Orca",
         "KingVacua/VacuaInterval-Canon",
+        "KingVacua/pre-push-audit",
         "KingVacua/vacua-bridge",
         "KingVacua/vacua-site"
       ]
@@ -279,6 +280,7 @@
       "repos": [
         "KingVacua/Orca",
         "KingVacua/VacuaInterval-Canon",
+        "KingVacua/pre-push-audit",
         "KingVacua/vacua-bridge",
         "KingVacua/vacua-site"
       ]

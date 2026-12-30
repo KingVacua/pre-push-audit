@@ -3390,3 +3390,23 @@ Guard: P61
 Prevention (K-172): before auto-dispatching a healer, read that healer's newest run and compare its age with the watched workflow's expected gap window. Within one scan, key dispatch attempts by repository and target, and key stale records by repository and workflow. Keep one clear failed line for every workflow when the token is missing or blocked, and keep STALE failing. Run `python3 -m unittest tests.test_schedule_health tests.test_schedule_health_followups tests.test_schedule_health_heal_guard` after changing auto-heal. A future change that removes the healer-history read, changes the gap comparison to an unguarded dispatch, loops dispatch per STALE record without a target key, or drops the blocked-token line will fail these tests.
 
 Status: closed.
+
+## 2026-12-30 - canonical shared-file home was missing from the shared-files table (K-173) - pre-push-audit
+
+Seen: 2026-12-30
+
+Symptom: The scheduled `pre-push-audit.yml` run 52807340210 failed the `shared-drift` job in step "Check shared-file drift (P65)" while the `audit` job passed every gate. P65 reported two findings: `KingVacua/pre-push-audit/scripts/dispatch_heal_schedule.py:1` exists at a shared-file path, but `config/shared-files.json` does not list `KingVacua/pre-push-audit` under that entry, and the same for `KingVacua/pre-push-audit/scripts/github_request.py`. There was no byte drift in any other repository.
+
+Cause (K-173): the `heal-backstop-script` and `github-request` entries in `config/shared-files.json` listed only the four carrier repositories (`KingVacua/Orca`, `KingVacua/VacuaInterval-Canon`, `KingVacua/vacua-bridge` and `KingVacua/vacua-site`). `KingVacua/pre-push-audit` is the canonical home of both scripts and its own code imports them, so it carries both canonical files at the shared paths. P65 checks every contract repository that has a file at a shared path, including the canonical repository, and flagged the canonical copies as unlisted. Nothing had to be deleted or edited: the table was behind the repository.
+
+Evidence: the failed scheduled run 52807340210 on main `4f986a9b` reported exactly two P65 findings for `KingVacua/pre-push-audit` at `scripts/dispatch_heal_schedule.py` and `scripts/github_request.py`, with `drift (18 repos, 146 copies, 2 drift)`. Fresh depth-1 clones of all 18 contract repositories showed the copies are byte-identical to canonical and only these two entries omit `KingVacua/pre-push-audit`.
+
+Fixed by: added `KingVacua/pre-push-audit` in alphabetical order to the `repos` list of the `heal-backstop-script` and `github-request` entries in `config/shared-files.json`, and updated the shipped-table count expectation in `tests/test_shared_drift.py` from 4 to 5 carriers for those two entries. No copy, workflow or checker was changed. P65 and P57 still compare every listed and unlisted copy strictly.
+
+Did not work: no separate failed route was needed. Deleting the scripts from `pre-push-audit` would break its own imports and tests, and skipping the canonical repository in P65 would loosen the check and hide future unlisted copies.
+
+Guard: P65
+
+Prevention (K-173): a repo that is the canonical home of a shared file must be listed under that file in `config/shared-files.json`, and P65 should be run locally after any change to the shared table. When adding a shared-file entry or changing a `repos` list, include `KingVacua/pre-push-audit` if it carries the canonical path, keep the list alphabetical, and run `python3 scripts/check_shared_drift.py . --repo-name KingVacua/pre-push-audit --clones clones --table config/shared-files.json --canonical-dir . --contract contract/contract.json --p65` on fresh contract clones. A future change could re-introduce the red check by adding a new canonical shared file whose entry omits `KingVacua/pre-push-audit`, or by removing the canonical repository from an entry while the file remains. The weekly P65 run, PR `shared-drift` job and local fresh-clone check catch that finding.
+
+Status: closed.
