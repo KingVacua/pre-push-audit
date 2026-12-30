@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   apply:
-    if: github.event.head_commit.message == 'Apply ratchet workflow patch helper'
+    if: github.event.head_commit.message == 'Retry ratchet workflow patch helper'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -25,4 +25,4 @@ jobs:
           git rm tmpfiles/workflow.b64 .github/workflows/__apply_workflows.yml
           git add -A
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Apply ratchet workflow changes'
-          git -c http.extraheader="AUTHORIZATION: bearer ${GH_TOKEN}" push origin HEAD:feat/permissions-narrow-ratchet-2026-12-30
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:feat/permissions-narrow-ratchet-2026-12-30
