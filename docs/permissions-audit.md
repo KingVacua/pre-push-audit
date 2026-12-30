@@ -105,7 +105,7 @@ Use this order for every finding before you change a workflow:
    try removing a job-level read block that only repeats the top-level block,
    but P73 (K-88) requires an explicit job-level `permissions:` block when the
    workflow sets a top-level list; if that check fails, restore the block and
-   put a comment beside it naming the step that needs the scope. A job block
+   add or keep a comment beside it naming the step that needs the scope. A job block
    with a write scope that the top-level block does not grant is expected when
    P37 keeps top-level read-only; keep it only when the step evidence names the
    need, and put a short comment beside the scope naming the step or script.
