@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit schedule coverage across the 20 contract repositories.
+"""Audit schedule coverage across the contract repositories.
 
 Read-only.  For every repository in contract/contract.json this script reads
 each `.github/workflows/*.yml` and `*.yaml` file, keeps every workflow that has
@@ -15,12 +15,21 @@ an `on: schedule:` trigger, and records:
 
 A workflow is a gap when it has no workflow_dispatch, its cron cannot be
 parsed, its cron fires less often than weekly, its newest run on main failed
-or does not exist in the last 7 days, or any job has no timeout-minutes.
+or does not exist in the last 7 days, any job has no timeout-minutes or a
+timeout above 60, or the snapshot records a schedule that is now removed.
 
 Hard gaps (fail --check): unparsable cron, scheduled workflow with no newest
-run on main in the last 7 days, or a scheduled job with no timeout-minutes.
+run on main in the last 7 days, a newest run for a different workflow, a
+scheduled job with no timeout-minutes or a timeout above 60, or a scheduled
+workflow removed since the snapshot.
 Soft gaps (reported, do not fail --check): no workflow_dispatch, cron less
-often than weekly, or a newest run that failed.
+often than weekly, a newest run that failed, or a scheduled workflow added
+since the snapshot.
+
+The snapshot at data/schedule-coverage.json lists every scheduled workflow,
+its repo, file and crons.  The audit compares the live scan with it and prints
+added and removed workflows.  Only `--write-snapshot` changes the snapshot.
+Every run also rewrites docs/schedule-gaps.md with one row per soft gap.
 
 Report mode prints one summary line and one Markdown table and always exits 0.
 `--check` runs the same scan and exits 1 only on a hard gap.  Usage or
@@ -32,6 +41,7 @@ Usage:
     python3 scripts/schedule_coverage_audit.py --check
     python3 scripts/schedule_coverage_audit.py --clones clones --check
     python3 scripts/schedule_coverage_audit.py --repo KingVacua/Orca
+    python3 scripts/schedule_coverage_audit.py --write-snapshot
 
 Plain Python 3, no third-party packages.
 """
@@ -49,6 +59,9 @@ from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONTRACT = os.path.join(HERE, "..", "contract", "contract.json")
+DEFAULT_SNAPSHOT = os.path.join(HERE, "..", "data", "schedule-coverage.json")
+DEFAULT_REVIEW = os.path.join(HERE, "..", "docs", "schedule-gaps.md")
+MAX_TIMEOUT_MINUTES = 60
 sys.path.insert(0, HERE)
 
 import github_request  # noqa: E402
@@ -483,6 +496,8 @@ class Client:
             "id": run.get("id"),
             "conclusion": run.get("conclusion"),
             "created_at": run.get("created_at"),
+            "workflow": run.get("path"),
+            "name": run.get("name"),
         }
 
 
@@ -602,6 +617,16 @@ def _read_workflow_text(repo, workflow_file, text, client, now):
                 record["hard_gaps"].append(
                     "job %r has no timeout-minutes" % str(job_name)
                 )
+            elif timeout > MAX_TIMEOUT_MINUTES:
+                record["hard_gaps"].append(
+                    "job %r has timeout-minutes %d (above %d)"
+                    % (str(job_name), timeout, MAX_TIMEOUT_MINUTES)
+                )
+            elif timeout < 1:
+                record["hard_gaps"].append(
+                    "job %r has timeout-minutes %d (below 1)"
+                    % (str(job_name), timeout)
+                )
     return _attach_newest_run(record, client, now)
 
 
@@ -613,6 +638,17 @@ def _attach_newest_run(record, client, now):
         return record
     if run is None:
         record["hard_gaps"].append("no newest run on main in the last 7 days (no run found)")
+        return record
+    run_workflow = str(run.get("workflow") or "").replace("\\", "/")
+    if run_workflow and run_workflow != record["workflow"]:
+        record["newest_run"] = {
+            "id": run.get("id"),
+            "conclusion": run.get("conclusion"),
+            "created_at": run.get("created_at"),
+        }
+        record["hard_gaps"].append(
+            "newest run on main is for another workflow (path=%s)" % run_workflow
+        )
         return record
     record["newest_run"] = {
         "id": run.get("id"),
@@ -704,6 +740,197 @@ def scan_api(repo, client, now):
     return audit_files(repo, files, client, now)
 
 
+# --- snapshot drift and soft gap review ------------------------------------
+
+
+def _crons_of(record):
+    return [str(item["cron"]) for item in record.get("crons") or [] if item.get("cron")]
+
+
+def snapshot_entries(records):
+    """Return the small sorted snapshot list of repo, file and crons."""
+    entries = []
+    for record in records:
+        if record.get("snapshot_removed"):
+            continue
+        entries.append(
+            {
+                "repo": record["repo"],
+                "workflow": record["workflow"],
+                "crons": _crons_of(record),
+            }
+        )
+    entries.sort(key=lambda item: (item["repo"], item["workflow"]))
+    return entries
+
+
+def load_snapshot(path):
+    """Return (entries, found).  A missing file is empty drift, not a crash."""
+    if not path or not os.path.exists(path):
+        return [], False
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise AuditError("cannot read snapshot %s: %s" % (path, short_reason(error)))
+    workflows = data.get("workflows") if isinstance(data, dict) else None
+    if not isinstance(workflows, list):
+        raise AuditError("snapshot %s has no workflows list" % path)
+    entries = []
+    for item in workflows:
+        if not isinstance(item, dict):
+            raise AuditError("snapshot %s has a bad workflow entry" % path)
+        repo = item.get("repo")
+        workflow = item.get("workflow")
+        crons = item.get("crons")
+        if not isinstance(repo, str) or not isinstance(workflow, str):
+            raise AuditError("snapshot %s has an entry without repo or workflow" % path)
+        if not isinstance(crons, list) or not all(isinstance(cron, str) for cron in crons):
+            raise AuditError("snapshot %s has an entry with a bad crons list" % path)
+        entries.append({"repo": repo, "workflow": workflow, "crons": list(crons)})
+    return entries, True
+
+
+def write_snapshot_file(path, records):
+    """Write the snapshot.  This is the only writer of data/schedule-coverage.json."""
+    payload = {"schema_version": 1, "workflows": snapshot_entries(records)}
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+
+
+def apply_snapshot_diff(records, entries, repo_scope):
+    """Compare the live scan with the snapshot and add drift gaps."""
+    failed = {
+        record["repo"]
+        for record in records
+        if record["workflow"] == "-"
+    }
+    current = {
+        (record["repo"], record["workflow"]): record
+        for record in records
+        if not record.get("snapshot_removed")
+    }
+    snap_map = {
+        (entry["repo"], entry["workflow"]): entry
+        for entry in entries
+        if entry["repo"] in repo_scope and entry["repo"] not in failed
+    }
+    added = 0
+    removed = 0
+    for key, record in current.items():
+        repo = record["repo"]
+        if repo not in repo_scope or repo in failed:
+            continue
+        old = snap_map.get(key)
+        if old is None:
+            record["soft_gaps"].append("added scheduled workflow (not in snapshot)")
+            added += 1
+            continue
+        old_crons = sorted(old["crons"])
+        new_crons = sorted(_crons_of(record))
+        gone = [cron for cron in old_crons if cron not in new_crons]
+        fresh = [cron for cron in new_crons if cron not in old_crons]
+        if gone:
+            record["hard_gaps"].append(
+                "snapshot schedule removed: cron %s is no longer present"
+                % ", ".join(repr(cron) for cron in gone)
+            )
+            removed += 1
+        if fresh:
+            record["soft_gaps"].append(
+                "added schedule cron: %s (not in snapshot)"
+                % ", ".join(repr(cron) for cron in fresh)
+            )
+            added += 1
+    for key, old in snap_map.items():
+        if key in current:
+            continue
+        repo, workflow = key
+        record = _record_shell(
+            repo, workflow, os.path.splitext(os.path.basename(workflow))[0]
+        )
+        record["snapshot_removed"] = True
+        old_crons = ", ".join(repr(cron) for cron in old["crons"]) or "(none)"
+        record["hard_gaps"].append(
+            "removed scheduled workflow: snapshot cron %s is no longer scheduled"
+            % old_crons
+        )
+        records.append(record)
+        removed += 1
+    return records, added, removed
+
+
+def soft_gap_kind_and_fix(text):
+    """Return (gap kind, what fixing it means) for one soft gap line."""
+    if text.startswith("no workflow_dispatch"):
+        return (
+            "no workflow_dispatch",
+            "Add `workflow_dispatch:` under `on:` so a person or the self-check can start the workflow.",
+        )
+    if text.startswith("cron fires less often than weekly"):
+        return (
+            "less often than weekly",
+            "Keep the monthly schedule if intended, or add a weekly trigger or a manual check.",
+        )
+    if text.startswith("newest run on main failed"):
+        return (
+            "newest run failed",
+            "Open the run, read the failed job log, fix the cause, and rerun the workflow.",
+        )
+    if text.startswith("added scheduled workflow"):
+        return (
+            "added scheduled workflow",
+            "Run the audit with `--write-snapshot` and commit `data/schedule-coverage.json`.",
+        )
+    if text.startswith("added schedule cron"):
+        return (
+            "added schedule cron",
+            "Check the new cron, then run the audit with `--write-snapshot` and commit the snapshot.",
+        )
+    return text, "Review the gap and fix the workflow or the snapshot."
+
+
+def review_lines(records, now, summary):
+    """Return Markdown lines for docs/schedule-gaps.md."""
+    lines = [
+        "# Schedule gaps",
+        "",
+        "Generated by `scripts/schedule_coverage_audit.py` on %s. Do not edit by hand; "
+        "each audit run rewrites this file." % now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "",
+        summary,
+        "",
+        "| Repo | Workflow file | Gap kind | What fixing it means |",
+        "| --- | --- | --- | --- |",
+    ]
+    rows = []
+    for record in sorted(records, key=lambda item: (item["repo"], item["workflow"])):
+        for gap in record["soft_gaps"]:
+            kind, fix = soft_gap_kind_and_fix(gap)
+            rows.append(
+                "| %s | %s | %s | %s |"
+                % (
+                    _cell(record["repo"]),
+                    _cell(record["workflow"]),
+                    _cell(kind),
+                    _cell(fix),
+                )
+            )
+    lines.extend(rows or ["| - | - | - | No soft gaps in this scan. |"])
+    return lines
+
+
+def write_review_file(path, records, now, summary):
+    """Rewrite docs/schedule-gaps.md so it never goes stale."""
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(review_lines(records, now, summary)) + "\n")
+
+
 # --- report -----------------------------------------------------------------
 
 
@@ -714,11 +941,13 @@ def _count_gaps(records):
     return hard, soft, api_errors
 
 
-def summary_line(records, repos):
+def summary_line(records, repos, added=0, removed=0):
     hard, soft, api_errors = _count_gaps(records)
+    scheduled = sum(1 for record in records if not record.get("snapshot_removed"))
     line = (
         "Schedule coverage: %d scheduled workflows across %d repos; "
-        "%d hard gaps, %d soft gaps." % (len(records), repos, hard, soft)
+        "%d hard gaps, %d soft gaps; snapshot: %d added, %d removed."
+        % (scheduled, repos, hard, soft, added, removed)
     )
     if api_errors:
         line += " %d API errors." % api_errors
@@ -806,20 +1035,23 @@ def table_lines(records):
     return lines
 
 
-def build_report(records, now):
+def build_report(records, now, added=0, removed=0):
     hard, soft, api_errors = _count_gaps(records)
-    repos = sorted({record["repo"] for record in records})
+    repos = sorted({record["repo"] for record in records if not record.get("snapshot_removed")})
+    scheduled = sum(1 for record in records if not record.get("snapshot_removed"))
     return {
         "schema_version": 1,
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "summary": {
             "repos": len(repos),
-            "scheduled_workflows": len(records),
+            "scheduled_workflows": scheduled,
             "hard_gaps": hard,
             "soft_gaps": soft,
             "api_errors": api_errors,
+            "snapshot_added": added,
+            "snapshot_removed": removed,
         },
-        "summary_line": summary_line(records, len(repos)),
+        "summary_line": summary_line(records, len(repos), added, removed),
         "workflows": records,
     }
 
@@ -846,6 +1078,13 @@ def main(argv=None, client=None, now=None):
     parser.add_argument("--check", action="store_true", help="exit 1 on hard gaps")
     parser.add_argument("--json", action="store_true", help="print JSON instead of the table")
     parser.add_argument("--now", default=None, help="scan timestamp in ISO format")
+    parser.add_argument("--snapshot", default=DEFAULT_SNAPSHOT, help="snapshot JSON path")
+    parser.add_argument("--review", default=DEFAULT_REVIEW, help="soft gap Markdown path")
+    parser.add_argument(
+        "--write-snapshot",
+        action="store_true",
+        help="update the snapshot file with the scheduled workflows found",
+    )
     args = parser.parse_args(argv)
     try:
         now_moment = resolve_now(now or args.now)
@@ -854,6 +1093,11 @@ def main(argv=None, client=None, now=None):
         return 2
     try:
         repos = load_contract(args.contract)
+    except AuditError as error:
+        print("Error: %s" % short_reason(error), file=sys.stderr)
+        return 2
+    try:
+        snapshot, snapshot_found = load_snapshot(args.snapshot)
     except AuditError as error:
         print("Error: %s" % short_reason(error), file=sys.stderr)
         return 2
@@ -875,13 +1119,44 @@ def main(argv=None, client=None, now=None):
             records.extend(scan_local(repo, root, client, now_moment))
         else:
             records.extend(scan_api(repo, client, now_moment))
-    report = build_report(records, now_moment)
+    records, added, removed = apply_snapshot_diff(records, snapshot, set(repos))
+    report = build_report(records, now_moment, added, removed)
+    try:
+        write_review_file(args.review, records, now_moment, report["summary_line"])
+        if args.write_snapshot:
+            write_snapshot_file(args.snapshot, records)
+    except OSError as error:
+        print("Error: cannot write output: %s" % short_reason(error), file=sys.stderr)
+        return 2
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
         print(report["summary_line"])
         for line in table_lines(records):
             print(line)
+        if not snapshot_found:
+            print("Snapshot missing at %s. Run with --write-snapshot to create it." % args.snapshot)
+        if added:
+            if args.write_snapshot:
+                print("%d added scheduled workflow(s) recorded in %s." % (added, args.snapshot))
+            else:
+                print(
+                    "%d added scheduled workflow(s) not in snapshot. "
+                    "Run with --write-snapshot to update %s." % (added, args.snapshot)
+                )
+        if removed:
+            if args.write_snapshot:
+                print("%d removed scheduled workflow(s) recorded in %s." % (removed, args.snapshot))
+            else:
+                print(
+                    "%d removed scheduled workflow(s) since snapshot. "
+                    "Restore the schedule, or run with --write-snapshot to accept it." % removed
+                )
+        if args.write_snapshot:
+            print(
+                "Snapshot written: %d scheduled workflows to %s."
+                % (len(snapshot_entries(records)), args.snapshot)
+            )
     if args.check and report["summary"]["hard_gaps"] > 0:
         return 1
     return 0

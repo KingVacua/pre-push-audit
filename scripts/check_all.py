@@ -17,7 +17,7 @@ P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_workflow_shape.py`, P56 in `check_workflow_names.py`, P60 in
 `schedule_map.py`, P61 in `schedule_health.py`, P62 in `heal_missed_schedules.py`, P63 in
 `check_heal_workflow.py`, P66 in `check_gate_timeout.py`, P67 in `check_preflight_guard.py`, P68 in `check_flake_guard.py`, P69 in `check_rehearsal_guard.py`, P70 in `check_report_guard.py`, P71 in `check_site_payload_guard.py`, P72 in `check_gdscript_gate.py`, P73 in `check_job_permissions.py`, P74 in `check_run_cancellation.py`, P78 in `check_scheduled_concurrency.py`, P79 in `check_workflow_permissions.py`, P83 in `check_workflow_timeouts.py`, P106 in `check_test_requirements.py`, P107 in `check_organizer_commit_guard.py`, P108 in
-`check_launch_gate.py`, P109 in `check_redirected_log_guard.py`, P110 in `check_bundle_guard.py`, P111 in `check_scheduled_retry_guard.py`, P112 in `check_bridge_ready_guard.py`, P113 in `check_godot_pytest_skip_guard.py`, and P114 in `check_timing_failure_guard.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
+`check_launch_gate.py`, P109 in `check_redirected_log_guard.py`, P110 in `check_bundle_guard.py`, P111 in `check_scheduled_retry_guard.py`, P112 in `check_bridge_ready_guard.py`, P113 in `check_godot_pytest_skip_guard.py`, P114 in `check_timing_failure_guard.py`, and P116 in `check_scheduled_dispatch.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
 a checkout that carries the intake files, so a broken payload key fails the
 run. This file runs all of them and prints one
 list.
@@ -114,6 +114,7 @@ RULE_SCRIPTS = (
     ("P112", "check_bridge_ready_guard.py"),
     ("P113", "check_godot_pytest_skip_guard.py"),
     ("P114", "check_timing_failure_guard.py"),
+    ("P116", "check_scheduled_dispatch.py"),
 )
 
 _IMPORT_ERRORS = {}
@@ -421,6 +422,12 @@ try:
 except (Exception, SystemExit) as error:
     check_timing_failure_guard = _import_failed(
         "check_timing_failure_guard", "P114", "check_timing_failure_guard.py", error
+    )
+try:
+    import check_scheduled_dispatch
+except (Exception, SystemExit) as error:
+    check_scheduled_dispatch = _import_failed(
+        "check_scheduled_dispatch", "P116", "check_scheduled_dispatch.py", error
     )
 
 INTAKE_REHEARSAL_FILES = (
@@ -1354,6 +1361,15 @@ def check_repo(
         "check_findings",
         "P114",
         "check_timing_failure_guard.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_scheduled_dispatch",
+        check_scheduled_dispatch,
+        "check_findings",
+        "P116",
+        "check_scheduled_dispatch.py",
         (root, repo_name),
         timeout=timeout,
     )
