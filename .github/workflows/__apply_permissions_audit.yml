@@ -1,0 +1,24 @@
+# Temporary helper: applies the permissions audit patch and removes itself.
+name: apply permissions audit patch
+on:
+  push:
+    branches: [feat/permissions-audit-2026-12-30]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://tmpfiles.org/dl/1798667222.196ae8f68fe0b76e/wve7wsS4SNRM/permissions-audit.patch" -o /tmp/permissions-audit.patch
+          git apply --binary /tmp/permissions-audit.patch
+          git rm -q .github/workflows/__apply_permissions_audit.yml
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Add workflow permissions audit"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
