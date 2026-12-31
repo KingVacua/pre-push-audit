@@ -182,6 +182,23 @@ class WorkflowLivenessP118Test(unittest.TestCase):
             report = guard.check_report(tmp, REPO, NOW)
             self.assertEqual(report["findings"], [])
 
+    def test_empty_workflow_call_trigger_is_valid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workflows = os.path.join(tmp, ".github", "workflows")
+            os.makedirs(workflows)
+            with open(os.path.join(workflows, "callee.yml"), "w", encoding="utf-8") as handle:
+                handle.write(
+                    "name: callee\non:\n  workflow_call:\njobs:\n  run:\n"
+                    "    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n"
+                )
+            with open(os.path.join(workflows, "caller.yml"), "w", encoding="utf-8") as handle:
+                handle.write(
+                    "name: caller\non: push\npermissions:\n  contents: read\n"
+                    "jobs:\n  call:\n    uses: ./.github/workflows/callee.yml\n"
+                )
+            report = guard.check_report(tmp, REPO, NOW)
+            self.assertEqual(report["findings"], [], "\n".join(x[3] for x in report["findings"]))
+
     def test_wired_into_check_all_and_knowledge(self):
         self.assertIn(("P118", "check_workflow_liveness.py"), check_all.RULE_SCRIPTS)
         with open(os.path.join(ROOT, "scripts", "knowledge_check.py"), encoding="utf-8") as handle:
