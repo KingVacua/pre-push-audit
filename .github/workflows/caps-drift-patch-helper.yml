@@ -53,6 +53,7 @@ jobs:
             git checkout -B fix/caps-drift-checker HEAD
           fi
           if [ "$FINAL" = "true" ]; then
+            sed -i 's/M=$/A=/' .caps-patch.3
             cat .caps-patch.* > /tmp/caps.patch.b64
             base64 -d /tmp/caps.patch.b64 | gzip -d > /tmp/caps.patch
             git rm .caps-patch.*
