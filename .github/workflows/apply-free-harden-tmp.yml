@@ -21,11 +21,11 @@ jobs:
           raw = gzip.decompress(base64.b64decode(''.join(parts)))
           with open('/tmp/p.patch', 'wb') as f:
               f.write(raw)
-          subprocess.run(['git', 'apply', '/tmp/p.patch'], check=True)
+          subprocess.run(['git', 'apply', '--exclude=.github/workflows/free-owner-run.yml', '/tmp/p.patch'], check=True)
           PYCODE
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .github/workflows/free-owner-run.yml config/free-owner-run.json scripts/free_owner_run.py tests/test_free_owner_run.py README.md docs/free-owner-run.md docs/SERVICE-RUNBOOK.md
-          git rm -q .github/workflows/apply-free-harden-tmp.yml .tmp-free-harden/chunk0.b64 .tmp-free-harden/chunk1.b64 .tmp-free-harden/chunk2.b64 .tmp-free-harden/chunk3.b64
+          git add config/free-owner-run.json scripts/free_owner_run.py tests/test_free_owner_run.py README.md docs/free-owner-run.md docs/SERVICE-RUNBOOK.md
+          git rm -q .tmp-free-harden/chunk0.b64 .tmp-free-harden/chunk1.b64 .tmp-free-harden/chunk2.b64 .tmp-free-harden/chunk3.b64
           git commit -q -m "Harden free owner run against untrusted repositories"
           git push
