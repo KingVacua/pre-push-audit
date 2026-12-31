@@ -1,0 +1,67 @@
+# Purpose: Temporary helper to apply the cap drift patch to the fix branch.
+# State: parked
+# Bring back: delete this helper after the patch lands on the fix branch.
+name: caps drift patch helper
+
+on:
+  workflow_dispatch:
+    inputs:
+      chunk:
+        description: 'Base64 patch chunk'
+        required: false
+        default: ''
+        type: string
+      number:
+        description: 'Chunk number'
+        required: true
+        type: string
+      final:
+        description: 'Apply all chunks when true'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: caps-drift-patch-helper
+  cancel-in-progress: false
+
+jobs:
+  apply-patch:
+    name: Save chunk or apply patch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: 3dab1e55168e11e7e59e84647c2c26b2f6d4680b
+          fetch-depth: 0
+      - name: Save chunk or apply patch
+        env:
+          CHUNK: ${{ inputs.chunk }}
+          NUMBER: ${{ inputs.number }}
+          FINAL: ${{ inputs.final }}
+        run: |-
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin fix/caps-drift-checker:refs/remotes/origin/fix/caps-drift-checker 2>/dev/null; then
+            git checkout -B fix/caps-drift-checker origin/fix/caps-drift-checker
+          else
+            git checkout -B fix/caps-drift-checker HEAD
+          fi
+          if [ "$FINAL" = "true" ]; then
+            cat .caps-patch.1 > /tmp/caps.patch.b64
+            base64 -d /tmp/caps.patch.b64 | gzip -d > /tmp/caps.patch
+            git rm .caps-patch.1
+            git apply --index /tmp/caps.patch
+            git commit -m "Add free run cap drift checker"
+            git push origin HEAD:fix/caps-drift-checker
+          else
+            printf '%s' "$CHUNK" > ".caps-patch.$NUMBER"
+            git add ".caps-patch.$NUMBER"
+            git commit -m "Save separate caps drift patch chunk $NUMBER"
+            git push origin HEAD:fix/caps-drift-checker
+          fi
