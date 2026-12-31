@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-31T18:23:58Z",
+  "changed_at": "2026-12-31T19:24:47Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -56,13 +56,13 @@
     {
       "repo": "KingVacua/VacuaInterval",
       "state": "ok",
-      "checked_at": "2026-12-31T18:01:56Z",
+      "checked_at": "2026-12-31T19:06:59Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
         "sha": "f60f1cd",
         "conclusion": "in_progress",
-        "started_at": "2026-12-31T18:01:39Z"
+        "started_at": "2026-12-31T19:06:43Z"
       },
       "failed": [],
       "late": [
@@ -70,7 +70,19 @@
           "workflow": "CI incident reporting",
           "file": "ci-response-events.yml",
           "last": "2026-12-31T14:56:40Z",
-          "reason": "quiet for 185 minutes"
+          "reason": "quiet for 250 minutes"
+        },
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": "2026-12-31T18:01:21Z",
+          "reason": "quiet for 65 minutes"
+        },
+        {
+          "workflow": "Read-Write Governance Observer",
+          "file": "read-write-governance-observer.yml",
+          "last": "2026-12-31T18:01:37Z",
+          "reason": "quiet for 65 minutes"
         }
       ],
       "healed": [],
@@ -84,13 +96,13 @@
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-31T18:00:50Z",
+      "checked_at": "2026-12-31T19:15:12Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
         "sha": "063ea56",
         "conclusion": "in_progress",
-        "started_at": "2026-12-31T18:00:35Z"
+        "started_at": "2026-12-31T19:14:53Z"
       },
       "failed": [],
       "late": [],
@@ -115,16 +127,23 @@
     {
       "repo": "KingVacua/automations",
       "state": "ok",
-      "checked_at": "2026-12-31T18:02:02Z",
+      "checked_at": "2026-12-31T19:13:15Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
         "sha": "30b4cf8",
         "conclusion": "in_progress",
-        "started_at": "2026-12-31T18:01:53Z"
+        "started_at": "2026-12-31T19:13:07Z"
       },
       "failed": [],
-      "late": [],
+      "late": [
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": "2026-12-31T18:01:43Z",
+          "reason": "quiet for 71 minutes"
+        }
+      ],
       "healed": [],
       "skipped": []
     },
@@ -141,13 +160,13 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-31T17:51:52Z",
+      "checked_at": "2026-12-31T18:24:12Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "1b46755",
+        "sha": "6755957",
         "conclusion": "in_progress",
-        "started_at": "2026-12-31T17:51:18Z"
+        "started_at": "2026-12-31T18:23:58Z"
       },
       "failed": [
         {
@@ -170,29 +189,26 @@
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
         }
       ]
     },
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-31T18:13:35Z",
+      "checked_at": "2026-12-31T18:59:11Z",
       "maintenance": false,
       "newest": {
-        "workflow": "heal schedule backstop",
+        "workflow": "self-check",
         "sha": "713860e",
-        "conclusion": "queued",
-        "started_at": "2026-12-31T18:13:33Z"
+        "conclusion": "in_progress",
+        "started_at": "2026-12-31T18:59:04Z"
       },
       "failed": [],
-      "late": [
-        {
-          "workflow": "heal missed schedules",
-          "file": "heal-schedules.yml",
-          "last": "2026-12-31T15:54:32Z",
-          "reason": "quiet for 139 minutes"
-        }
-      ],
+      "late": [],
       "healed": [],
       "skipped": []
     },
