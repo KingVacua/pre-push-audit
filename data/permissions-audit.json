@@ -211,6 +211,13 @@
       "scope": "pull-requests"
     },
     {
+      "detail": "job free-run widens contents to write",
+      "file": ".github/workflows/free-owner-run.yml",
+      "job": "free-run",
+      "kind": "widened job",
+      "scope": "contents"
+    },
+    {
       "detail": "job heal actions: write",
       "file": ".github/workflows/heal-schedules.yml",
       "job": "heal",

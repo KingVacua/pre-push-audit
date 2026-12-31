@@ -3710,3 +3710,43 @@ Prevention (K-188): an old substring test on a whole report must be checked agai
 
 Status: closed.
 
+
+## 2026-12-31 - CodeQL flagged the free report write as clear-text secret storage (K-189) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: PR #328 failed the CodeQL check with one high alert at `scripts/free_owner_run.py:535`: "Clear-text storage of sensitive information" (rule `py/clear-text-storage-sensitive-data`).
+
+Cause (K-189): `write_free_report` wrote text rendered from the full `analyze_checkout` result object. That object also carries inventory and defusion data with names and fields CodeQL treats as sensitive (for example `secret_shaped_strings`), so the report write looked like it could store a secret in clear text even though the report never prints those fields.
+
+Evidence: CodeQL alert 21 on PR #328 commit `9a9fb81c`: path `scripts/free_owner_run.py`, line 535, "This expression stores sensitive data (secret) as clear text." The free report only renders title, where, why_cost, first_step, hostile and level fields, never inventory or secret hits.
+
+Fixed by: added `report_payload` in `scripts/free_owner_run.py` to copy only the plain report fields with bounded values and a JSON round trip, and `write_free_report` now renders that plain payload instead of the full room result. The report still shows every finding and still says PASS or FAIL.
+
+Did not work: ignoring the CodeQL alert or dismissing it would leave a high security alert on the new free path; passing the full room result to the report writer keeps the false positive and a wider data path than the report needs.
+
+Guard: manual - `tests/test_free_owner_run.py` checks the full report, PASS/FAIL result, no cut-down list, no leaked detail and no repository code in the report or record; no P rule was added.
+
+Prevention (K-189): never pass a full room result object into a report writer or record writer. Build a small report payload with only the visible report fields, bound each value, and keep inventory, evidence and secret-shaped fields out of the path. Run `python3 -m unittest discover -s tests -p 'test_free_owner_run.py'` and wait for the CodeQL check on the PR after changing report writing.
+
+Status: closed.
+
+## 2026-12-31 - new free run workflow failed the permissions ratchet snapshot (K-190) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: PR #328 failed the `permissions audit` check job `Audit workflow permissions in every contract repo` step `Ratchet this repository on pull requests` because `.github/workflows/free-owner-run.yml` added `widened job: job free-run widens contents to write`.
+
+Cause (K-190): the new manual workflow needs `contents: write` on its job so it can commit the append-only free run record to `main`, and every write job in this repository is listed in the reviewed `data/permissions-audit.json` snapshot. The snapshot was not updated with the new reviewed finding.
+
+Evidence: failed run 52934196555, job 163884153870, log line `| KingVacua/pre-push-audit | .github/workflows/free-owner-run.yml | free owner run | {} | free-run=contents: write | widened job: job free-run widens contents to write |`.
+
+Fixed by: ran `python3 scripts/permissions_audit.py --repo KingVacua/pre-push-audit --checkout . --check-repo --snapshot data/permissions-audit.json --write-snapshot` and committed the single added `free-owner-run.yml` finding to the snapshot. No other workflow changed and no existing finding was removed or weakened.
+
+Did not work: removing `contents: write` would stop the workflow from recording the free run and break the gate record; changing the ratchet to ignore new workflows would weaken the check.
+
+Guard: P73 (`scripts/check_job_permissions.py`) and the permissions audit ratchet in `.github/workflows/permissions-audit.yml`.
+
+Prevention (K-190): when a new workflow needs a write permission, update the reviewed `data/permissions-audit.json` snapshot with the exact new finding and commit only that entry in the same PR. Run `python3 scripts/permissions_audit.py --repo KingVacua/pre-push-audit --checkout . --check-repo --snapshot data/permissions-audit.json` after adding or changing any workflow permissions.
+
+Status: closed.

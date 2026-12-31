@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "about": "Safety limits for the free owner audit. Public repositories only, one free run per repository in 24 hours by repository id, and one total cap per Minneapolis day so a burst cannot burn the runner.",
+  "daily_cap": 10,
+  "cost_note": "The daily cap is a safety limit, not the paid cost limit. Jermont's cost limit decision stays open; change daily_cap here when he sets it."
+}

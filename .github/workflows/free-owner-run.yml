@@ -1,0 +1,96 @@
+# Purpose: Run one free real audit for a public repository owner on the current default branch head and record it.
+# State: live
+# Manual only. Input: repository (owner/repo). It refuses private repositories,
+# a second free run for the same repository id within 24 hours, and requests
+# over the daily total cap. On a gated run it uses the same room checks as the
+# paid sandbox, writes the full plain-word report with every finding, appends
+# one hash-chained record to free-runs/audit.jsonl, and commits that record to
+# main. It never stores repository code, never sends mail and never takes money.
+name: free owner run
+
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: 'Public repository as owner/repo'
+        required: true
+        type: string
+
+permissions: {}
+
+# One free run at a time so the append-only record store and the daily cap hold.
+concurrency:
+  group: free-owner-run
+  cancel-in-progress: false
+
+env:
+  GIT_AUTHOR_NAME: free-owner-run
+  GIT_AUTHOR_EMAIL: free-owner-run@invalid
+  GIT_COMMITTER_NAME: free-owner-run
+  GIT_COMMITTER_EMAIL: free-owner-run@invalid
+
+jobs:
+  free-run:
+    name: Run one free public audit and record it
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # commit the append-only free run record to main
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned pip-audit
+        run: |-
+          set -Eeuo pipefail
+          python3 -m pip install --disable-pip-version-check --no-input 'pip-audit==2.9.0'
+
+      - name: Run the free owner audit
+        env:
+          REPOSITORY: ${{ inputs.repository }}
+        run: |-
+          set -Eeuo pipefail
+          python3 scripts/free_owner_run.py \
+            --repository "$REPOSITORY" \
+            --store free-runs/audit.jsonl \
+            --out-dir free-report \
+            --config config/free-owner-run.json \
+            --wall-seconds 1200 \
+            --step-seconds 300
+
+      - name: Show the free report in the run summary
+        run: |-
+          set -Eeuo pipefail
+          cat free-report/free-report.md >> "$GITHUB_STEP_SUMMARY"
+          printf '\n' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the free report in the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: free-audit-report
+          path: free-report/free-report.md
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Commit the free run record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ inputs.repository }}
+        run: |-
+          set -Eeuo pipefail
+          git add -- free-runs/audit.jsonl
+          if git diff --cached --quiet; then
+            echo "No free run record change to commit."
+            exit 0
+          fi
+          git commit -q -m "free-owner-run: record free audit for $REPOSITORY"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git pull --rebase --quiet origin main
+          git push --quiet origin HEAD:main
+          git config --local --unset http.https://github.com/.extraheader
