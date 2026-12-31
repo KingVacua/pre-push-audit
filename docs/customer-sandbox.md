@@ -48,7 +48,9 @@ before scanning it. Private repositories are refused until Jermont decides
 whether private customers are accepted.
 
 The temporary helper `.github/workflows/__apply_sandbox.yml` moved this branch
-tree once. It is now a no-op and is ready to delete after merge.
+tree and ran the pre-merge proof runs because GitHub dispatch only sees
+workflows on the default branch. It is now a no-op and is ready to delete after
+merge.
 
 Hybrid-issue scenarios and the three scales are the next piece and are not in
 this room yet.

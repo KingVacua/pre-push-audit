@@ -3550,3 +3550,43 @@ Guard: manual - no P rule was added; the PR review shows workflow files moved th
 Prevention (K-180): do not make an Actions helper workflow push workflow YAML with the built-in `GITHUB_TOKEN`. A helper may move non-workflow files with `contents: write`, but workflow files need a token with `workflows` permission or the pull request API. Keep a helper small, pinned, least-privilege and inside this repository, and delete it after merge. Run `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26` after changing helper or sandbox workflows.
 
 Status: closed.
+
+## 2026-12-31 - manual sandbox workflow could not be dispatched before merge (K-181) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: after opening PR #325, `workflow_dispatch` for `customer-sandbox.yml` on branch `feat/customer-sandbox-2026-12-31` failed with `Workflow 'customer-sandbox.yml' not found in repository 'KingVacua/pre-push-audit', or you don't have access.` even though the file existed on the branch.
+
+Cause (K-181): GitHub resolves workflow dispatch lookup from the default branch. The new workflow file existed only on the pull request branch, so it was not registered for manual dispatch before merge.
+
+Evidence: three dispatch calls after PR #325 opened (branch head 77cedc5c) all returned that error; branch file `.github/workflows/customer-sandbox.yml` existed. The existing default-branch workflow `.github/workflows/__apply_sandbox.yml` accepted dispatch on the same branch.
+
+Fixed by: running the three proof cases through the existing helper workflow `.github/workflows/__apply_sandbox.yml` on branch head 8699437d, with the same `scripts/customer_sandbox.py`, `--customers-dir customers`, 1200-second wall and 300-second step limits. The helper treats exit code 2 as a confirmed refusal, runs all three cases green, and uploads reports. Production `customer-sandbox.yml` stays manual only and will be dispatchable on main after merge. The helper becomes a no-op ready to delete.
+
+Did not work: dispatching new filename `customer-sandbox.yml` on the branch; listing repository workflows does not make a branch-only workflow dispatchable. Dispatching a numeric workflow id for the new file failed before the workflow registered.
+
+Guard: manual - no P rule was added; PR review checks the proof runs and K-181; the sandbox workflow stays manual only; after merge dispatch it on main.
+
+Prevention (K-181): do not rely on workflow_dispatch for a brand-new workflow before it is on the default branch. For pre-merge proof, dispatch an existing default-branch helper workflow on the branch with the same script and flags, then remove the helper after merge; document the proof links on the PR.
+
+Status: closed.
+
+## 2026-12-31 - shared proof concurrency group cancelled one queued refusal run (K-182) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: three simultaneous workflow_dispatch proof runs used the same concurrency group `apply-sandbox-payload`; two ran, one was cancelled. GitHub keeps only one running and one pending run per group, and a new pending run cancels the older pending one even with `cancel-in-progress: false`.
+
+Cause (K-182): the helper workflow used one shared concurrency group while proof jobs were dispatched at the same time for different repositories.
+
+Evidence: run 52888487755 was cancelled, runs 52888487567 and 52888487609 succeeded after three dispatches at 02:43:57Z; branch workflow `__apply_sandbox.yml` had `group: apply-sandbox-payload`.
+
+Fixed by: adding `run-name: Sandbox proof ${{ inputs.repository }}` and grouping concurrency by `apply-sandbox-payload-${{ inputs.repository }}` in the temporary helper; reran all three proof cases as runs 52888985013, 52888985100 and 52888985170, all success. Production `customer-sandbox.yml` uses `customer-sandbox-${{ github.ref }}` with cancel-in-progress false because one room per ref is intended.
+
+Did not work: `cancel-in-progress: false` alone did not prevent GitHub from cancelling an older pending run in the same group.
+
+Guard: manual - no P rule was added; PR review checks concurrency groups; the production workflow keeps one ref group, and the helper used a per-repository group.
+
+Prevention (K-182): give separately dispatched proof or matrix jobs distinct concurrency groups by input or repository; remember cancel-in-progress false still allows only one pending run per group. Dispatch sequentially when sharing a group, and check run conclusions before citing proof.
+
+Status: closed.
