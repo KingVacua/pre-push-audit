@@ -14,8 +14,7 @@ jobs:
         with:
           ref: main
       - run: |
-          curl -fsSL https://paste.c-net.org/ReverendPhillips -o /tmp/p118-fix2.b64
-          base64 -d /tmp/p118-fix2.b64 | gunzip > /tmp/p118-fix2.patch
+          base64 -d .github/p118-fix2.b64 | gunzip > /tmp/p118-fix2.patch
           git apply /tmp/p118-fix2.patch
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
