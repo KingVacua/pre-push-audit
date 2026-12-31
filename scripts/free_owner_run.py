@@ -6,11 +6,16 @@ as the paid sandbox room on the current default branch head of one public
 repository and prints every finding with what failed, the cause in plain words
 and the smallest fix. It never cuts the list down.
 
+The free run treats the repository as untrusted input. It only parses files
+from a bounded, symlink-free copy of the checkout. It never runs repository
+code, build files, tests or scripts from the audited repository.
+
 The gate keeps the free path honest:
 
 - public repositories only;
 - one free run per repository in 24 hours, keyed by the numeric repository id;
 - one total cap per Minneapolis day so a burst cannot burn the runner;
+- hard repository, file, tree and time limits from `config/free-owner-run.json`;
 - a clear `Refused:` message on any limit; a refusal is never a pass.
 
 Each completed free run appends one hash-chained JSON line to the record store.
@@ -29,6 +34,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import stat
 import sys
 import tempfile
 import threading
@@ -36,7 +43,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import check_workflows
 import customer_sandbox
+import intelligent_defusion
 import product_protections
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,6 +54,15 @@ DEFAULT_CONFIG_PATH = os.path.join(ROOT, "config", "free-owner-run.json")
 DEFAULT_STORE_PATH = os.path.join(ROOT, "free-runs", "audit.jsonl")
 DEFAULT_OUT_DIR = "free-report"
 DEFAULT_DAILY_CAP = 10
+DEFAULT_LIMITS = {
+    "max_repo_kb": 102400,
+    "max_file_bytes": 1048576,
+    "max_total_bytes": 20971520,
+    "max_files": 5000,
+    "max_tree_depth": 32,
+    "wall_seconds": 120,
+    "step_seconds": 60,
+}
 REPO_COOLDOWN = dt.timedelta(hours=24)
 REPORT_FILENAME = "free-report.md"
 GENESIS_HASH = "0" * 64
@@ -85,8 +103,12 @@ class FreeRunStoreError(ValueError):
     """The append-only free run record store is missing a valid chain."""
 
 
+class FreeRunEmptyRepository(RuntimeError):
+    """The public repository has no commit on its default branch."""
+
+
 def load_config(path=None):
-    """Read the free run settings and return the daily total cap."""
+    """Read and validate every free run setting."""
     config_path = path or DEFAULT_CONFIG_PATH
     try:
         with open(config_path, encoding="utf-8") as handle:
@@ -101,10 +123,15 @@ def load_config(path=None):
         ) from error
     if not isinstance(payload, dict):
         raise FreeRunRefused("Refused: free run settings must be a JSON object.")
-    cap = payload.get("daily_cap")
-    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
-        raise FreeRunRefused("Refused: free run daily_cap must be a positive integer.")
-    return {"daily_cap": cap}
+    config = {}
+    for key in ("daily_cap",) + tuple(DEFAULT_LIMITS):
+        value = payload.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise FreeRunRefused(
+                "Refused: free run %s must be a positive integer." % key
+            )
+        config[key] = value
+    return config
 
 
 def _now_utc(value=None):
@@ -163,10 +190,15 @@ def fetch_repository_metadata(repo, opener=None):
     repo_id = payload.get("id")
     if isinstance(repo_id, bool) or not isinstance(repo_id, int) or repo_id < 1:
         repo_id = None
+    size = payload.get("size")
+    if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+        size = 0
     return {
         "full_name": str(payload.get("full_name") or full_name),
         "id": repo_id,
         "private": bool(payload.get("private")),
+        "archived": bool(payload.get("archived")),
+        "size": size,
         "default_branch": str(payload.get("default_branch") or "").strip() or None,
     }
 
@@ -179,7 +211,7 @@ def check_public_repository(repo, metadata_lookup=None):
     meta = lookup(full_name)
     if not isinstance(meta, dict) or meta.get("private") or not meta.get("id"):
         raise FreeRunRefused(PUBLIC_ONLY_MESSAGE % full_name)
-    if not meta.get("default_branch"):
+    if not meta.get("default_branch") and not (meta.get("size") == 0):
         raise FreeRunRefused(
             "Refused: could not confirm the default branch for %s." % full_name
         )
@@ -209,6 +241,10 @@ def fetch_default_branch_head(repo, default_branch, opener=None):
         with open_url(request, timeout=10) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
+        if error.code in (404, 409):
+            raise FreeRunEmptyRepository(
+                "%s has no commit on its default branch" % full_name
+            ) from error
         raise FreeRunRefused(
             "Refused: could not read the default branch head for %s (HTTP %d)."
             % (full_name, error.code)
@@ -425,6 +461,10 @@ class FreeRunError(RuntimeError):
     """The free run could not complete after its slot was opened."""
 
 
+class FreeRunTimeout(RuntimeError):
+    """The free run reached its wall-clock time limit."""
+
+
 class FreeRunGate:
     """Checks the public-run limits and appends one record per finished run."""
 
@@ -473,6 +513,277 @@ def _ordered_findings(findings):
     )
 
 
+def _inside_root(root, path):
+    """Return True only when the real path stays inside root."""
+    try:
+        root_real = os.path.realpath(root)
+        target_real = os.path.realpath(path)
+        return os.path.commonpath([root_real, target_real]) == root_real
+    except ValueError:
+        return False
+
+
+def _safe_child_path(root, rel):
+    """Return the path for rel only when rel is safe and inside root."""
+    text = str(rel or "").replace("\\", "/")
+    if not text or os.path.isabs(text):
+        return None
+    parts = text.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+    root_abs = os.path.abspath(root)
+    candidate = os.path.abspath(os.path.join(root_abs, *parts))
+    try:
+        if os.path.commonpath([root_abs, candidate]) != root_abs:
+            return None
+    except ValueError:
+        return None
+    if not _inside_root(root_abs, candidate):
+        return None
+    return candidate
+
+
+def _safety_finding(title, where, why, first_step, hostile=False, level="high", weight=950):
+    finding = customer_sandbox.make_finding(
+        "free_run",
+        "malicious data" if hostile else "errors",
+        title,
+        where,
+        why,
+        detail="The free run skipped this unsafe path and did not follow it.",
+        weight=weight,
+    )
+    finding["first_step"] = first_step
+    if hostile:
+        finding["hostile"] = True
+        finding["level"] = level
+    return finding
+
+
+def _build_safe_mirror(checkout, mirror, repository, limits, clock=None):
+    """Copy only safe regular files into mirror and enforce the hard limits."""
+    root = os.path.abspath(checkout)
+    findings = []
+    os.makedirs(mirror, exist_ok=True)
+    file_count = 0
+    total_bytes = 0
+    max_depth = int(limits["max_tree_depth"])
+    max_files = int(limits["max_files"])
+    max_file_bytes = int(limits["max_file_bytes"])
+    max_total_bytes = int(limits["max_total_bytes"])
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        if clock is not None and clock.remaining() <= 0:
+            raise FreeRunTimeout("the free run wall-clock time limit was reached")
+        rel_dir = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        depth = 0 if rel_dir == "." else len(rel_dir.split("/"))
+        if depth > max_depth:
+            raise FreeRunRefused(
+                "Refused: %s has a folder tree deeper than the free run limit of %d levels."
+                % (repository, max_depth)
+            )
+        keep_dirs = []
+        for name in sorted(dirnames):
+            if name in intelligent_defusion.SKIP_DIRS:
+                continue
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            if os.path.islink(path):
+                if not _inside_root(root, path):
+                    findings.append(
+                        _safety_finding(
+                            "Symbolic link points outside the checkout",
+                            rel,
+                            "A link can make a check read a file outside the cloned repository.",
+                            "Remove the link or point it at a file inside the repository.",
+                            hostile=True,
+                            level="high",
+                        )
+                    )
+                continue
+            if depth + 1 > max_depth:
+                raise FreeRunRefused(
+                    "Refused: %s has a folder tree deeper than the free run limit of %d levels."
+                    % (repository, max_depth)
+                )
+            keep_dirs.append(name)
+        dirnames[:] = keep_dirs
+        for name in sorted(filenames):
+            if clock is not None and clock.remaining() <= 0:
+                raise FreeRunTimeout("the free run wall-clock time limit was reached")
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            is_workflow = rel.startswith(".github/workflows/") and name.endswith((".yml", ".yaml"))
+            try:
+                st = os.lstat(path)
+            except OSError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                if not os.path.exists(path):
+                    if is_workflow:
+                        findings.append(
+                            _safety_finding(
+                                "Workflow file is a broken symbolic link",
+                                rel,
+                                "A broken link can stop the workflow check or hide the real file.",
+                                "Replace the link with the real workflow file.",
+                                hostile=False,
+                                weight=800,
+                            )
+                        )
+                    continue
+                if not _inside_root(root, path):
+                    findings.append(
+                        _safety_finding(
+                            "Symbolic link points outside the checkout",
+                            rel,
+                            "A link can make a check read a file outside the cloned repository.",
+                            "Remove the link or point it at a file inside the repository.",
+                            hostile=True,
+                            level="high",
+                        )
+                    )
+                elif is_workflow:
+                    findings.append(
+                        _safety_finding(
+                            "Workflow file is a symbolic link",
+                            rel,
+                            "A symbolic link in workflows can hide the real workflow file.",
+                            "Replace the link with the real workflow file.",
+                            hostile=False,
+                            weight=750,
+                        )
+                    )
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if _safe_child_path(root, rel) is None:
+                findings.append(
+                    _safety_finding(
+                        "Unsafe repository path was skipped",
+                        rel,
+                        "A path with '..' or a path outside the checkout must never be read.",
+                        "Remove the unsafe path from the repository.",
+                        hostile=True,
+                        level="high",
+                    )
+                )
+                continue
+            file_count += 1
+            if file_count > max_files:
+                raise FreeRunRefused(
+                    "Refused: %s has more than the free run file limit of %d files."
+                    % (repository, max_files)
+                )
+            if st.st_size > max_file_bytes:
+                raise FreeRunRefused(
+                    "Refused: %s has file %s larger than the free run file size limit of %d bytes."
+                    % (repository, rel, max_file_bytes)
+                )
+            total_bytes += st.st_size
+            if total_bytes > max_total_bytes:
+                raise FreeRunRefused(
+                    "Refused: %s is larger than the free run total content limit of %d bytes."
+                    % (repository, max_total_bytes)
+                )
+            dest = os.path.join(mirror, *rel.split("/"))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(path, flags)
+            with os.fdopen(fd, "rb") as source, open(dest, "wb") as target:
+                shutil.copyfileobj(source, target)
+    return findings
+
+
+def _workflow_report_findings(rows):
+    findings = []
+    for label, line, rule, message in rows:
+        category = "third-party" if rule in ("P2", "P3") else ("gaps" if rule == "P9" else "errors")
+        findings.append(
+            customer_sandbox.make_finding(
+                "workflow_audit",
+                category,
+                "Workflow issue: %s" % str(message)[:110],
+                "%s:%s" % (label, line),
+                "This workflow issue can fail a check or leave a gap before release.",
+                "%s %s" % (rule, message),
+                weight=55,
+            )
+        )
+    return findings
+
+
+def _hostile_report_finding(detection):
+    return {
+        "source": "defusion",
+        "class": "malicious data",
+        "title": "Hostile finding: %s" % detection.get("hostile_label", "hostile content"),
+        "where": "%s:%d" % (detection.get("path", "unknown"), int(detection.get("line", 1) or 1)),
+        "why_cost": "A hostile item can change the result or reach real services if it runs.",
+        "detail": "The free run parsed the file and did not run it.",
+        "first_step": "Review the problem with the repository owner before any automation runs.",
+        "weight": 900,
+        "hostile": True,
+        "level": detection.get("level", "high"),
+    }
+
+
+def analyze_free_checkout(
+    repo,
+    commit,
+    checkout,
+    wall_seconds=None,
+    step_seconds=None,
+    date=None,
+    clock=None,
+    limits=None,
+):
+    """Parse a bounded, symlink-free copy of the checkout. Never run repo code."""
+    limits = dict(DEFAULT_LIMITS, **(limits or {}))
+    when = date or dt.datetime.now(dt.timezone.utc).date().isoformat()
+    clock = clock or customer_sandbox.Clock(wall_seconds or limits["wall_seconds"])
+    findings = []
+    with tempfile.TemporaryDirectory(prefix="free-owner-safe-") as mirror_root:
+        mirror = os.path.join(mirror_root, "repo")
+        findings.extend(_build_safe_mirror(checkout, mirror, repo, limits, clock=clock))
+        inventory = customer_sandbox.inventory_checkout(mirror)
+        findings.extend(customer_sandbox.inventory_step(inventory).get("findings") or [])
+        for detection in intelligent_defusion.detect_hostile(mirror):
+            findings.append(_hostile_report_finding(detection))
+    try:
+        workflow_rows = check_workflows.check_repo(checkout, repo)
+    except (check_workflows.WorkflowError, OSError) as error:
+        findings.append(
+            _safety_finding(
+                "Workflow audit could not finish",
+                "repo root",
+                "An incomplete workflow audit hides later workflow faults.",
+                "Fix or remove the unsafe workflow file, then run the free audit again.",
+                hostile=False,
+                weight=60,
+            )
+        )
+        findings[-1]["detail"] = str(error)
+    else:
+        findings.extend(_workflow_report_findings(workflow_rows))
+    return {
+        "schema_version": 1,
+        "mode": "free-owner-static",
+        "repository": repo,
+        "commit": commit,
+        "date": when,
+        "limits": {
+            "wall_seconds": int(wall_seconds or limits["wall_seconds"]),
+            "step_seconds": int(step_seconds or limits["step_seconds"]),
+            "max_file_bytes": limits["max_file_bytes"],
+            "max_total_bytes": limits["max_total_bytes"],
+            "max_files": limits["max_files"],
+            "max_tree_depth": limits["max_tree_depth"],
+        },
+        "findings": findings,
+        "inventory": inventory,
+    }
+
+
 def render_free_report(result, moment, run_id="local"):
     """Render the full plain-word free report with every finding."""
     repository = str(result.get("repository") or "unknown")
@@ -490,6 +801,10 @@ def render_free_report(result, moment, run_id="local"):
         "Result: %s" % ("FAIL" if findings else "PASS"),
         "",
     ]
+    note = str(result.get("note") or "").strip()
+    if note:
+        lines.append(note)
+        lines.append("")
     if not findings:
         lines.append("No cause was found by this run.")
         lines.append("")
@@ -504,6 +819,7 @@ def render_free_report(result, moment, run_id="local"):
                 lines.append(
                     "- What failed: A hostile item that can change the result if it runs."
                 )
+                lines.append("- Where it starts: %s" % item.get("where", "unknown"))
                 lines.append(
                     "- Cause: Hostile content was found and contained before it could run."
                 )
@@ -560,6 +876,7 @@ def report_payload(result):
     payload = {
         "repository": str(result.get("repository") or "unknown"),
         "commit": str(result.get("commit") or "unknown"),
+        "note": str(result.get("note") or "")[:500],
         "findings": findings,
     }
     return json.loads(json.dumps(payload, ensure_ascii=False))
@@ -575,13 +892,35 @@ def write_free_report(result, out_dir, moment, run_id="local"):
     return path
 
 
+def _timeout_result(full_name, commit, date, wall_limit):
+    finding = customer_sandbox.make_finding(
+        "free_run",
+        "errors",
+        "Run stopped at the time limit",
+        "repository checkout",
+        "The repository took longer than the free run time limit of %d seconds." % wall_limit,
+        "The free run stopped waiting and wrote this honest result instead of hanging.",
+        weight=1000,
+    )
+    finding["first_step"] = "Try a smaller repository, or wait for a smaller default branch."
+    return {
+        "schema_version": 1,
+        "mode": "free-owner-timeout",
+        "repository": full_name,
+        "commit": commit,
+        "date": date,
+        "limits": {"wall_seconds": int(wall_limit)},
+        "findings": [finding],
+    }
+
+
 def run_free_audit(
     repo,
     store_path=DEFAULT_STORE_PATH,
     out_dir=DEFAULT_OUT_DIR,
     config_path=None,
-    wall_seconds=customer_sandbox.DEFAULT_WALL_SECONDS,
-    step_seconds=customer_sandbox.DEFAULT_STEP_SECONDS,
+    wall_seconds=None,
+    step_seconds=None,
     now=None,
     run_id=None,
     metadata_lookup=None,
@@ -589,44 +928,108 @@ def run_free_audit(
     clone_func=None,
     analyze_func=None,
 ):
-    """Gate, clone, analyze, write the full report, and append one record."""
+    """Gate, clone, parse safely, write the full report, and append one record."""
     owner, name = parse_repository(repo)
     full_name = "%s/%s" % (owner, name)
     config = load_config(config_path)
+    wall_limit = config["wall_seconds"] if wall_seconds is None else wall_seconds
+    step_limit = config["step_seconds"] if step_seconds is None else step_seconds
+    if (
+        isinstance(wall_limit, bool)
+        or not isinstance(wall_limit, int)
+        or wall_limit < 1
+        or isinstance(step_limit, bool)
+        or not isinstance(step_limit, int)
+        or step_limit < 1
+    ):
+        raise FreeRunRefused("Refused: wall and step limits must be positive integers.")
     meta = check_public_repository(full_name, metadata_lookup=metadata_lookup)
+    size_kb = meta.get("size") or 0
+    if size_kb > config["max_repo_kb"]:
+        raise FreeRunRefused(
+            "Refused: %s is larger than the free run repository size limit of %d KB."
+            % (full_name, config["max_repo_kb"])
+        )
     branch = meta["default_branch"]
     lookup_head = head_lookup or fetch_default_branch_head
-    commit = lookup_head(full_name, branch)
+    moment = _now_utc(now)
+    run_id = str(run_id or os.environ.get("GITHUB_RUN_ID") or "local")
+    date = _local_date(moment)
+    gate = FreeRunGate(store_path, daily_cap=config["daily_cap"], now=moment)
+    try:
+        if not branch:
+            raise FreeRunEmptyRepository("%s has no default branch commit" % full_name)
+        commit = lookup_head(full_name, branch)
+    except FreeRunEmptyRepository:
+        if size_kb > 0:
+            raise FreeRunRefused(
+                "Refused: could not read the default branch head for %s." % full_name
+            )
+        with gate.slot(meta["id"], full_name, now=moment):
+            result = {
+                "schema_version": 1,
+                "mode": "free-owner-empty",
+                "repository": full_name,
+                "commit": "none",
+                "date": date,
+                "note": "This repository has no commits on its default branch. There is nothing to check.",
+                "findings": [],
+            }
+            report_result = report_payload(result)
+            report_path = write_free_report(report_result, out_dir, moment, run_id=run_id)
+        return result, report_path, None
     commit = str(commit or "").strip().lower()
     if not _COMMIT_RE.fullmatch(commit):
         raise FreeRunRefused(
             "Refused: the default branch head for %s is not a full commit SHA."
             % full_name
         )
-    moment = _now_utc(now)
-    run_id = str(run_id or os.environ.get("GITHUB_RUN_ID") or "local")
     clone = clone_func or customer_sandbox.clone_pinned
-    analyze = analyze_func or customer_sandbox.analyze_checkout
-    gate = FreeRunGate(store_path, daily_cap=config["daily_cap"], now=moment)
+    analyze = analyze_func or analyze_free_checkout
     with gate.slot(meta["id"], full_name, now=moment) as slot:
-        clock = customer_sandbox.Clock(wall_seconds)
-        with tempfile.TemporaryDirectory(prefix="free-owner-run-") as room:
-            checkout = clone(full_name, commit, room, clock, step_seconds)
-            result = analyze(
-                full_name,
-                commit,
-                checkout,
-                wall_seconds=wall_seconds,
-                step_seconds=step_seconds,
-                date=_local_date(moment),
-                clock=clock,
+        clock = customer_sandbox.Clock(wall_limit)
+        box = {}
+
+        def work():
+            try:
+                with tempfile.TemporaryDirectory(prefix="free-owner-run-") as room:
+                    checkout = clone(full_name, commit, room, clock, step_limit)
+                    box["result"] = analyze(
+                        full_name,
+                        commit,
+                        checkout,
+                        wall_seconds=wall_limit,
+                        step_seconds=step_limit,
+                        date=date,
+                        clock=clock,
+                        limits=config,
+                    )
+            except BaseException as error:  # noqa: BLE001 - re-raised below
+                box["error"] = error
+
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        worker.join(wall_limit)
+        if worker.is_alive():
+            result = _timeout_result(full_name, commit, date, wall_limit)
+        else:
+            if "error" in box:
+                if isinstance(box["error"], FreeRunTimeout):
+                    result = _timeout_result(full_name, commit, date, wall_limit)
+                else:
+                    raise box["error"]
+            else:
+                result = box.get("result")
+        if not isinstance(result, dict):
+            raise FreeRunError("the analysis did not return a result object")
+        if meta.get("archived") and not result.get("note"):
+            result["note"] = (
+                "This repository is archived. The run checked the default branch head as it is."
             )
-            if not isinstance(result, dict):
-                raise FreeRunError("the analysis did not return a result object")
-            report_result = report_payload(result)
-            report_path = write_free_report(report_result, out_dir, moment, run_id=run_id)
-            outcome = "fail" if report_result.get("findings") else "pass"
-            record = slot.finish(commit, outcome)
+        report_result = report_payload(result)
+        report_path = write_free_report(report_result, out_dir, moment, run_id=run_id)
+        outcome = "fail" if report_result.get("findings") else "pass"
+        record = slot.finish(commit, outcome)
     return result, report_path, record
 
 
@@ -653,17 +1056,19 @@ def main(argv=None):
     parser.add_argument(
         "--wall-seconds",
         type=int,
-        default=customer_sandbox.DEFAULT_WALL_SECONDS,
-        help="wall-clock limit for the run",
+        default=None,
+        help="wall-clock limit for the run (default: config/free-owner-run.json)",
     )
     parser.add_argument(
         "--step-seconds",
         type=int,
-        default=customer_sandbox.DEFAULT_STEP_SECONDS,
-        help="limit for each step",
+        default=None,
+        help="limit for each step (default: config/free-owner-run.json)",
     )
     args = parser.parse_args(argv)
-    if args.wall_seconds < 1 or args.step_seconds < 1:
+    if (args.wall_seconds is not None and args.wall_seconds < 1) or (
+        args.step_seconds is not None and args.step_seconds < 1
+    ):
         print("free owner run: wall and step limits must be positive", file=sys.stderr)
         return 2
     try:
@@ -678,13 +1083,16 @@ def main(argv=None):
     except FreeRunRefused as error:
         print(str(error), file=sys.stderr)
         return 2
-    except (FreeRunError, customer_sandbox.SandboxError) as error:
+    except (FreeRunError, customer_sandbox.SandboxError, FreeRunTimeout) as error:
         print("free owner run failed: %s" % error, file=sys.stderr)
         return 1
-    print(
-        "Free run complete for %s at %s: %s (counter %d)."
-        % (record["repository"], record["commit"], record["result"].upper(), record["counter"])
-    )
+    if record is None:
+        print("Free run complete for %s: EMPTY (no record; empty repository)." % args.repository)
+    else:
+        print(
+            "Free run complete for %s at %s: %s (counter %d)."
+            % (record["repository"], record["commit"], record["result"].upper(), record["counter"])
+        )
     print("Free report: %s" % report_path)
     return 0
 

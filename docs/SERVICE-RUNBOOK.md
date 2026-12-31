@@ -39,6 +39,13 @@ history; never re-add a spent file from the inventory.
 - Run all open PRs: `python3 scripts/pr_preflight.py --all-repos --contract contract/contract.json --issue-repo KingVacua/pre-push-audit`.
 - Scope: read-only on other repositories, no push, no comment on another repository, no merge, and write only to the ledger issue in this repository. K-78 is the cross-repo clash this run prevents before merge, and P67 keeps this workflow and `scripts/pr_preflight.py` wired.
 
+## Free owner run
+
+- Workflow: `.github/workflows/free-owner-run.yml` runs by hand for one public repository. It refuses private repositories, a second run for the same repository id within 24 hours, the daily cap, and repositories over the limits in `config/free-owner-run.json`.
+- Limits: `daily_cap` 10 per Minneapolis day, `max_repo_kb` 102400, `max_file_bytes` 1048576, `max_total_bytes` 20971520, `max_files` 5000, `max_tree_depth` 32, `wall_seconds` 120, `step_seconds` 60. See `docs/free-owner-run.md` for the full table.
+- Safety: the free run only parses a bounded, symlink-free copy of the checkout. It never executes repository code, build files, tests or scripts. A symlink outside the checkout, a path with `..`, a broken workflow symlink and a binary workflow file are skipped or recorded as findings, never read outside the clone. A size, file or tree limit prints a plain `Refused:` line. A hung run stops at `wall_seconds` and writes `Result: FAIL` with the cause.
+- Clear endings: a repository with no workflows, an empty repository and an archived repository each write a report with a clear `Result:` line. An empty repository writes no record line because it has no commit.
+
 ## Drifted copies
 
 The workflow checker runs twice a day at 03:23 and 15:23 UTC (21:23 and 09:23

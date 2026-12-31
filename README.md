@@ -75,6 +75,34 @@ timeouts, or point the audit log elsewhere. Environment switches also work for
 one-off runs: `PRE_PUSH_AUDIT_SKIP_TESTS=1 git push ...` or
 `PRE_PUSH_AUDIT_SKIP_GODOT=1 git push ...`.
 
+## Free owner run
+
+The `free owner run` workflow and `scripts/free_owner_run.py` give one free
+static audit for a public repository owner. See
+[docs/free-owner-run.md](docs/free-owner-run.md). The run treats the repository
+as untrusted input. It only parses files from a bounded, symlink-free copy of
+the checkout. It never runs repository code, build files, tests or scripts.
+
+All limits live in `config/free-owner-run.json`:
+
+- `daily_cap`: 10 free runs per Minneapolis day.
+- `max_repo_kb`: 102400 KB (100 MiB) repository size from GitHub metadata.
+- `max_file_bytes`: 1048576 bytes (1 MiB) for any one file.
+- `max_total_bytes`: 20971520 bytes (20 MiB) for all files in the checkout.
+- `max_files`: 5000 files in the checkout.
+- `max_tree_depth`: 32 folder levels.
+- `wall_seconds`: 120 seconds for the whole run.
+- `step_seconds`: 60 seconds for one clone or step.
+
+A repository over a size, file or tree limit is refused with a plain
+`Refused:` line. A run that hangs stops at `wall_seconds` and writes a report
+with `Result: FAIL` and the cause. A repository with no workflows, an empty
+repository and an archived repository each write a report with a clear
+`Result:` line. Symlinks that leave the checkout, paths with `..`, broken
+workflow symlinks and binary workflow files are skipped or reported, never
+read outside the cloned folder. The 24-hour per-repository and daily-cap
+refusals stay unchanged.
+
 ## Break-glass
 
 `git push --no-verify` skips the hook entirely. Use sparingly — the CI copy of

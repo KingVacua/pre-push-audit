@@ -15,20 +15,52 @@ branch head. The free result is the real room result, not a teaser.
    limit is refused with one clear `Refused:` line. A refusal exits nonzero,
    writes no report and is never shown as a pass.
 4. Clone the public repository at the pinned default branch head into a fresh
-   temporary folder with no write token. It runs the same checks as the paid
-   sandbox room: inventory, defusion, workflow audit, dependency audit when a
-   Python requirements file exists, and a Python build and test attempt. Any
-   other stack is reported as out of scope, as in the paid room.
+   temporary folder with no write token. The free run treats the repository as
+   untrusted input. It builds a bounded, symlink-free copy of the checkout and
+   only parses files: inventory, static hostile-content scan, workflow rules
+   and dependency names. It never runs repository code, build files, tests,
+   scripts, hooks, package installs or subprocesses from the audited
+   repository. The paid room alone runs the Python build and test attempt.
 5. Write `free-report.md` with the full result, never a cut-down list. Each
    finding says what failed, where it starts, the cause in plain words and the
-   smallest fix. A passing repository gets `Result: PASS`. The report carries
-   the customer watermark and never prints registered trade secret strings.
+   smallest fix. A passing repository gets `Result: PASS`. A repository with
+   no workflows, an empty repository and an archived repository each end in a
+   clear `Result:` line, never a crash. An empty repository gets a `Result:`
+   line and no record line, because it has no commit. The report carries the
+   customer watermark and never prints registered trade secret strings.
 6. Append one hash-chained JSON line to `free-runs/audit.jsonl` with the
    repository, repository id, commit, Minneapolis date, result, counter, day
    count, Minneapolis time and exact UTC time. The store is append-only and
    never holds repository code. The workflow commits that line to `main`.
 7. Show the report in the run summary and keep it in the run as the
    `free-audit-report` artifact.
+
+## Safety limits
+
+All limits are in `config/free-owner-run.json`:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `daily_cap` | 10 | Free runs per Minneapolis day. |
+| `max_repo_kb` | 102400 | Repository size from GitHub metadata, in KB (100 MiB). |
+| `max_file_bytes` | 1048576 | Any one file larger than 1 MiB is refused before it is read. |
+| `max_total_bytes` | 20971520 | All regular files together, 20 MiB. |
+| `max_files` | 5000 | Regular files in the checkout. |
+| `max_tree_depth` | 32 | Folder levels below the checkout root. |
+| `wall_seconds` | 120 | Whole-run wall-clock limit. |
+| `step_seconds` | 60 | One clone or step limit. |
+
+A repository over a size, file or tree limit stops with a plain `Refused:`
+line before it can burn the runner. A run that hangs stops at `wall_seconds`
+and writes the report with `Result: FAIL` and the time-limit cause. It still
+writes the honest result it ends on.
+
+The free run never reads outside the cloned folder. A symlink that points
+outside the checkout, a path with `..`, a broken workflow symlink and a binary
+blob named like a workflow are skipped or recorded as a finding. They are
+never followed. A workflow symlink or binary workflow file ends with
+`Result: FAIL` and a plain workflow-audit finding, not a crash. The 24-hour
+per-repository refusal and the daily-cap refusal stay unchanged.
 
 ## Honest route to the paid watch
 
@@ -59,3 +91,6 @@ and `free-report/free-report.md` by default. Use `--store`, `--out-dir` and
 - Jermont's paid cost limit stays open. The daily cap in
   `config/free-owner-run.json` is a safety limit for the free path, not the
   paid cost limit; change `daily_cap` when he sets that limit.
+- Jermont must confirm the default safety limits above, especially the 1 MiB
+  file limit and the 20 MiB total limit, and decide whether a free run should
+  stay static-only while the paid room keeps the build and test attempt.
