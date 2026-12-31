@@ -1,9 +1,9 @@
-# Purpose: Temporary helper to move the customer sandbox branch tree; delete after merge.
+# Purpose: Temporary helper to move the final sandbox branch tree; delete after merge.
 # State: live
-# One-shot helper for branch feat/customer-sandbox-2026-12-31. It decodes the
-# payload in tmpfiles, writes files inside this repository only, and exits
-# without changes once the payload is gone. It uses the built-in token and no
-# repository secrets.
+# One-shot helper for branch feat/customer-sandbox-2026-12-31. It decodes files
+# under tmpfiles, writes only non-workflow files inside this repository, and
+# exits without changes when no complete payload is present. It uses the
+# built-in token and no repository secrets.
 name: apply sandbox payload
 
 on:
@@ -31,17 +31,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          if [ "$(ls tmpfiles/payload_part_*.txt 2>/dev/null | wc -l)" -lt 4 ]; then
+          if [ "$(ls tmpfiles/final_part_*.txt 2>/dev/null | wc -l)" -lt 4 ]; then
             echo "No complete payload present; helper has nothing to do."
             exit 0
           fi
-          python3 tmpfiles/apply_sandbox.py
+          python3 tmpfiles/final_apply.py
           python3 scripts/knowledge_check.py --write-report
           python3 scripts/make_runbook.py
           git config user.name "sandbox-helper"
           git config user.email "sandbox-helper@invalid"
           git add -A
-          git commit -m "chore: finish sandbox branch with K-179 and generated docs"
+          git commit -m "chore: finish sandbox branch with allowlist and K-180"
           git config --local http.https://github.com/.extraheader \
             "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git push --quiet origin HEAD:refs/heads/feat/customer-sandbox-2026-12-31
