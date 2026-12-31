@@ -3530,3 +3530,23 @@ Guard: manual - `tests/test_customer_sandbox.py` locks the front-only rule, the 
 Prevention (K-179): keep the front-only rule in `render_customer_markdown` and the hang-as-finding rule in `timeout_finding` and the ordered step wrappers. Run `python3 -m unittest discover -s tests -p 'test_customer_sandbox.py'` and `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26` after changing the sandbox script or workflow. Never add a full issue count or more than two items to `customer.md`, never let a hanging step stop later checks, and keep the scenario list fixed in the script rather than ad hoc.
 
 Status: closed.
+
+## 2026-12-31 - helper workflow token could not push workflow files (K-180) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: the helper workflow committed the sandbox tree on branch `feat/customer-sandbox-2026-12-31`, then `git push` failed with `refusing to allow a GitHub App to create or update workflow .github/workflows/customer-sandbox.yml without workflows permission`.
+
+Cause (K-180): the helper ran with the built-in `GITHUB_TOKEN`, which is a GitHub App token. The job asked for `contents: write`, but the token still lacked the `workflows` permission. Its commit changed `.github/workflows/customer-sandbox.yml`, so GitHub refused the push even though every non-workflow file was correct.
+
+Evidence: run 52884536587, job 163721226660, step `Decode payload and finish docs`, commit `44647c9a`. The log shows local commit `7261ed3` written, then `! [remote rejected] HEAD -> feat/customer-sandbox-2026-12-31 (refusing to allow a GitHub App to create or update workflow .github/workflows/customer-sandbox.yml without workflows permission)`; branch tip stayed `44647c9a`.
+
+Fixed by: the helper skips `.github/workflows/` files and writes only scripts, tests, docs, knowledge notes and generated reports. Workflow files move through the pull request API, which has workflow permission. The helper stays in the PR with pinned actions, top-level empty permissions, job `contents: write`, no secrets and writes only inside this repository; after the payload it becomes a documented no-op ready to delete after merge.
+
+Did not work: adding `contents: write` did not grant `workflows` permission. Deleting the helper workflow in the same push did not help because the same push still added another workflow file. Retrying the push with the same token failed the same way.
+
+Guard: manual - no P rule was added; the PR review shows workflow files moved through the pull request API, and the helper workflow stays pinned, least-privilege and inside this repository.
+
+Prevention (K-180): do not make an Actions helper workflow push workflow YAML with the built-in `GITHUB_TOKEN`. A helper may move non-workflow files with `contents: write`, but workflow files need a token with `workflows` permission or the pull request API. Keep a helper small, pinned, least-privilege and inside this repository, and delete it after merge. Run `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26` after changing helper or sandbox workflows.
+
+Status: closed.

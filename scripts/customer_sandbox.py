@@ -21,8 +21,10 @@ connections, gaps, errors, erroneous matters, malicious data, viruses and
 third-party.
 
 Usage:
-    python3 scripts/customer_sandbox.py --repository owner/repo --commit <sha> \\
-        --out-dir reports/sandbox
+    python3 scripts/customer_sandbox.py --repository owner/repo --commit <sha>
+
+The default output folder is customers/<slug>/reports/. Pass --out-dir to
+write somewhere else.
 
 Plain Python 3. No third-party packages are imported here; pip-audit runs as a
 separate command that the workflow installs before the sandbox step.
@@ -44,12 +46,15 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DEFAULT_WALL_SECONDS = 1200
 DEFAULT_STEP_SECONDS = 300
+DEFAULT_CUSTOMERS_DIR = "customers"
+DEFAULT_ALLOWLIST_PATH = os.path.join(ROOT, "config", "customer-sandbox-allowlist.json")
 MAX_INVENTORY_FILES = 2000
 MAX_SCAN_BYTES = 1024 * 1024
 
@@ -162,6 +167,7 @@ REPO_PART = re.compile(r"^[A-Za-z0-9._-]+$")
 COMMIT_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 
 NETWORK_ALLOW = {
+    "preflight": ["api.github.com"],
     "clone": ["github.com"],
     "inventory": [],
     "workflow_audit": [],
@@ -191,7 +197,7 @@ class Clock:
 
 
 def parse_repository(value):
-    """Return `owner/name` in lower case, or raise ValueError."""
+    """Return (owner, name) for an `owner/name` value, or raise ValueError."""
     text = str(value or "").strip().strip("/")
     parts = text.split("/")
     if len(parts) != 2 or not all(parts):
@@ -201,7 +207,7 @@ def parse_repository(value):
         raise ValueError("repository must be written as owner/repo")
     if owner in (".", "..") or name in (".", ".."):
         raise ValueError("repository must be written as owner/repo")
-    return owner.lower(), name.lower()
+    return owner, name
 
 
 def parse_commit(value):
@@ -210,6 +216,94 @@ def parse_commit(value):
     if not COMMIT_RE.fullmatch(text):
         raise ValueError("commit must be a full 40-character commit SHA")
     return text.lower()
+
+
+def repository_slug(value):
+    """A safe folder name for one repository, such as KingVacua-apollyon-core."""
+    owner, name = parse_repository(value)
+    return "%s-%s" % (owner, name)
+
+
+def default_report_dir(value, customers_dir=DEFAULT_CUSTOMERS_DIR):
+    """The customer report folder customers/<slug>/reports/."""
+    return os.path.join(customers_dir, repository_slug(value), "reports")
+
+
+def load_allowlist(path=None):
+    """Read the fixed repository allowlist; every entry must be owner/repo."""
+    allowlist_path = path or DEFAULT_ALLOWLIST_PATH
+    try:
+        with open(allowlist_path, encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except OSError as error:
+        raise SandboxError("Refused: sandbox allowlist could not be read: %s" % allowlist_path) from error
+    except ValueError as error:
+        raise SandboxError("Refused: sandbox allowlist is not valid JSON: %s" % allowlist_path) from error
+    entries = payload.get("repositories") if isinstance(payload, dict) else None
+    if not isinstance(entries, list) or not entries:
+        raise SandboxError("Refused: sandbox allowlist has no repositories: %s" % allowlist_path)
+    allowed = set()
+    for item in entries:
+        try:
+            owner, name = parse_repository(item)
+        except ValueError as error:
+            raise SandboxError("Refused: sandbox allowlist has a bad repository: %r" % (item,)) from error
+        allowed.add(("%s/%s" % (owner, name)).lower())
+    return allowed
+
+
+def fetch_repository_visibility(repo):
+    """Return public or private for one repository, using no token."""
+    owner, name = parse_repository(repo)
+    full_name = "%s/%s" % (owner, name)
+    url = "https://api.github.com/repos/%s" % urllib.parse.quote(full_name, safe="/")
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "kingvacua-customer-sandbox",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return "private"
+        raise SandboxError(
+            "Refused: could not check whether %s is public (HTTP %d)." % (full_name, error.code)
+        ) from error
+    except Exception as error:  # noqa: BLE001 - keep the refusal message clear
+        raise SandboxError(
+            "Refused: could not check whether %s is public: %s" % (full_name, error)
+        ) from error
+    if not isinstance(payload, dict):
+        raise SandboxError("Refused: could not confirm that %s is public." % full_name)
+    return "private" if payload.get("private") else "public"
+
+
+def check_repository_allowed(repo, allowlist, visibility_lookup=None):
+    """Refuse a private repository or a repository not on the fixed allowlist."""
+    owner, name = parse_repository(repo)
+    full_name = "%s/%s" % (owner, name)
+    lookup = visibility_lookup or fetch_repository_visibility
+    state = lookup(full_name)
+    if state == "private":
+        raise SandboxError(
+            "Refused: %s is private or not public. The sandbox room accepts public repositories only."
+            % full_name
+        )
+    if state != "public":
+        raise SandboxError(
+            "Refused: %s could not be confirmed as public. The sandbox room accepts public repositories only."
+            % full_name
+        )
+    if full_name.lower() not in allowlist:
+        raise SandboxError(
+            "Refused: %s is not on the sandbox allowlist. Add it to config/customer-sandbox-allowlist.json first."
+            % full_name
+        )
+    return full_name
 
 
 def make_finding(source, category, title, where, why_cost, detail="", weight=50):
@@ -1119,11 +1213,15 @@ def write_reports(result, out_dir):
     return customer_path, private_path
 
 
-def run_sandbox(repo, commit, out_dir, wall_seconds=DEFAULT_WALL_SECONDS, step_seconds=DEFAULT_STEP_SECONDS, date=None, pip_audit_command=None):
+def run_sandbox(repo, commit, out_dir, wall_seconds=DEFAULT_WALL_SECONDS, step_seconds=DEFAULT_STEP_SECONDS, date=None, pip_audit_command=None, allowlist_path=None, visibility_lookup=None):
     """Clone at the pinned commit in a temp room, analyze, and write reports."""
     owner, name = parse_repository(repo)
     full_name = "%s/%s" % (owner, name)
     pinned = parse_commit(commit)
+    allowed = load_allowlist(allowlist_path)
+    check_repository_allowed(full_name, allowed, visibility_lookup=visibility_lookup)
+    print("Sandbox room starting for %s at %s." % (full_name, pinned), flush=True)
+    print("Send proof run for %s; limits: %s seconds wall, %s seconds per step." % (full_name, wall_seconds, step_seconds), flush=True)
     clock = Clock(wall_seconds)
     with tempfile.TemporaryDirectory(prefix="customer-sandbox-") as room:
         checkout = clone_pinned(full_name, pinned, room, clock, step_seconds)
@@ -1164,7 +1262,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Run a public repository in the customer sandbox room.")
     parser.add_argument("--repository", required=True, help="public repository as owner/repo")
     parser.add_argument("--commit", required=True, help="pinned full 40-character commit SHA")
-    parser.add_argument("--out-dir", default=os.path.join("reports", "sandbox"), help="folder for private.json and customer.md")
+    parser.add_argument("--out-dir", default=None, help="folder for private.json and customer.md (default: customers/<slug>/reports)")
+    parser.add_argument("--customers-dir", default=None, help="customers folder for the default customers/<slug>/reports path")
+    parser.add_argument("--allowlist", default=None, help="path to the fixed repository allowlist JSON")
     parser.add_argument("--wall-seconds", type=int, default=DEFAULT_WALL_SECONDS, help="wall-clock limit for the room")
     parser.add_argument("--step-seconds", type=int, default=DEFAULT_STEP_SECONDS, help="limit for each step")
     parser.add_argument("--date", default=None, help="report date as YYYY-MM-DD")
@@ -1180,14 +1280,17 @@ def main(argv=None):
     except ValueError as error:
         print("customer sandbox: %s" % error, file=sys.stderr)
         return 2
+    full_name = "%s/%s" % (owner, name)
+    out_dir = args.out_dir or default_report_dir(full_name, args.customers_dir or DEFAULT_CUSTOMERS_DIR)
     try:
         result, customer_path, private_path = run_sandbox(
-            "%s/%s" % (owner, name),
+            full_name,
             commit,
-            args.out_dir,
+            out_dir,
             wall_seconds=args.wall_seconds,
             step_seconds=args.step_seconds,
             date=args.date,
+            allowlist_path=args.allowlist,
         )
     except SandboxError as error:
         print("customer sandbox: %s" % error, file=sys.stderr)

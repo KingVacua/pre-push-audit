@@ -145,7 +145,7 @@ class HangFindingTests(unittest.TestCase):
 
 class InputAndScopeTests(unittest.TestCase):
     def test_repository_and_commit_validation(self):
-        self.assertEqual(sandbox.parse_repository("Acme/Widgets"), ("acme", "widgets"))
+        self.assertEqual(sandbox.parse_repository("Acme/Widgets"), ("Acme", "Widgets"))
         with self.assertRaises(ValueError):
             sandbox.parse_repository("acme")
         with self.assertRaises(ValueError):
@@ -189,6 +189,57 @@ class InputAndScopeTests(unittest.TestCase):
         self.assertIn("pyproject.toml", inventory["dependency_manifests"])
         self.assertEqual(len(inventory["secret_shaped_strings"]), 1)
         self.assertTrue(inventory["secret_shaped_strings"][0]["redacted"])
+
+
+class RefusalTests(unittest.TestCase):
+    def test_private_repository_is_refused_with_clear_message(self):
+        with self.assertRaises(sandbox.SandboxError) as caught:
+            sandbox.check_repository_allowed(
+                "KingVacua/kalshi-trading-bot",
+                {"kingvacua/apollyon-core"},
+                visibility_lookup=lambda repo: "private",
+            )
+        message = str(caught.exception)
+        self.assertIn("Refused:", message)
+        self.assertIn("private", message)
+        self.assertIn("public repositories only", message)
+
+    def test_repository_not_on_allowlist_is_refused_with_clear_message(self):
+        with self.assertRaises(sandbox.SandboxError) as caught:
+            sandbox.check_repository_allowed(
+                "octocat/Hello-World",
+                {"kingvacua/apollyon-core"},
+                visibility_lookup=lambda repo: "public",
+            )
+        message = str(caught.exception)
+        self.assertIn("Refused:", message)
+        self.assertIn("not on the sandbox allowlist", message)
+        self.assertIn("config/customer-sandbox-allowlist.json", message)
+
+    def test_allowlisted_public_repository_passes(self):
+        full_name = sandbox.check_repository_allowed(
+            "KingVacua/apollyon-core",
+            {"kingvacua/apollyon-core"},
+            visibility_lookup=lambda repo: "public",
+        )
+        self.assertEqual(full_name, "KingVacua/apollyon-core")
+
+    def test_allowlist_file_and_default_report_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "allowlist.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"repositories": ["KingVacua/apollyon-core"]}, handle)
+            allowed = sandbox.load_allowlist(path)
+            self.assertEqual(allowed, {"kingvacua/apollyon-core"})
+            report_dir = sandbox.default_report_dir("KingVacua/apollyon-core", folder)
+            self.assertEqual(report_dir, os.path.join(folder, "KingVacua-apollyon-core", "reports"))
+
+    def test_missing_or_bad_allowlist_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "missing.json")
+            with self.assertRaises(sandbox.SandboxError) as caught:
+                sandbox.load_allowlist(path)
+        self.assertIn("allowlist could not be read", str(caught.exception))
 
 
 class ScenarioTests(unittest.TestCase):
