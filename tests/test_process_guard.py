@@ -374,6 +374,19 @@ class ProcessGuardTest(unittest.TestCase):
         )
         self.assertEqual(code, 0, lines)
 
+    def test_known_free_owner_writer_push_to_main_is_allowed(self):
+        files = clean_files()
+        files[".github/workflows/free-owner-run.yml"] = PUSH_MAIN_WORKFLOW
+        code, lines, _fetch = self.run_guard(
+            {
+                "KingVacua/pre-push-audit": {
+                    "files": files,
+                    "protected": {"main": True},
+                }
+            }
+        )
+        self.assertEqual(code, 0, lines)
+
     def test_push_in_other_repo_named_customer_intake_is_flagged(self):
         files = clean_files()
         files[".github/workflows/customer-intake.yml"] = PUSH_MAIN_WORKFLOW

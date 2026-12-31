@@ -3770,3 +3770,23 @@ Guard: manual - `tests/test_pr_preflight.py` checks that an all-repositories pat
 Prevention (K-191): record an open pull request patch conflict as an owner-issue finding row with the PR link and last-seen UTC day and let the scan exit 1; reserve exit 2 for API and checker errors that stop a repository from being read. Never skip, hide or mark clean a conflicted PR, and do not edit another repository to clear it. When a conflict row appears, rebase or close the stale PR. Run `python3 -m unittest tests.test_pr_preflight tests.test_github_request` after changing `scripts/pr_preflight.py`.
 
 Status: closed.
+
+## 2026-12-31 - free owner run workflow failed process guard after merge (K-192) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: PR #329 check `workflow checker` job `process-guard` failed with `KingVacua/pre-push-audit: pushes to protected branch main: .github/workflows/free-owner-run.yml` and `process guard: 1 finding(s) in 1 of 18 repos.`
+
+Cause (K-192): the free owner run workflow commits its append-only record to `main`, and `scripts/process_guard.py` rule 4 only allowed the six known customer-report writers. The free owner path was added without adding its workflow to the reviewed writer list, so the guard flagged it on the first pull request after merge.
+
+Evidence: failed run `52942798204` job `163912936856` log line `KingVacua/pre-push-audit: pushes to protected branch main: .github/workflows/free-owner-run.yml`; the same job was skipped on the push run and on the earlier PR #328 run because main did not have the workflow at that time.
+
+Fixed by: added `free-owner-run.yml` to `KNOWN_CUSTOMER_WRITERS` in `scripts/process_guard.py` and to the rule 4 docstring, and added `test_known_free_owner_writer_push_to_main_is_allowed` in `tests/test_process_guard.py`. No workflow changed, no repository skipped and no finding rule weakened.
+
+Did not work: removing the record commit from the workflow would break the append-only free run record; weakening rule 4 or skipping the repository would hide real protected-branch pushes.
+
+Guard: P88 - `scripts/process_guard.py` and `tests/test_process_guard.py::ProcessGuardTest::test_known_free_owner_writer_push_to_main_is_allowed`.
+
+Prevention (K-192): when a new workflow must commit to protected `main`, add it to `KNOWN_CUSTOMER_WRITERS` with a test in the same PR that adds the workflow, and run `python3 scripts/process_guard.py --organizer config/organizer.json` plus `python3 -m unittest tests.test_process_guard tests.test_guard_breaks` before merge. Never add a workflow to the list without a real record or report that must land on main.
+
+Status: closed.

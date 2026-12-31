@@ -16,9 +16,10 @@ API with GET requests only and checks five rules:
 4. No workflow pushes to a protected branch, except the known customer-report
    writers in KingVacua/pre-push-audit (`customer-intake.yml`,
    `customer-monthly.yml`, `customer-onboard.yml`, `customer-scan.yml`,
-   `customers-watch.yml` and `customer-trial.yml`). A push with a branch
-   variable in the refspec (`$branch`) is dynamic and is skipped; a bare
-   `git push` or a push of `HEAD` targets the default branch.
+   `customers-watch.yml`, `customer-trial.yml` and `free-owner-run.yml`, which
+   commits the append-only free run record). A push with a branch variable in
+   the refspec (`$branch`) is dynamic and is skipped; a bare `git push` or a
+   push of `HEAD` targets the default branch.
 5. Every workflow with a `schedule:` trigger also declares
    `workflow_dispatch`, so the repository's self-check can dispatch it and a
    person can run it by hand (P88, K-110).
@@ -77,6 +78,7 @@ KNOWN_CUSTOMER_WRITERS = frozenset(
         "customer-scan.yml",
         "customers-watch.yml",
         "customer-trial.yml",
+        "free-owner-run.yml",
     }
 )
 WORKFLOW_PATH = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
