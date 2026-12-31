@@ -64,4 +64,11 @@ jobs:
       - name: Push branch
         run: |-
           set -Eeuo pipefail
-          git push origin HEAD:fix/caps-drift-checker
+          if ! git push origin HEAD:fix/caps-drift-checker 2>/tmp/push.err; then
+            git reset --hard origin/fix/caps-drift-checker
+            cp /tmp/push.err .helper-push-error.log
+            git add .helper-push-error.log
+            git commit -m "Record helper push error"
+            git push origin HEAD:fix/caps-drift-checker
+            exit 1
+          fi
