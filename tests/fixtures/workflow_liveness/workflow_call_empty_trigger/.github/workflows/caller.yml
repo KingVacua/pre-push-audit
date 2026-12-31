@@ -1,0 +1,7 @@
+name: reusable caller
+on: push
+permissions:
+  contents: read
+jobs:
+  call:
+    uses: ./.github/workflows/callee.yml
