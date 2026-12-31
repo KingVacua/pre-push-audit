@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-31T11:51:31Z",
+  "changed_at": "2026-12-31T12:27:10Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -40,16 +40,23 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2026-12-31T10:25:22Z",
+      "checked_at": "2026-12-31T11:57:35Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
         "sha": "82f83da",
         "conclusion": "in_progress",
-        "started_at": "2026-12-31T10:25:10Z"
+        "started_at": "2026-12-31T11:57:24Z"
       },
       "failed": [],
-      "late": [],
+      "late": [
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": "2026-12-31T10:24:58Z",
+          "reason": "quiet for 92 minutes"
+        }
+      ],
       "healed": [],
       "skipped": [
         {
@@ -160,13 +167,13 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-31T11:48:21Z",
+      "checked_at": "2026-12-31T12:18:41Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
-        "sha": "c045997",
+        "sha": "060cf08",
         "conclusion": "in_progress",
-        "started_at": "2026-12-31T11:48:01Z"
+        "started_at": "2026-12-31T12:18:31Z"
       },
       "failed": [
         {
