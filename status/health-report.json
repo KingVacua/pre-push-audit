@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-31T00:23:59Z",
+  "changed_at": "2026-12-31T01:37:32Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -103,16 +103,23 @@
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2026-12-30T23:24:58Z",
+      "checked_at": "2026-12-31T01:37:06Z",
       "maintenance": false,
       "newest": {
-        "workflow": "self-check",
+        "workflow": "heal schedule backstop",
         "sha": "063ea56",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-30T23:24:32Z"
+        "conclusion": "queued",
+        "started_at": "2026-12-31T01:37:04Z"
       },
       "failed": [],
-      "late": [],
+      "late": [
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": "2026-12-30T23:24:31Z",
+          "reason": "quiet for 132 minutes"
+        }
+      ],
       "healed": [],
       "skipped": [
         {
@@ -172,15 +179,20 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2026-12-30T23:28:13Z",
+      "checked_at": "2026-12-31T01:37:11Z",
       "maintenance": false,
       "newest": {
         "workflow": "live breaks",
-        "sha": "c5c6e1c",
-        "conclusion": "in_progress",
-        "started_at": "2026-12-30T23:27:55Z"
+        "sha": "cdd1602",
+        "conclusion": "queued",
+        "started_at": "2026-12-31T01:37:05Z"
       },
       "failed": [
+        {
+          "workflow": "workflow checker",
+          "run_id": 52869946664,
+          "conclusion": "failure"
+        },
         {
           "workflow": "pr preflight",
           "run_id": 52833640928,
@@ -195,9 +207,9 @@
       "late": [],
       "healed": [
         {
-          "workflow": "schedule health",
+          "workflow": "workflow checker",
           "action": "rerun",
-          "run_id": 52853160709
+          "run_id": 52869946664
         }
       ],
       "skipped": [
@@ -214,13 +226,13 @@
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2026-12-30T22:57:51Z",
+      "checked_at": "2026-12-31T00:48:25Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
         "sha": "713860e",
         "conclusion": "in_progress",
-        "started_at": "2026-12-30T22:57:42Z"
+        "started_at": "2026-12-31T00:48:13Z"
       },
       "failed": [],
       "late": [],
