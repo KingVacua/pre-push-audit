@@ -1,0 +1,31 @@
+Private and confidential. Proprietary licence. Not open source.
+
+Copyright (c) 2026 Jermont Arthur Powell. All rights reserved.
+
+This repository, the customer code sandbox room, the pre-push audit service, the
+scripts, the rules, the checks, the reports and the documentation are the
+property of Jermont Arthur Powell. All rights stay with Jermont Arthur Powell.
+
+No open-source licence is granted. This product is not open source. You may not
+copy, modify, merge, publish, distribute, sublicense, sell, rent, share or use
+any method in this repository, in whole or in part, without the written
+permission of Jermont Arthur Powell. No method, script, rule, check, score,
+threshold, allowlist or defusion process may be copied or used to build another
+product.
+
+A customer who buys a report gets only a limited, non-exclusive,
+non-transferable, revocable right to use that report for their own internal
+business. The customer may not publish, resell, share, copy for others, train a
+model with, or use any method in the report to build another product. The right
+ends if the customer breaks these terms.
+
+The reports are issued to the named customer only. Each report carries a
+watermark with the customer slug, the run id, the UTC time and a short hash of
+the report body. A report that is shared or changed is no longer covered by the
+limited right above.
+
+THE PRODUCT AND THE REPORTS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+JERMONT ARTHUR POWELL IS NOT LIABLE FOR ANY LOSS OR DAMAGE THAT COMES FROM USE
+OF THE PRODUCT OR A REPORT.
+
+For permission, contact Jermont Arthur Powell.

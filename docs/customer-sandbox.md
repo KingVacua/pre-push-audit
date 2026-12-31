@@ -46,18 +46,31 @@ the owner and repository name with a dash, for example
 `KingVacua-apollyon-core`. Pass `--out-dir` to write somewhere else.
 
 - `private.json` keeps everything: inventory, steps, scenarios, every finding,
-  the full hostile chain, evidence, containment and neutralisation.
+  the full hostile chain, evidence, containment and neutralisation. It also
+  carries the report watermark.
 - `customer.md` shows at most the two heaviest items, each with where it starts,
   why it costs time and what to deal with first. A hostile item shows only that a
   problem was found at its level; it never shows the path, pattern, recipe or
   evidence. It never prints a full issue count.
+- Both reports carry a small watermark: the customer slug, the run id, the UTC
+  time, a short hash of the report body, and one line that says the report is
+  issued to that customer only. The marker shows no method.
+- `audit.jsonl` is the append-only private record of each run. Each line is one
+  event with who asked, the repository, the commit, what the room did, findings
+  counted by level only and the reports sent out. Time is Minneapolis time with
+  the exact UTC time behind it. The lines are hash-chained so a rewritten line
+  fails `verify_audit_trail`.
+
+The licence is in `LICENCE` (proprietary, not open source). The trade secret
+register is in `docs/trade-secrets.md`; its exact string list is in
+`config/trade-secrets.json`.
 
 ## Run by hand
 
 Use the `customer sandbox` workflow (`workflow_dispatch`) with the repository as
 `owner/repo` and the pinned full commit SHA. The reports stay in the run as the
-`sandbox-report` artifact. For the command line, use
-`python3 scripts/customer_sandbox.py --help`.
+`sandbox-report` artifact, with `customer.md`, `private.json` and `audit.jsonl`.
+For the command line, use `python3 scripts/customer_sandbox.py --help`.
 
 Add an approved public repository to `config/customer-sandbox-allowlist.json`
 before scanning it. Private repositories are refused until Jermont decides
