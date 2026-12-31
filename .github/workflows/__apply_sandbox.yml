@@ -27,6 +27,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
+          if [ "$(ls tmpfiles/payload_part_*.txt 2>/dev/null | wc -l)" -lt 4 ]; then
+            echo "Waiting for all four payload parts."
+            exit 0
+          fi
           python3 tmpfiles/apply_sandbox.py
           python3 scripts/knowledge_check.py --write-report
           python3 scripts/make_runbook.py
