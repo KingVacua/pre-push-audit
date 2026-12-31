@@ -1,11 +1,13 @@
 # Purpose: Run one free real audit for a public repository owner on the current default branch head and record it.
 # State: live
 # Manual only. Input: repository (owner/repo). It refuses private repositories,
-# a second free run for the same repository id within 24 hours, and requests
-# over the daily total cap. On a gated run it uses the same room checks as the
-# paid sandbox, writes the full plain-word report with every finding, appends
-# one hash-chained record to free-runs/audit.jsonl, and commits that record to
-# main. It never stores repository code, never sends mail and never takes money.
+# a second free run for the same repository id within 24 hours, requests over
+# the daily total cap, and repositories over the size, file or tree limits in
+# config/free-owner-run.json. On a gated run it only parses a bounded, safe copy
+# of the checkout and never executes repository code. It writes the full
+# plain-word report with every finding, appends one hash-chained record to
+# free-runs/audit.jsonl, and commits that record to main. It never stores
+# repository code, never sends mail and never takes money.
 name: free owner run
 
 on:
@@ -45,11 +47,6 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install pinned pip-audit
-        run: |-
-          set -Eeuo pipefail
-          python3 -m pip install --disable-pip-version-check --no-input 'pip-audit==2.9.0'
-
       - name: Run the free owner audit
         env:
           REPOSITORY: ${{ inputs.repository }}
@@ -59,9 +56,7 @@ jobs:
             --repository "$REPOSITORY" \
             --store free-runs/audit.jsonl \
             --out-dir free-report \
-            --config config/free-owner-run.json \
-            --wall-seconds 1200 \
-            --step-seconds 300
+            --config config/free-owner-run.json
 
       - name: Show the free report in the run summary
         run: |-
@@ -83,6 +78,10 @@ jobs:
           REPOSITORY: ${{ inputs.repository }}
         run: |-
           set -Eeuo pipefail
+          if [ ! -f free-runs/audit.jsonl ]; then
+            echo "No free run record to commit."
+            exit 0
+          fi
           git add -- free-runs/audit.jsonl
           if git diff --cached --quiet; then
             echo "No free run record change to commit."
