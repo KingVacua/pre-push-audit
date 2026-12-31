@@ -643,6 +643,524 @@ class RollingWindowTests(unittest.TestCase):
             self.assertEqual(output.getvalue().strip().splitlines(), expected)
 
 
+class RollingWindowBreakTests(unittest.TestCase):
+    """Attack tests that try real ways around the rolling caps."""
+
+    def _gate(self, store, now):
+        return free_run.FreeRunGate(store, now=now)
+
+    def _record(
+        self,
+        when,
+        *,
+        repo_id=100,
+        repository="upstream/original",
+        family_id=100,
+        family_repository="upstream/original",
+        account=None,
+        run_id=None,
+        date=None,
+        result="pass",
+        commit=COMMIT,
+    ):
+        owner = account if account is not None else repository.split("/", 1)[0]
+        record = {}
+        record.update(protections.minneapolis_time(when))
+        record.update(
+            {
+                "repo_id": repo_id,
+                "repository": repository,
+                "family_id": family_id,
+                "family_repository": family_repository,
+                "account": owner,
+                "commit": commit,
+                "date": date
+                if date is not None
+                else free_run._local_date(free_run._now_utc(when)),
+                "result": result,
+                "counter": 1,
+                "day_count": 1,
+            }
+        )
+        if run_id is not None:
+            record["run_id"] = run_id
+        return record
+
+    def _write(self, store, records):
+        os.makedirs(os.path.dirname(store), exist_ok=True)
+        prev = free_run.GENESIS_HASH
+        lines = []
+        for index, record in enumerate(records, 1):
+            row = dict(record)
+            row["counter"] = index
+            row["prev_hash"] = prev
+            row.pop("hash", None)
+            row["hash"] = free_run._record_hash(row)
+            lines.append(json.dumps(row, ensure_ascii=False))
+            if row.get("refused") is not True:
+                prev = row["hash"]
+        with open(store, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+        return lines
+
+    def _family_records(self, count):
+        base = dt.datetime(2027, 1, 4, 0, 0, tzinfo=dt.timezone.utc)
+        records = []
+        for index in range(count):
+            when = (base + dt.timedelta(hours=6 * index)).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+            records.append(
+                self._record(
+                    when,
+                    repo_id=100,
+                    repository="acct-%d/repo" % index,
+                    family_id=100,
+                    family_repository="upstream/original",
+                    account="acct-%d" % index,
+                )
+            )
+        return records
+
+    def test_break_day_boundary_family_weekly_cap_does_not_dip_or_reset(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "audit.jsonl")
+            times = [
+                "2026-12-25T07:00:00Z",
+                "2026-12-25T18:00:00Z",
+                "2026-12-26T07:00:00Z",
+                "2026-12-26T18:00:00Z",
+                "2026-12-27T07:00:00Z",
+                "2026-12-27T18:00:00Z",
+                "2026-12-28T07:00:00Z",
+                "2026-12-28T18:00:00Z",
+                "2026-12-29T07:00:00Z",
+                "2026-12-29T18:00:00Z",
+                "2026-12-30T04:00:00Z",
+                "2026-12-31T02:00:00Z",
+                "2026-12-31T05:59:59Z",
+                "2026-12-31T06:00:00Z",
+                "2026-12-31T06:00:01Z",
+            ]
+            records = [
+                self._record(
+                    when,
+                    repo_id=100,
+                    repository="acct-%d/repo" % index,
+                    family_id=100,
+                    family_repository="upstream/original",
+                    account="acct-%d" % index,
+                )
+                for index, when in enumerate(times)
+            ]
+            self._write(store, records)
+            attempt = "2027-01-01T06:00:02Z"
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                with self._gate(store, attempt).slot(
+                    999,
+                    "fresh/repo",
+                    now=attempt,
+                    family_id=100,
+                    family_repository="upstream/original",
+                    account="fresh",
+                ):
+                    pass
+            self.assertEqual(caught.exception.reason_code, "family_weekly_cap")
+            self.assertIn("family weekly limit of 15 runs", str(caught.exception))
+            self.assertIn("drops out at", str(caught.exception))
+            stream = free_run.verify_free_run_stream(store)
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 15)
+            self.assertIs(stream[-1]["refused"], True)
+            print(
+                "break day boundary family: refused by family_weekly_cap; "
+                "all 15 records counted across midnight"
+            )
+
+    def test_break_day_boundary_account_weekly_cap_does_not_dip_or_reset(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "audit.jsonl")
+            times = [
+                "2026-12-29T12:00:00Z",
+                "2026-12-29T18:00:00Z",
+                "2026-12-30T05:59:59Z",
+                "2026-12-30T06:00:00Z",
+                "2026-12-30T06:00:01Z",
+                "2026-12-31T02:00:00Z",
+            ]
+            records = []
+            for index, when in enumerate(times):
+                repository = "acme/repo-%d" % index
+                records.append(
+                    self._record(
+                        when,
+                        repo_id=10 + index,
+                        repository=repository,
+                        family_id=10 + index,
+                        family_repository=repository,
+                        account="acme",
+                    )
+                )
+            self._write(store, records)
+            attempt = "2027-01-01T06:00:02Z"
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                with self._gate(store, attempt).slot(
+                    999,
+                    "acme/fresh",
+                    now=attempt,
+                    family_id=999,
+                    family_repository="acme/fresh",
+                    account="acme",
+                ):
+                    pass
+            self.assertEqual(caught.exception.reason_code, "account_weekly_cap")
+            self.assertIn("per-account weekly limit of 6 runs", str(caught.exception))
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 6)
+            print(
+                "break day boundary account: refused by account_weekly_cap; "
+                "all 6 records counted across midnight"
+            )
+
+    def test_break_duplicate_records_count_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "audit.jsonl")
+            base = dt.datetime(2027, 1, 4, 0, 0, tzinfo=dt.timezone.utc)
+            base_records = []
+            for index in range(13):
+                when = (base + dt.timedelta(hours=6 * index)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                )
+                base_records.append(
+                    self._record(
+                        when,
+                        repo_id=100,
+                        repository="acct-%d/repo" % index,
+                        family_id=100,
+                        family_repository="upstream/original",
+                        account="acct-%d" % index,
+                    )
+                )
+            duplicate = dict(base_records[0])
+            shared_one = self._record(
+                "2027-01-06T12:30:00Z",
+                repo_id=201,
+                repository="acct-s1/repo",
+                family_id=100,
+                family_repository="upstream/original",
+                account="acct-s1",
+                run_id="run-shared",
+            )
+            shared_two = self._record(
+                "2027-01-06T18:30:00Z",
+                repo_id=202,
+                repository="acct-s2/repo",
+                family_id=100,
+                family_repository="upstream/original",
+                account="acct-s2",
+                run_id="run-shared",
+            )
+            self._write(store, base_records + [duplicate, shared_one, shared_two])
+            attempt = "2027-01-10T15:00:00Z"
+            with self._gate(store, attempt).slot(
+                999,
+                "fresh/repo",
+                now=attempt,
+                family_id=100,
+                family_repository="upstream/original",
+                account="fresh",
+                run_id="run-attempt",
+            ) as slot:
+                record = slot.finish(COMMIT, "pass")
+            self.assertEqual(record["result"], "pass")
+            self.assertEqual(record["counter"], 15)
+            unique = free_run._unique_allowed(free_run.verify_free_run_store(store))
+            self.assertEqual(len(unique), 15)
+            self.assertIn(
+                "2027-01-06T18:30:00Z", [record["time_utc"] for record in unique]
+            )
+
+            store2 = os.path.join(folder, "audit2.jsonl")
+            fifteen = self._family_records(15)
+            self._write(store2, fifteen + [dict(fifteen[0])])
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                with self._gate(store2, attempt).slot(
+                    999,
+                    "fresh/repo",
+                    now=attempt,
+                    family_id=100,
+                    family_repository="upstream/original",
+                    account="fresh",
+                ):
+                    pass
+            self.assertEqual(caught.exception.reason_code, "family_weekly_cap")
+            print(
+                "break duplicates: 14 unique runs plus 2 duplicates allowed once; "
+                "15 unique runs plus a duplicate still refused"
+            )
+
+    def test_break_missing_days_do_not_empty_the_week(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "audit.jsonl")
+            records = []
+            index = 0
+            for hour in range(8):
+                when = "2026-12-26T%02d:00:00Z" % (10 + hour)
+                records.append(
+                    self._record(
+                        when,
+                        repo_id=100,
+                        repository="acct-%d/repo" % index,
+                        family_id=100,
+                        family_repository="upstream/original",
+                        account="acct-%d" % index,
+                    )
+                )
+                index += 1
+            for hour in range(7):
+                when = "2026-12-31T%02d:00:00Z" % (10 + hour)
+                records.append(
+                    self._record(
+                        when,
+                        repo_id=100,
+                        repository="acct-%d/repo" % index,
+                        family_id=100,
+                        family_repository="upstream/original",
+                        account="acct-%d" % index,
+                    )
+                )
+                index += 1
+            self._write(store, records)
+            attempt = "2027-01-02T09:00:00Z"
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                with self._gate(store, attempt).slot(
+                    999,
+                    "fresh/repo",
+                    now=attempt,
+                    family_id=100,
+                    family_repository="upstream/original",
+                    account="fresh",
+                ):
+                    pass
+            self.assertEqual(caught.exception.reason_code, "family_weekly_cap")
+            print(
+                "break missing days: gap of 4 days kept all 15 runs in the "
+                "window and refused by family_weekly_cap"
+            )
+
+    def test_break_broken_or_truncated_chain_is_reported_not_skipped(self):
+        attempt = "2027-01-10T15:00:00Z"
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "truncated.jsonl")
+            self._write(store, self._family_records(14))
+            with open(store, "a", encoding="utf-8") as handle:
+                handle.write('{"time_utc": "2027-01-07T06:00:00Z"')
+            with open(store, encoding="utf-8") as handle:
+                before = handle.read()
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                with self._gate(store, attempt).slot(
+                    999,
+                    "fresh/repo",
+                    now=attempt,
+                    family_id=100,
+                    family_repository="upstream/original",
+                    account="fresh",
+                ):
+                    pass
+            self.assertIn("line 15", str(caught.exception))
+            self.assertIn("not valid JSON", str(caught.exception))
+            with open(store, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), before)
+            with self.assertRaises(free_run.FreeRunStoreError):
+                free_run.verify_free_run_stream(store)
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(free_summary.main(["--store", store]), 2)
+            self.assertIn("line 15", errors.getvalue())
+
+            store2 = os.path.join(folder, "broken.jsonl")
+            lines = self._write(store2, self._family_records(14))
+            row = json.loads(lines[6])
+            row["prev_hash"] = "f" * 64
+            row["hash"] = free_run._record_hash(row)
+            lines[6] = json.dumps(row, ensure_ascii=False)
+            with open(store2, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(lines) + "\n")
+            with open(store2, encoding="utf-8") as handle:
+                before2 = handle.read()
+            with self.assertRaises(free_run.FreeRunRefused) as broken:
+                with self._gate(store2, attempt).slot(
+                    999,
+                    "fresh/repo",
+                    now=attempt,
+                    family_id=100,
+                    family_repository="upstream/original",
+                    account="fresh",
+                ):
+                    pass
+            self.assertIn("line 7", str(broken.exception))
+            self.assertIn("does not link", str(broken.exception))
+            with open(store2, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), before2)
+            errors2 = io.StringIO()
+            with contextlib.redirect_stderr(errors2):
+                self.assertEqual(free_summary.main(["--store", store2]), 2)
+            self.assertIn("line 7", errors2.getvalue())
+            print(
+                "break broken chain: truncated line 15 and broken link line 7 "
+                "were refused and reported, no count lowered"
+            )
+
+    def test_break_future_and_no_date_records_are_refused_or_counted(self):
+        attempt = "2027-01-10T15:00:00Z"
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "future-time.jsonl")
+            valid = self._record(
+                "2027-01-04T00:00:00Z",
+                repo_id=1,
+                repository="acct-a/repo",
+                family_id=1,
+                family_repository="acct-a/repo",
+                account="acct-a",
+            )
+            future = self._record(
+                "2027-01-20T00:00:00Z",
+                repo_id=2,
+                repository="acct-b/repo",
+                family_id=2,
+                family_repository="acct-b/repo",
+                account="acct-b",
+            )
+            self._write(store, [valid, future])
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                with self._gate(store, attempt).slot(
+                    999,
+                    "fresh/repo",
+                    now=attempt,
+                    family_id=999,
+                    family_repository="fresh/repo",
+                    account="fresh",
+                ):
+                    pass
+            self.assertEqual(caught.exception.reason_code, "bad_record_time")
+            self.assertIn("future record", str(caught.exception))
+            self.assertIn("2027-01-20T00:00:00Z", str(caught.exception))
+            stream = free_run.verify_free_run_stream(store)
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 2)
+            self.assertIs(stream[-1]["refused"], True)
+            self.assertEqual(stream[-1]["reason_code"], "bad_record_time")
+
+            store2 = os.path.join(folder, "future-date.jsonl")
+            future_date_records = self._family_records(15)
+            for record in future_date_records:
+                record["date"] = "2099-01-01"
+            self._write(store2, future_date_records)
+            with self.assertRaises(free_run.FreeRunRefused) as future_date:
+                with self._gate(store2, attempt).slot(
+                    999,
+                    "fresh/repo",
+                    now=attempt,
+                    family_id=100,
+                    family_repository="upstream/original",
+                    account="fresh",
+                ):
+                    pass
+            self.assertEqual(future_date.exception.reason_code, "family_weekly_cap")
+
+            store3 = os.path.join(folder, "no-date.jsonl")
+            records = self._family_records(14)
+            no_date = dict(records[0])
+            no_date["date"] = ""
+            self._write(store3, records + [no_date])
+            with self.assertRaises(free_run.FreeRunRefused) as missing_date:
+                with self._gate(store3, attempt).slot(
+                    999,
+                    "fresh/repo",
+                    now=attempt,
+                    family_id=100,
+                    family_repository="upstream/original",
+                    account="fresh",
+                ):
+                    pass
+            self.assertIn("no valid date", str(missing_date.exception))
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(free_summary.main(["--store", store3]), 2)
+            self.assertIn("no valid date", errors.getvalue())
+            print(
+                "break future and no date: future time refused by bad_record_time; "
+                "future date still counted; no-date record refused and reported"
+            )
+
+    def test_break_refusal_marker_cannot_masquerade_as_allowed_and_summary_separates(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "real.jsonl")
+            moment = "2026-12-31T15:00:00Z"
+            gate = self._gate(store, moment)
+            for index in range(2):
+                with gate.slot(
+                    100 + index,
+                    "acme/repo-%d" % index,
+                    now=moment,
+                    family_id=100 + index,
+                    family_repository="acme/repo-%d" % index,
+                    account="acme",
+                    run_id="run-%d" % index,
+                ) as slot:
+                    slot.finish(COMMIT, "pass")
+            with self.assertRaises(free_run.FreeRunRefused):
+                with gate.slot(
+                    999,
+                    "acme/third",
+                    now=moment,
+                    family_id=999,
+                    family_repository="acme/third",
+                    account="acme",
+                    run_id="run-refused",
+                ):
+                    pass
+            stream = free_run.verify_free_run_stream(store)
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 2)
+            self.assertIs(stream[-1]["refused"], True)
+            expected = [
+                "2026-12-31: allowed=2; refused_by_reason=1 (account_daily_cap=1); accounts_over_3=0 (none)"
+            ]
+            self.assertEqual(free_summary.format_summary(stream), expected)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(free_summary.main(["--store", store]), 0)
+            self.assertEqual(output.getvalue().strip().splitlines(), expected)
+
+            with open(store, encoding="utf-8") as handle:
+                rows = [json.loads(line) for line in handle if line.strip()]
+            forged = dict(rows[-1])
+            forged.pop("refused", None)
+            forged.pop("reason_code", None)
+            forged["hash"] = free_run._record_hash(forged)
+            forged_store = os.path.join(folder, "forged.jsonl")
+            with open(forged_store, "w", encoding="utf-8") as handle:
+                for row in rows[:-1] + [forged]:
+                    handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                with self._gate(forged_store, moment).slot(
+                    999,
+                    "fresh/repo",
+                    now=moment,
+                    family_id=999,
+                    family_repository="fresh/repo",
+                    account="fresh",
+                ):
+                    pass
+            self.assertIn("line 3", str(caught.exception))
+            self.assertIn("bad allowed result", str(caught.exception))
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(free_summary.main(["--store", forged_store]), 2)
+            self.assertIn("line 3", errors.getvalue())
+            print(
+                "break refusal marker: real refusal reported separately; removed "
+                "marker rejected at line 3; summary refused it"
+            )
+
+
 class RecordAndRunTests(unittest.TestCase):
     def test_record_is_appended_in_minneapolis_time_with_utc_and_counter(self):
         with tempfile.TemporaryDirectory() as folder:

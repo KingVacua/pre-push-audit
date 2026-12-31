@@ -3830,3 +3830,23 @@ Guard: manual - `tests/test_free_owner_run.py` covers the midnight reset blocked
 Prevention (K-194): never guard a shared quota with a local calendar day alone. Count allowed records in a rolling window from the stored exact UTC timestamp and show Minneapolis time beside it, keep daily caps as well, append refusal lines with a marker and short reason code, and print a daily summary that counts allowed runs, refusals by reason and accounts over 3 refusals. Test the midnight reset, an old record outside the window, the no-report refusal path and the summary totals. Run `python3 -m unittest tests.test_free_owner_run` after changing the gate.
 
 Status: closed.
+
+## 2026-12-31 - free owner rolling caps could be gamed by duplicate, future, missing or forged record lines (K-195) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: the rolling weekly caps counted every allowed line without removing duplicates, ignored future UTC records because of the `when <= moment` filter, trusted any non-empty date string or skipped malformed date/time during refusal bookkeeping, and accepted a line with `result: refused` but no valid `refused: true` marker as an allowed run. A duplicate or future line could change a cap count, and a forged refusal marker could hide or add an allowed run.
+
+Cause (K-195): the cap and summary code treated the record stream as trusted input after checking only its hash chain and field presence. It did not fold duplicate run lines, reject future or undated records, or validate that an allowed or refused result matched its marker and commit. A strict hash chain stops accidental edits but it does not stop bad records that are written with a valid chain.
+
+Evidence: `_check_limits` looped over every record and dropped rows with `when > moment`; `_append_refusal` had `except ValueError: continue`; `verify_free_run_stream` accepted `result: refused` with no `refused` marker, and a summary on such a stream counted it as allowed. No break test covered midnight boundaries, duplicate ids, missing days, truncated lines, future or no-date records, or forged refusal markers.
+
+Fixed by: `_unique_allowed` folds records by `run_id` and run fields and keeps the later time when duplicates differ, so one run counts once and cannot slip out of the window. `verify_free_run_stream` now rejects missing or invalid dates, bad UTC times, unknown refusal reasons, forged or missing refusal markers, and allowed lines with a bad result or commit marker. `_check_limits` refuses a future UTC record with `bad_record_time` instead of dropping it, while an in-window UTC time still counts even with a future date label. `_append_refusal` no longer skips bad times. The summary derives each day from the exact UTC time, counts allowed runs once, and reports refused lines separately. All daily caps (10 / 2), weekly caps (15 / 6), timeouts and other workflows stay unchanged. `RollingWindowBreakTests` in `tests/test_free_owner_run.py` covers the midnight boundary, duplicate runs and run ids, a four-day gap, truncated and broken chain lines, future and no-date records, and refusal-marker forging.
+
+Did not work: keeping a simple seen set of the first record could let a duplicate with an older timestamp move out of the window; counting every line let duplicate writes inflate or distort caps; skipping `when > moment` let a future record disappear; accepting `result: refused` without the marker counted a refusal as allowed; catching bad times silently lowered the count.
+
+Guard: manual - `tests/test_free_owner_run.py::RollingWindowBreakTests` has seven break tests that print refusal or counted outcomes; no P rule was added.
+
+Prevention (K-195): treat the free run record stream as untrusted input on every read. Deduplicate allowed runs by run id and run fields, keep the later timestamp for conflicting duplicates, reject future UTC times and undated or malformed lines with explicit errors, validate the refusal marker against result and commit, and never skip a broken line or bad timestamp when counting. Test midnight boundaries, duplicates, missing days, truncated or broken chain lines, future and no-date records, and forged refusal markers after changing the gate.
+
+Status: closed.

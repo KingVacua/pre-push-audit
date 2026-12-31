@@ -105,6 +105,17 @@ _RECORD_FIELDS = (
     "hash",
 )
 _COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+_RECORD_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+REFUSAL_REASON_CODES = frozenset(
+    (
+        "family_24h",
+        "daily_cap",
+        "account_daily_cap",
+        "family_weekly_cap",
+        "account_weekly_cap",
+        "bad_record_time",
+    )
+)
 _RUN_LOCKS = {}
 _RUN_LOCKS_GUARD = threading.Lock()
 
@@ -416,8 +427,19 @@ def verify_free_run_stream(path):
                 raise FreeRunStoreError(
                     "record store line %d is missing %s" % (number, key)
                 )
+        date_text = record.get("date")
+        if not isinstance(date_text, str) or not _RECORD_DATE_RE.fullmatch(date_text.strip()):
+            raise FreeRunStoreError(
+                "record store line %d has no valid date" % number
+            )
+        try:
+            _record_time(record)
+        except (TypeError, ValueError) as error:
+            raise FreeRunStoreError(
+                "record store line %d has a bad UTC time" % number
+            ) from error
         refused = record.get("refused")
-        if refused not in (None, True):
+        if refused is not None and refused is not True:
             raise FreeRunStoreError(
                 "record store line %d has a bad refused marker" % number
             )
@@ -425,11 +447,28 @@ def verify_free_run_stream(path):
             reason = record.get("reason_code")
             if (
                 record.get("result") != "refused"
+                or record.get("commit") != NO_RUN_MARKER
                 or not isinstance(reason, str)
-                or not reason.strip()
+                or reason not in REFUSAL_REASON_CODES
             ):
                 raise FreeRunStoreError(
-                    "record store line %d has a bad refusal reason" % number
+                    "record store line %d has a bad refusal marker or reason" % number
+                )
+        else:
+            commit_text = record.get("commit")
+            if (
+                record.get("result") not in ("pass", "fail")
+                or "reason_code" in record
+                or (
+                    commit_text != NO_COMMIT_MARKER
+                    and not (
+                        isinstance(commit_text, str)
+                        and _COMMIT_RE.fullmatch(commit_text)
+                    )
+                )
+            ):
+                raise FreeRunStoreError(
+                    "record store line %d has a bad allowed result or commit" % number
                 )
         if record.get("prev_hash") != expected_prev:
             raise FreeRunStoreError(
@@ -524,7 +563,10 @@ def _record_time(record):
     text = str(record.get("time_utc") or "")
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
-    return dt.datetime.fromisoformat(text).astimezone(dt.timezone.utc)
+    moment = dt.datetime.fromisoformat(text)
+    if moment.tzinfo is None:
+        raise ValueError("UTC time has no timezone")
+    return moment.astimezone(dt.timezone.utc)
 
 
 def _record_account(record):
@@ -536,6 +578,71 @@ def _record_account(record):
         return repository.split("/", 1)[0].lower()
     return ""
 
+
+def _run_identity(record):
+    """Return one stable fallback key for a run."""
+    run_id = record.get("run_id")
+    if isinstance(run_id, str) and run_id.strip():
+        return ("run_id", run_id.strip())
+    return (
+        "record",
+        str(record.get("time_utc") or ""),
+        record.get("repo_id"),
+        str(record.get("repository") or "").lower(),
+        str(record.get("commit") or ""),
+        record.get("family_id", record.get("repo_id")),
+        _record_account(record),
+    )
+
+
+def _run_keys(record):
+    """Return all keys that can identify one run for duplicate checks."""
+    keys = [
+        (
+            "record",
+            str(record.get("time_utc") or ""),
+            record.get("repo_id"),
+            str(record.get("repository") or "").lower(),
+            str(record.get("commit") or ""),
+            record.get("family_id", record.get("repo_id")),
+            _record_account(record),
+        )
+    ]
+    run_id = record.get("run_id")
+    if isinstance(run_id, str) and run_id.strip():
+        keys.append(("run_id", run_id.strip()))
+    return keys
+
+
+def _unique_allowed(records):
+    """Return allowed records with duplicate runs kept once.
+
+    If duplicate lines for one run have different times, keep the later time
+    so a duplicate cannot move the run out of the window or shorten the wait.
+    """
+    chosen = []
+    key_to_index = {}
+    for record in records:
+        if record.get("refused") is True:
+            continue
+        keys = _run_keys(record)
+        matches = [key_to_index[key] for key in keys if key in key_to_index]
+        if not matches:
+            index = len(chosen)
+            chosen.append(record)
+            for key in keys:
+                key_to_index[key] = index
+            continue
+        index = matches[0]
+        existing = chosen[index]
+        try:
+            if _record_time(record) > _record_time(existing):
+                chosen[index] = record
+                for key in keys:
+                    key_to_index[key] = index
+        except (TypeError, ValueError):
+            pass
+    return chosen
 
 def _weekly_dropout_message(label, limit, target, oldest):
     drop = oldest + WEEK_WINDOW
@@ -560,17 +667,17 @@ def _append_refusal(
     reason_code,
 ):
     """Append one refusal line with a marker and a short reason code."""
-    allowed = [record for record in stream if not record.get("refused")]
+    allowed_lines = [
+        record for record in stream if record.get("refused") is not True
+    ]
+    allowed = _unique_allowed(allowed_lines)
     today = _local_date(moment)
     today_allowed = 0
     for record in allowed:
-        try:
-            when = _record_time(record)
-        except ValueError:
-            continue
+        when = _record_time(record)
         if _local_date(when) == today:
             today_allowed += 1
-    prev_hash = allowed[-1]["hash"] if allowed else GENESIS_HASH
+    prev_hash = allowed_lines[-1]["hash"] if allowed_lines else GENESIS_HASH
     record = {}
     record.update(product_protections.minneapolis_time(moment))
     record.update(
@@ -615,15 +722,20 @@ def _check_limits(
     family_name = str(family_repository or repository)
     account_name = str(account or repository.split("/", 1)[0]).strip()
     timed = []
-    for record in records:
-        if record.get("refused"):
-            continue
+    for record in _unique_allowed(records):
         try:
             when = _record_time(record)
-        except ValueError as error:
+        except (TypeError, ValueError) as error:
             raise FreeRunRefused(
                 "Refused: free run record store has a bad UTC time: %s" % error
             ) from error
+        if when > moment:
+            raise FreeRunRefused(
+                "Refused: free run record store has a future record at %s UTC; "
+                "the store cannot be trusted until that record is fixed."
+                % product_protections.utc_text(when),
+                reason_code="bad_record_time",
+            )
         timed.append((when, record))
     last_for_family = None
     for when, record in timed:
@@ -726,6 +838,7 @@ class _Reservation:
         family_id=None,
         family_repository=None,
         account=None,
+        run_id=None,
     ):
         self.store_path = store_path
         self.start_index = start_index
@@ -737,6 +850,7 @@ class _Reservation:
         self.family_id = repo_id if family_id is None else family_id
         self.family_repository = str(family_repository or repository)
         self.account = str(account or repository.split("/", 1)[0]).strip()
+        self.run_id = str(run_id).strip() if run_id is not None else ""
         self.record = None
 
     def finish(self, commit, result):
@@ -749,6 +863,7 @@ class _Reservation:
         if result not in ("pass", "fail"):
             raise FreeRunError("free run result must be 'pass' or 'fail'")
         records = _read_records(self.store_path)
+        unique_count = len(_unique_allowed(records))
         prev_hash = records[-1]["hash"] if records else GENESIS_HASH
         record = {}
         record.update(product_protections.minneapolis_time(self.moment))
@@ -762,11 +877,13 @@ class _Reservation:
                 "commit": commit_text,
                 "date": self.today,
                 "result": result,
-                "counter": len(records) + 1,
+                "counter": unique_count + 1,
                 "day_count": self.today_count + 1,
                 "prev_hash": prev_hash,
             }
         )
+        if self.run_id:
+            record["run_id"] = self.run_id
         record["hash"] = _record_hash(record)
         folder = os.path.dirname(os.path.abspath(self.store_path))
         os.makedirs(folder, exist_ok=True)
@@ -821,6 +938,7 @@ class FreeRunGate:
         family_id=None,
         family_repository=None,
         account=None,
+        run_id=None,
     ):
         """Hold an exclusive slot after the limits pass.
 
@@ -883,6 +1001,7 @@ class FreeRunGate:
                 family_id=family_id,
                 family_repository=family_name,
                 account=account_name,
+                run_id=run_id,
             )
             yield reservation
 

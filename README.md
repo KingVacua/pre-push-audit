@@ -116,12 +116,14 @@ and weekly caps.
 
 The weekly caps are rolling windows that do not reset at Minneapolis midnight.
 Each window uses the record timestamps: the exact UTC time and the Minneapolis
-time beside it. A record outside the window does not count. A refusal names
-the limit, the account or family, and the oldest run's drop-out time. A refusal
-writes no report. It appends a record line with the `refused` marker and a
-short reason code. The workflow commits that refusal line to `main` before the
-run fails. Run `python3 scripts/free_run_summary.py` to print one line per day
-with allowed runs, refusals by reason, and accounts over 3 refusals.
+time beside it. A record outside the window does not count. Duplicate lines
+for one run count once. A broken or truncated line, a missing date or a future
+UTC time is reported and refused, never skipped. A refusal names the limit,
+the account or family, and the oldest run's drop-out time. A refusal writes no
+report. It appends a record line with the `refused` marker and a short reason
+code. The workflow commits that refusal line to `main` before the run fails.
+Run `python3 scripts/free_run_summary.py` to print one line per day with
+allowed runs, refusals by reason, and accounts over 3 refusals.
 
 ## Break-glass
 
