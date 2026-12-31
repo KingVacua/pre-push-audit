@@ -244,12 +244,16 @@ class PrPreflightTest(unittest.TestCase):
         )
         self.assertEqual(code, 1, out + err)
         lines = [line for line in out.splitlines() if line.strip()]
-        self.assertEqual(len(lines), 1, out)
-        line = lines[0]
+        p60 = [line for line in lines if ": P60 " in line]
+        p118 = [line for line in lines if ": P118 " in line]
+        self.assertEqual(len(p60), 1, out)
+        self.assertEqual(len(p118), 1, out)
+        line = p60[0]
         self.assertTrue(line.startswith("KingVacua/Fixture#26: P60 "), line)
         self.assertIn(".github/workflows/live-watch.yml", line)
         self.assertIn("cannot parse workflow schedule", line)
         self.assertIn("bad step '0' in minute field", line)
+        self.assertIn("can never fire", p118[0])
         self.assertNotIn("Traceback", out + err)
 
     def test_clean_pr_exits_zero_and_reports_no_finding(self):
