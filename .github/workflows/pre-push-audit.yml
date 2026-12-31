@@ -65,6 +65,9 @@ jobs:
       - name: Check workflow timing guard
         run: python3 scripts/check_timing_failure_guard.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check free run cap numbers
+        run: python3 scripts/check_caps_drift.py . --repo-name KingVacua/pre-push-audit
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 

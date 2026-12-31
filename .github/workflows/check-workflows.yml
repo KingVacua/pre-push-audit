@@ -217,6 +217,9 @@ jobs:
       - name: Check doc commands
         run: python3 scripts/check_doc_commands.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check free run cap numbers
+        run: python3 scripts/check_caps_drift.py . --repo-name KingVacua/pre-push-audit
+
       - name: Check workflow YAML
         run: python3 scripts/check_workflow_yaml.py . --repo-name KingVacua/pre-push-audit
 

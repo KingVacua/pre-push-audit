@@ -68,6 +68,10 @@ All limits are in `config/free-owner-run.json`:
 | `wall_seconds` | 120 | Whole-run wall-clock limit. |
 | `step_seconds` | 60 | One clone or step limit. |
 
+The checker `python3 scripts/check_caps_drift.py . --repo-name KingVacua/pre-push-audit`
+compares every cap number in the current docs and in `tests/test_free_owner_run.py`
+with `config/free-owner-run.json` (rule P117, K-196).
+
 A repository over a size, file or tree limit stops with a plain `Refused:`
 line before it can burn the runner. A run that hangs stops at `wall_seconds`
 and writes the report with `Result: FAIL` and the time-limit cause. It still
