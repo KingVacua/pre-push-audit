@@ -125,6 +125,23 @@ def validate(data, contract_dir):
         for pattern in spec.get("protected") or []:
             if not isinstance(pattern, str) or pattern.startswith("/") or ".." in pattern.split("/"):
                 problems.append("repo %s: protected pattern %r must be relative" % (name, pattern))
+    excluded = data.get("excluded")
+    if excluded is not None:
+        if not isinstance(excluded, dict):
+            problems.append("`excluded` must be an object")
+        else:
+            for name, spec in excluded.items():
+                if not isinstance(name, str) or len(name.split("/")) != 2 or not all(name.split("/")):
+                    problems.append("excluded repo %s must be owner/name" % name)
+                if name in repos:
+                    problems.append("repo %s is in both `repos` and `excluded`" % name)
+                if not isinstance(spec, dict):
+                    problems.append("excluded repo %s must be an object" % name)
+                    continue
+                for field in ("reason", "follow_up"):
+                    value = spec.get(field)
+                    if not isinstance(value, str) or not value.strip():
+                        problems.append("excluded repo %s: field %s must be a non-empty string" % (name, field))
     return problems
 
 

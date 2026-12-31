@@ -8,7 +8,8 @@ repositories.
 
 GitHub is asked as well, without a token, for the public repositories of the
 same owner. A repository that GitHub shows and the contract does not list is a
-warning: it must be added to the contract before the checker covers it. A
+warning unless `contract/contract.json` records it in `excluded` with a reason
+and a follow-up note; an excluded repository gets one plain notice instead. A
 network error is a warning too, because the check itself does not need GitHub.
 
 Usage:
@@ -67,11 +68,37 @@ def public_repos(owner, opener=urllib.request.urlopen):
     )
 
 
-def warnings_for(repos, listed):
+def excluded_repos(path):
+    """The documented excluded repositories and their reason and follow-up note."""
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    excluded = data.get("excluded") if isinstance(data, dict) else None
+    if excluded is None:
+        return {}
+    if not isinstance(excluded, dict):
+        raise ValueError("%s has an `excluded` field that is not an object." % path)
+    out = {}
+    for name, spec in excluded.items():
+        if not isinstance(name, str) or not NAME.match(name):
+            raise ValueError("%s has an excluded name that is not `owner/name`: %r" % (path, name))
+        if not isinstance(spec, dict):
+            raise ValueError("%s exclusion %s must be an object." % (path, name))
+        for field in ("reason", "follow_up"):
+            value = spec.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("%s exclusion %s needs a non-empty `%s`." % (path, name, field))
+        out[name] = {"reason": spec["reason"], "follow_up": spec["follow_up"]}
+    return out
+
+
+def warnings_for(repos, listed, excluded=None):
     """What the checker must say about the difference between the two lists."""
     known, seen = set(repos), set(listed)
+    documented = set(excluded or {})
     out = []
     for name in sorted(seen - known):
+        if name in documented:
+            continue
         out.append(
             "`%s` is public on GitHub but not in the contract, so the checker does not cover "
             "it. Add it to contract/contract.json." % name
@@ -84,6 +111,18 @@ def warnings_for(repos, listed):
     return out
 
 
+def notices_for(listed, excluded):
+    """One plain notice for each documented exclusion GitHub still shows as public."""
+    out = []
+    for name in sorted(set(listed) & set(excluded or {})):
+        spec = excluded[name]
+        out.append(
+            "`%s` is excluded from the contract. Reason: %s Follow-up: %s"
+            % (name, spec["reason"], spec["follow_up"])
+        )
+    return out
+
+
 def main(argv=None, opener=urllib.request.urlopen):
     parser = argparse.ArgumentParser(description="List the repositories to check.")
     parser.add_argument("--contract", default=CONTRACT, help="path to contract.json")
@@ -91,6 +130,12 @@ def main(argv=None, opener=urllib.request.urlopen):
 
     try:
         repos = contract_repos(args.contract)
+        excluded = excluded_repos(args.contract)
+        overlap = sorted(set(repos) & set(excluded))
+        if overlap:
+            raise ValueError(
+                "%s lists %s in both `repos` and `excluded`." % (args.contract, ", ".join(overlap))
+            )
     except (OSError, ValueError) as error:
         print("::error::%s" % error, file=sys.stderr)
         return 2
@@ -108,7 +153,9 @@ def main(argv=None, opener=urllib.request.urlopen):
                 file=sys.stderr,
             )
             continue
-        for line in warnings_for(repos, listed):
+        for line in notices_for(listed, excluded):
+            print("::notice::%s" % line, file=sys.stderr)
+        for line in warnings_for(repos, listed, excluded):
             print("::warning::%s" % line, file=sys.stderr)
     return 0
 

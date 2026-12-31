@@ -51,6 +51,29 @@ written, by any tool. `my-device` and `vacua-inbox` protect `data/**` and
 `contract.py check` fails when a repo needs a file under its own protected
 paths, so this mistake cannot land.
 
+## Documented exclusions
+
+A public repository that is not ready for the checker can be listed under the
+top-level `excluded` object in `contract/contract.json` instead of `repos`.
+Each entry needs the repository `owner/name`, a `reason` that says why it is not
+covered, and a `follow_up` that says what must happen before it moves to
+`repos`:
+
+```json
+"excluded": {
+  "KingVacua/example": {
+    "reason": "Why covering it now is not safe or not cheap.",
+    "follow_up": "What to fix or decide, then remove this entry and add the repo to repos."
+  }
+}
+```
+
+`contract.py check` fails when an excluded entry has no reason or follow-up, or
+when a repository is in both `repos` and `excluded`. `scripts/repo_list.py`
+prints one notice for a documented exclusion instead of a warning, so the gap
+stays visible without making the workflow checker fail. Excluded repositories
+are not checked and get no needs; remove the entry when the follow-up is done.
+
 ## Add a repo
 
 1. Add its `owner/name` to `uptime/repos.txt`, so the audit clones it.

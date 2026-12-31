@@ -40,9 +40,12 @@ class ListTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.path = os.path.join(self.tmp.name, "contract.json")
 
-    def write(self, repos):
+    def write(self, repos, excluded=None):
+        data = {"schema_version": 1, "repos": repos}
+        if excluded is not None:
+            data["excluded"] = excluded
         with open(self.path, "w", encoding="utf-8") as handle:
-            json.dump({"schema_version": 1, "repos": repos}, handle)
+            json.dump(data, handle)
 
     def run_list(self, opener):
         out, err = io.StringIO(), io.StringIO()
@@ -63,6 +66,33 @@ class ListTest(unittest.TestCase):
         self.assertEqual(lines, ["a/A"])
         self.assertIn("::warning::", err)
         self.assertIn("c/C", err)
+
+    def test_a_documented_exclusion_is_a_notice_not_a_warning(self):
+        self.write(
+            {"a/A": {}},
+            {"c/C": {"reason": "no workflow files", "follow_up": "add a workflow then list it"}},
+        )
+        code, lines, err = self.run_list(answer(["a/A", "c/C"]))
+        self.assertEqual(code, 0)
+        self.assertEqual(lines, ["a/A"])
+        self.assertNotIn("::warning::", err)
+        self.assertIn("::notice::", err)
+        self.assertIn("no workflow files", err)
+        self.assertIn("add a workflow then list it", err)
+
+    def test_an_exclusion_needs_a_reason_and_a_follow_up(self):
+        self.write({"a/A": {}}, {"c/C": {"reason": "no workflow files"}})
+        code, lines, err = self.run_list(answer(["a/A", "c/C"]))
+        self.assertEqual(code, 2)
+        self.assertEqual(lines, [])
+        self.assertIn("follow_up", err)
+
+    def test_a_repo_cannot_be_listed_and_excluded(self):
+        self.write({"a/A": {}}, {"a/A": {"reason": "why", "follow_up": "when"}})
+        code, lines, err = self.run_list(answer(["a/A"]))
+        self.assertEqual(code, 2)
+        self.assertEqual(lines, [])
+        self.assertIn("both", err)
 
     def test_warns_about_a_contract_repo_github_does_not_show(self):
         self.write({"a/A": {}, "b/B": {}})
@@ -95,6 +125,15 @@ class ListTest(unittest.TestCase):
         self.assertEqual(len(repos), 18)
         self.assertIn("KingVacua/pre-push-audit", repos)
         self.assertIn("KingVacua/apollyon-core", repos)
+        excluded = repo_list.excluded_repos(SHIPPED)
+        self.assertEqual(
+            sorted(excluded),
+            ["KingVacua/kalshi-trading-bot", "KingVacua/perplexity-mcp-tools"],
+        )
+        for name, spec in excluded.items():
+            self.assertTrue(spec["reason"], name)
+            self.assertTrue(spec["follow_up"], name)
+            self.assertNotIn(name, repos)
 
 
 if __name__ == "__main__":
