@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Tests for the free owner audit path in scripts/free_owner_run.py."""
 
+import builtins
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -20,10 +23,22 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 NOW = "2026-12-31T15:00:00Z"
 
 
-def make_config(folder, daily_cap=10):
+def make_config(folder, daily_cap=10, **overrides):
     path = os.path.join(folder, "free-owner-run.json")
+    payload = {
+        "schema_version": 1,
+        "daily_cap": daily_cap,
+        "max_repo_kb": 102400,
+        "max_file_bytes": 1048576,
+        "max_total_bytes": 20971520,
+        "max_files": 5000,
+        "max_tree_depth": 32,
+        "wall_seconds": 120,
+        "step_seconds": 60,
+    }
+    payload.update(overrides)
     with open(path, "w", encoding="utf-8") as handle:
-        json.dump({"schema_version": 1, "daily_cap": daily_cap}, handle)
+        json.dump(payload, handle)
     return path
 
 
@@ -311,6 +326,304 @@ class RecordAndRunTests(unittest.TestCase):
             self.assertNotIn("SECRET_REPOSITORY_CODE", store_text)
             self.assertNotIn("never store this", store_text)
             self.assertEqual(protections.find_trade_secret_leaks(report), [])
+
+
+class SafetyHardeningTests(unittest.TestCase):
+    def _run(self, folder, checkout, metadata=None, head=None, **overrides):
+        config = make_config(folder, **overrides)
+        store = os.path.join(folder, "free-runs", "audit.jsonl")
+        out_dir = os.path.join(folder, "free-report")
+        seen = {}
+
+        def metadata_lookup(repo):
+            if metadata is not None:
+                return dict(metadata, full_name=repo)
+            return {"full_name": repo, "id": 808, "private": False, "default_branch": "main", "size": 10}
+
+        def head_lookup(repo, branch):
+            if head is not None:
+                return head
+            return COMMIT
+
+        def clone_func(repo, commit, room, clock, step_seconds):
+            seen["clone"] = True
+            return checkout
+
+        result, report_path, record = free_run.run_free_audit(
+            REPO,
+            store_path=store,
+            out_dir=out_dir,
+            config_path=config,
+            now=NOW,
+            run_id="run-safe",
+            metadata_lookup=metadata_lookup,
+            head_lookup=head_lookup,
+            clone_func=clone_func,
+        )
+        with open(report_path, encoding="utf-8") as handle:
+            report = handle.read()
+        return result, report, record, store, out_dir, seen
+
+    def _checkout(self, folder):
+        path = os.path.join(folder, "checkout")
+        os.makedirs(path)
+        return path
+
+    def test_repository_with_no_workflows_ends_with_result_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            with open(os.path.join(checkout, "README.md"), "w", encoding="utf-8") as handle:
+                handle.write("hello world\n")
+            result, report, record, _store, _out, _seen = self._run(folder, checkout)
+            self.assertIn("Result:", report)
+            self.assertIn(record["result"].upper(), report)
+            self.assertTrue(any(".github/workflows/" in item.get("where", "") for item in result["findings"]))
+
+    def test_empty_repository_ends_with_result_line_and_no_crash(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            config = make_config(folder)
+            store = os.path.join(folder, "free-runs", "audit.jsonl")
+            out_dir = os.path.join(folder, "free-report")
+
+            def metadata_lookup(repo):
+                return {"full_name": repo, "id": 809, "private": False, "default_branch": "main", "size": 0}
+
+            def empty_head(repo, branch):
+                raise free_run.FreeRunEmptyRepository("empty repository")
+
+            result, report_path, record = free_run.run_free_audit(
+                REPO,
+                store_path=store,
+                out_dir=out_dir,
+                config_path=config,
+                now=NOW,
+                run_id="run-empty",
+                metadata_lookup=metadata_lookup,
+                head_lookup=empty_head,
+            )
+            with open(report_path, encoding="utf-8") as handle:
+                report = handle.read()
+            self.assertIn("Result: PASS", report)
+            self.assertIn("no commits on its default branch", report)
+            self.assertIsNone(record)
+            self.assertEqual(result["mode"], "free-owner-empty")
+
+    def test_archived_repository_ends_with_result_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            with open(os.path.join(checkout, "README.md"), "w", encoding="utf-8") as handle:
+                handle.write("archived but readable\n")
+            result, report, record, _store, _out, _seen = self._run(
+                folder,
+                checkout,
+                metadata={"id": 810, "private": False, "default_branch": "main", "size": 1, "archived": True},
+            )
+            self.assertIn("Result:", report)
+            self.assertIn(record["result"].upper(), report)
+            self.assertIn("archived", report)
+            self.assertEqual(result["note"], "This repository is archived. The run checked the default branch head as it is.")
+
+    def test_huge_repository_is_refused_before_clone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            config = make_config(folder, max_repo_kb=10)
+            store = os.path.join(folder, "free-runs", "audit.jsonl")
+            out_dir = os.path.join(folder, "free-report")
+            called = []
+
+            def metadata_lookup(repo):
+                return {"full_name": repo, "id": 811, "private": False, "default_branch": "main", "size": 11}
+
+            def no_clone(*args, **kwargs):
+                called.append(True)
+                raise AssertionError("clone must not run for a huge repository")
+
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                free_run.run_free_audit(
+                    REPO,
+                    store_path=store,
+                    out_dir=out_dir,
+                    config_path=config,
+                    now=NOW,
+                    metadata_lookup=metadata_lookup,
+                    head_lookup=lambda repo, branch: COMMIT,
+                    clone_func=no_clone,
+                )
+            self.assertIn("Refused:", str(caught.exception))
+            self.assertIn("size limit", str(caught.exception))
+            self.assertEqual(called, [])
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "free-report.md")))
+
+    def test_very_large_single_file_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            with open(os.path.join(checkout, "big.txt"), "w", encoding="utf-8") as handle:
+                handle.write("x" * 64)
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                self._run(folder, checkout, max_file_bytes=16)
+            self.assertIn("Refused:", str(caught.exception))
+            self.assertIn("file size limit", str(caught.exception))
+            self.assertFalse(os.path.exists(os.path.join(folder, "free-report", "free-report.md")))
+
+    def test_deep_directory_tree_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            nested = os.path.join(checkout, "a", "b", "c", "d")
+            os.makedirs(nested)
+            with open(os.path.join(nested, "deep.txt"), "w", encoding="utf-8") as handle:
+                handle.write("deep\n")
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                self._run(folder, checkout, max_tree_depth=2)
+            self.assertIn("Refused:", str(caught.exception))
+            self.assertIn("deeper than the free run limit", str(caught.exception))
+
+    def test_symlink_outside_checkout_is_never_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            sentinel = os.path.join(folder, "outside-secret.txt")
+            with open(sentinel, "w", encoding="utf-8") as handle:
+                handle.write("TOP_SECRET_OUTSIDE_VALUE\n")
+            os.symlink(sentinel, os.path.join(checkout, "leak.txt"))
+            opened = []
+            real_open = builtins.open
+
+            def guarded_open(file, *args, **kwargs):
+                opened.append(os.path.realpath(os.fspath(file)))
+                return real_open(file, *args, **kwargs)
+
+            with mock.patch("builtins.open", side_effect=guarded_open):
+                result, report, record, _store, _out, _seen = self._run(folder, checkout)
+            self.assertNotIn(os.path.realpath(sentinel), opened)
+            self.assertNotIn("TOP_SECRET_OUTSIDE_VALUE", report)
+            self.assertIn("Result: FAIL", report)
+            self.assertEqual(record["result"], "fail")
+            self.assertTrue(
+                any(
+                    item.get("hostile") and "Symbolic link points outside the checkout" == item.get("title")
+                    for item in result["findings"]
+                )
+            )
+
+    def test_path_with_parent_reference_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            sentinel = os.path.join(folder, "outside.txt")
+            with open(sentinel, "w", encoding="utf-8") as handle:
+                handle.write("DO_NOT_READ\n")
+            self.assertIsNone(free_run._safe_child_path(checkout, "../outside.txt"))
+            self.assertIsNone(free_run._safe_child_path(checkout, "a/../../outside.txt"))
+            self.assertIsNone(free_run._safe_child_path(checkout, "/etc/passwd"))
+            os.symlink("../outside.txt", os.path.join(checkout, "escape.txt"))
+            result, report, _record, _store, _out, _seen = self._run(folder, checkout)
+            self.assertNotIn("DO_NOT_READ", report)
+            self.assertTrue(
+                any(
+                    item.get("hostile") and "Symbolic link points outside the checkout" == item.get("title")
+                    for item in result["findings"]
+                )
+            )
+
+    def test_broken_workflow_symlink_ends_with_result_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            workflows = os.path.join(checkout, ".github", "workflows")
+            os.makedirs(workflows)
+            os.symlink(os.path.join(folder, "missing.yml"), os.path.join(workflows, "ci.yml"))
+            result, report, record, _store, _out, _seen = self._run(folder, checkout)
+            self.assertIn("Result: FAIL", report)
+            self.assertIn("Workflow file is a broken symbolic link", report)
+            self.assertEqual(record["result"], "fail")
+
+    def test_binary_blob_named_like_workflow_ends_with_result_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            workflows = os.path.join(checkout, ".github", "workflows")
+            os.makedirs(workflows)
+            with open(os.path.join(workflows, "ci.yml"), "wb") as handle:
+                handle.write(b"\x89PNG\r\n\x1a\n\x00\xff\xfe binary blob")
+            result, report, record, _store, _out, _seen = self._run(folder, checkout)
+            self.assertIn("Result: FAIL", report)
+            self.assertIn("Workflow audit could not finish", report)
+            self.assertEqual(record["result"], "fail")
+
+    def test_hanging_run_stops_at_timeout_and_writes_honest_result(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            config = make_config(folder, wall_seconds=1, step_seconds=1)
+            store = os.path.join(folder, "free-runs", "audit.jsonl")
+            out_dir = os.path.join(folder, "free-report")
+            release = threading.Event()
+
+            def metadata_lookup(repo):
+                return {"full_name": repo, "id": 812, "private": False, "default_branch": "main", "size": 1}
+
+            def clone_func(repo, commit, room, clock, step_seconds):
+                return checkout
+
+            def hanging_analyze(*args, **kwargs):
+                release.wait(10)
+                return {"repository": REPO, "commit": COMMIT, "findings": []}
+
+            result, report_path, record = free_run.run_free_audit(
+                REPO,
+                store_path=store,
+                out_dir=out_dir,
+                config_path=config,
+                now=NOW,
+                run_id="run-timeout",
+                metadata_lookup=metadata_lookup,
+                head_lookup=lambda repo, branch: COMMIT,
+                clone_func=clone_func,
+                analyze_func=hanging_analyze,
+            )
+            release.set()
+            with open(report_path, encoding="utf-8") as handle:
+                report = handle.read()
+            self.assertIn("Result: FAIL", report)
+            self.assertIn("Run stopped at the time limit", report)
+            self.assertEqual(record["result"], "fail")
+            self.assertEqual(result["mode"], "free-owner-timeout")
+
+    def test_analysis_only_parses_files_and_never_runs_repo_code(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = self._checkout(folder)
+            marker = os.path.join(checkout, "EXECUTED_MARKER")
+            with open(os.path.join(checkout, "setup.py"), "w", encoding="utf-8") as handle:
+                handle.write("open(%r, 'w').write('ran')\n" % marker)
+            with open(os.path.join(checkout, "test_evil.py"), "w", encoding="utf-8") as handle:
+                handle.write("open(%r, 'w').write('ran')\n" % marker)
+            workflows = os.path.join(checkout, ".github", "workflows")
+            os.makedirs(workflows)
+            with open(os.path.join(workflows, "ci.yml"), "w", encoding="utf-8") as handle:
+                handle.write(
+                    "name: test\n"
+                    "on: push\n"
+                    "permissions: {}\n"
+                    "jobs:\n"
+                    "  test:\n"
+                    "    runs-on: ubuntu-latest\n"
+                    "    steps:\n"
+                    "      - run: python3 setup.py\n"
+                    "      - run: pytest\n"
+                )
+            failure = AssertionError("the free run must not start a subprocess")
+            with mock.patch.object(subprocess, "Popen", side_effect=failure), \
+                 mock.patch.object(subprocess, "run", side_effect=failure), \
+                 mock.patch.object(subprocess, "call", side_effect=failure), \
+                 mock.patch.object(subprocess, "check_call", side_effect=failure), \
+                 mock.patch.object(subprocess, "check_output", side_effect=failure), \
+                 mock.patch.object(os, "system", side_effect=failure):
+                result = free_run.analyze_free_checkout(
+                    REPO,
+                    COMMIT,
+                    checkout,
+                    date="2026-12-31",
+                    limits=free_run.DEFAULT_LIMITS,
+                )
+            self.assertFalse(os.path.exists(marker))
+            self.assertEqual(result["mode"], "free-owner-static")
+            self.assertTrue(all("source" in item for item in result["findings"]))
 
 
 if __name__ == "__main__":
