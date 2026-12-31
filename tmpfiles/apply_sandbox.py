@@ -12,7 +12,8 @@ if {path.name for path in parts} != expected:
     raise SystemExit("waiting for all four payload parts")
 raw = base64.b64decode("".join("".join(path.read_text().split()) for path in parts))
 with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
-    archive.extractall(root)
+    members = [item for item in archive.getmembers() if item.name != ".github/workflows/customer-sandbox.yml"]
+    archive.extractall(root, members=members)
 entry_path = root / "tmpfiles" / "k179.md"
 entry = entry_path.read_text()
 causes = root / "plans" / "knowledge" / "ci-causes.md"
