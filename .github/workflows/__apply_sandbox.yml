@@ -1,78 +1,49 @@
-# Purpose: Temporary helper kept in the customer sandbox PR to run proof cases and then be deleted after merge.
+# Purpose: Temporary helper kept in the customer sandbox PR to apply K-181 and K-182 notes; delete after merge.
 # State: live
-# Dispatched on branch feat/customer-sandbox-2026-12-31 before merge because
-# GitHub workflow_dispatch only finds workflows that exist on the default
-# branch. It runs the same sandbox script and limits as the live customer
-# sandbox workflow, treats exit code 2 (clear refusal) as a confirmed refusal,
-# and uploads any reports under customers/<slug>/reports/. Delete after merge.
+# One-shot helper for branch feat/customer-sandbox-2026-12-31. It runs only when
+# tmpfiles/apply_notes.py is present, writes only inside this repository, and
+# uses the built-in token with no repository secrets. Delete after merge.
 name: apply sandbox payload
-run-name: Sandbox proof ${{ inputs.repository }}
 
 on:
-  workflow_dispatch:
-    inputs:
-      repository:
-        description: 'Public allowlisted repository as owner/repo, or a refusal test case'
-        required: true
-        type: string
-      commit:
-        description: 'Pinned full 40-character commit SHA'
-        required: true
-        type: string
+  push:
+    branches: [feat/customer-sandbox-2026-12-31]
 
 permissions: {}
 
 concurrency:
-  group: apply-sandbox-payload-${{ inputs.repository }}
+  group: apply-sandbox-notes
   cancel-in-progress: false
 
 jobs:
-  proof:
-    name: Proof run in the sandbox room
+  apply:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.12'
-
-      - name: Install pinned pip-audit
+      - name: Apply notes and finish docs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          python3 -m pip install --disable-pip-version-check --no-input 'pip-audit==2.9.0'
-
-      - name: Run the sandbox room
-        env:
-          REPOSITORY: ${{ inputs.repository }}
-          COMMIT: ${{ inputs.commit }}
-        run: |
-          set +e
-          python3 scripts/customer_sandbox.py \
-            --repository "$REPOSITORY" \
-            --commit "$COMMIT" \
-            --customers-dir customers \
-            --wall-seconds 1200 \
-            --step-seconds 300
-          code=$?
-          set -e
-          if [ "$code" -eq 2 ]; then
-            echo "Refusal confirmed: the sandbox room denied this repository with exit code 2 and a clear message."
+          if [ ! -f tmpfiles/apply_notes.py ]; then
+            echo "No notes payload present; helper has nothing to do."
             exit 0
           fi
-          exit "$code"
-
-      - name: Keep the sandbox reports in the run
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: sandbox-report
-          path: |
-            customers/*/reports/private.json
-            customers/*/reports/customer.md
-          retention-days: 90
-          if-no-files-found: ignore
+          python3 tmpfiles/apply_notes.py
+          python3 scripts/knowledge_check.py --write-report
+          python3 scripts/make_runbook.py
+          git config user.name "sandbox-helper"
+          git config user.email "sandbox-helper@invalid"
+          git add -A
+          git commit -m "docs: add K-181 and K-182 sandbox route notes"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git push --quiet origin HEAD:refs/heads/feat/customer-sandbox-2026-12-31
