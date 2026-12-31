@@ -1,0 +1,11 @@
+name: missing needs job
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  test:
+    needs: nope
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi

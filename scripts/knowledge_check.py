@@ -152,6 +152,7 @@ RULE_SCRIPT_DEFAULTS = {
     114: "check_timing_failure_guard",
     116: "check_scheduled_dispatch",
     117: "check_caps_drift",
+    118: "check_workflow_liveness",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.

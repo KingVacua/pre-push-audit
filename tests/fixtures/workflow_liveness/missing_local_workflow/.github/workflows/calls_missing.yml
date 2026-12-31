@@ -1,0 +1,6 @@
+name: calls a missing workflow
+on:
+  push:
+jobs:
+  call:
+    uses: ./.github/workflows/missing.yml

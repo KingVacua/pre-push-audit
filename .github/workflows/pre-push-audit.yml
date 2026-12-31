@@ -68,6 +68,9 @@ jobs:
       - name: Check free run cap numbers
         run: python3 scripts/check_caps_drift.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check workflow liveness
+        run: python3 scripts/check_workflow_liveness.py . --repo-name KingVacua/pre-push-audit --check
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 

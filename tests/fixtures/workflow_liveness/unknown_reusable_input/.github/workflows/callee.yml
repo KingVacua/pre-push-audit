@@ -1,0 +1,12 @@
+name: callee with one input
+on:
+  workflow_call:
+    inputs:
+      name:
+        required: false
+        type: string
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
