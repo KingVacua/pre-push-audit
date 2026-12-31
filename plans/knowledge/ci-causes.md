@@ -3689,3 +3689,24 @@ Guard: manual - `tests/test_product_protections.py` checks Minneapolis and UTC t
 Prevention (K-187): keep the report body hash and customer-only notice on both reports, and keep the audit trail append-only with one JSON line per event, Minneapolis time followed by exact UTC, and `prev_hash` plus `hash` on every line. Verify an existing trail before appending and fail loud on a broken line. Run `python3 -m unittest discover -s tests -p 'test_product_protections.py'` after changing report writing, audit fields or the artifact upload path.
 
 Status: closed.
+
+## 2026-12-31 - front-only test failed on watermark run id digits (K-188) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: PR #327 failed its `pre-push audit` job in `tests.test_customer_sandbox.FrontOnlyTests.test_report_with_ten_findings_prints_only_two`: `AssertionError: '10' unexpectedly found in '# Sandbox report ...'`.
+
+Cause (K-188): the old front-only test asserted `"10" not in customer` on the whole `customer.md` file. K-186 added a watermark with the CI run id; run id `52910765539` contains `10`, so the legitimate marker broke the test. The local run used `run_id="local"` and hid the failure.
+
+Evidence: failed run 52910765539 job 163807390700 step "Run audit gates" ended with `FAIL: test_report_with_ten_findings_prints_only_two ... AssertionError: '10' unexpectedly found`; the same test passed locally without `GITHUB_RUN_ID`.
+
+Fixed by: the test now verifies the customer watermark with `verify_customer_watermark`, then checks `"10" not in body` only on the report body before the marker. The check that the front shows only two findings and no issue count stays in place.
+
+Did not work: removing run id or changing the marker to hide CI run ids would violate the watermark requirement; skipping the test or dropping the no-count check would weaken a check.
+
+Guard: manual - `tests/test_customer_sandbox.py` checks the body before the watermark and `tests/test_product_protections.py` checks watermark fields and tamper detection; no P rule was added.
+
+Prevention (K-188): an old substring test on a whole report must be checked against the report body before the watermark, and the watermark must be verified separately. Run the affected sandbox tests with a CI-like `GITHUB_RUN_ID` set, for example `GITHUB_RUN_ID=52910765539 python3 -m unittest discover -s tests -p 'test_customer_sandbox.py'`, after changing report output or markers. Never remove run id, UTC time or hash from a report to satisfy a substring test.
+
+Status: closed.
+

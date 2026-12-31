@@ -13,6 +13,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import customer_sandbox as sandbox  # noqa: E402
+import product_protections as protections  # noqa: E402
 
 REPO = "acme/widgets"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -79,7 +80,10 @@ class FrontOnlyTests(unittest.TestCase):
             with open(private_path, encoding="utf-8") as handle:
                 private = json.load(handle)
         self.assertEqual(customer.count("- Where it starts:"), 2)
-        self.assertNotIn("10", customer)
+        marker = protections.verify_customer_watermark(customer)
+        self.assertEqual(marker["customer_slug"], "acme-widgets")
+        body = customer.split("\n\n---\nCustomer:", 1)[0]
+        self.assertNotIn("10", body)
         self.assertEqual(len(private["findings"]), 10)
 
     def test_select_front_keeps_heaviest_first(self):
