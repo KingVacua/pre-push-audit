@@ -1,0 +1,71 @@
+# Purpose: Run one public repository in the customer code sandbox room and upload its private map and customer front report.
+# State: live
+# Manual only. Inputs: repository (owner/repo) and commit (full 40-character SHA).
+# The room refuses private repositories and repositories not in
+# config/customer-sandbox-allowlist.json. It shows the room starting, clones at
+# the pinned commit into a temp folder with no write token, runs the ordered
+# checks and fixed scenarios, and writes reports under customers/<slug>/reports/.
+name: customer sandbox
+
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: 'Public allowlisted repository as owner/repo'
+        required: true
+        type: string
+      commit:
+        description: 'Pinned full 40-character commit SHA'
+        required: true
+        type: string
+
+permissions: {}
+
+# One room run per ref at a time; a waiting run is not cancelled.
+concurrency:
+  group: customer-sandbox-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sandbox:
+    name: Run one public repository in the sandbox room
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read   # read this repository's scripts and allowlist in the checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned pip-audit
+        run: |
+          set -Eeuo pipefail
+          python3 -m pip install --disable-pip-version-check --no-input 'pip-audit==2.9.0'
+
+      - name: Run the sandbox room
+        env:
+          REPOSITORY: ${{ inputs.repository }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/customer_sandbox.py \
+            --repository "$REPOSITORY" \
+            --commit "$COMMIT" \
+            --customers-dir customers \
+            --wall-seconds 1200 \
+            --step-seconds 300
+
+      - name: Keep the sandbox reports in the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sandbox-report
+          path: |
+            customers/*/reports/private.json
+            customers/*/reports/customer.md
+          retention-days: 90
+          if-no-files-found: error

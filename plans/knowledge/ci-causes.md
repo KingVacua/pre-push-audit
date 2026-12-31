@@ -3510,3 +3510,83 @@ Prevention (K-178): when `scripts/repo_list.py` warns about a public repository 
 Guard: manual - `scripts/repo_list.py` reads the documented `excluded` map from `contract/contract.json`; `contract.py check` rejects a missing reason or follow-up, and `tests/test_repo_list.py` and `tests/test_contract.py` lock the notice and validation. System check: no automated guard beyond the contract validation and tests; the two excluded repositories stay visible in the contract with their follow-up notes.
 
 Status: closed.
+
+## 2026-12-31 - customer code sandbox could leak the full map or stop on a hang (K-179) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: the repository had a customer scan report, but no room that cloned a public repository at a pinned commit, ran the workflow audit, pip-audit and a Python build and test attempt in order under fixed limits, and kept a full private map while showing only the report front. A hanging step or a full list of findings had no rule to stop it.
+
+Cause (K-179): the sandbox spec in services/sandbox.md and the report policy in services/report-policy.md were written for the next piece but not yet built. There was no fixed scenario script, no time limit inside the runner, and no tested split between private JSON and customer Markdown.
+
+Evidence: before this change there was no `scripts/customer_sandbox.py`, no `.github/workflows/customer-sandbox.yml` and no `tests/test_customer_sandbox.py`. The new tests cover a report with ten findings that prints only two and omits the count, and a hanging install step recorded as `hangs past the limit` while the build still runs.
+
+Fixed by: added `scripts/customer_sandbox.py`, `.github/workflows/customer-sandbox.yml`, `docs/customer-sandbox.md` and `tests/test_customer_sandbox.py`. The script clones at a pinned 40-character commit in a temp folder with no write token, runs inventory, the existing workflow audit, pip-audit when a Python requirements file exists, a Python-only build and test attempt, and the fixed ten-scenario list. A step that hits its 5-minute limit is recorded as `hangs past the limit` and later checks continue. The private JSON keeps all findings and scenarios; `customer.md` prints at most two heaviest items with where each starts, why it costs time and what to deal with first, and no full count. Added the manual-only workflow to `.github/workflow-state-exemptions.txt`; no other workflow and no existing check was changed.
+
+Did not work: showing every finding would leak the full rabbit hole and invite self-fix; letting a step run without a limit would stop later checks; skipping non-Python projects in silence would hide the missing build and test result.
+
+Guard: manual - `tests/test_customer_sandbox.py` locks the front-only rule, the hang-as-finding rule, input validation, out-of-scope reporting and the fixed scenario list; no P rule was added.
+
+Prevention (K-179): keep the front-only rule in `render_customer_markdown` and the hang-as-finding rule in `timeout_finding` and the ordered step wrappers. Run `python3 -m unittest discover -s tests -p 'test_customer_sandbox.py'` and `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26` after changing the sandbox script or workflow. Never add a full issue count or more than two items to `customer.md`, never let a hanging step stop later checks, and keep the scenario list fixed in the script rather than ad hoc.
+
+Status: closed.
+
+## 2026-12-31 - helper workflow token could not push workflow files (K-180) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: the helper workflow committed the sandbox tree on branch `feat/customer-sandbox-2026-12-31`, then `git push` failed with `refusing to allow a GitHub App to create or update workflow .github/workflows/customer-sandbox.yml without workflows permission`.
+
+Cause (K-180): the helper ran with the built-in `GITHUB_TOKEN`, which is a GitHub App token. The job asked for `contents: write`, but the token still lacked the `workflows` permission. Its commit changed `.github/workflows/customer-sandbox.yml`, so GitHub refused the push even though every non-workflow file was correct.
+
+Evidence: run 52884536587, job 163721226660, step `Decode payload and finish docs`, commit `44647c9a`. The log shows local commit `7261ed3` written, then `! [remote rejected] HEAD -> feat/customer-sandbox-2026-12-31 (refusing to allow a GitHub App to create or update workflow .github/workflows/customer-sandbox.yml without workflows permission)`; branch tip stayed `44647c9a`.
+
+Fixed by: the helper skips `.github/workflows/` files and writes only scripts, tests, docs, knowledge notes and generated reports. Workflow files move through the pull request API, which has workflow permission. The helper stays in the PR with pinned actions, top-level empty permissions, job `contents: write`, no secrets and writes only inside this repository; after the payload it becomes a documented no-op ready to delete after merge.
+
+Did not work: adding `contents: write` did not grant `workflows` permission. Deleting the helper workflow in the same push did not help because the same push still added another workflow file. Retrying the push with the same token failed the same way.
+
+Guard: manual - no P rule was added; the PR review shows workflow files moved through the pull request API, and the helper workflow stays pinned, least-privilege and inside this repository.
+
+Prevention (K-180): do not make an Actions helper workflow push workflow YAML with the built-in `GITHUB_TOKEN`. A helper may move non-workflow files with `contents: write`, but workflow files need a token with `workflows` permission or the pull request API. Keep a helper small, pinned, least-privilege and inside this repository, and delete it after merge. Run `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26` after changing helper or sandbox workflows.
+
+Status: closed.
+
+## 2026-12-31 - manual sandbox workflow could not be dispatched before merge (K-181) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: after opening PR #325, `workflow_dispatch` for `customer-sandbox.yml` on branch `feat/customer-sandbox-2026-12-31` failed with `Workflow 'customer-sandbox.yml' not found in repository 'KingVacua/pre-push-audit', or you don't have access.` even though the file existed on the branch.
+
+Cause (K-181): GitHub resolves workflow dispatch lookup from the default branch. The new workflow file existed only on the pull request branch, so it was not registered for manual dispatch before merge.
+
+Evidence: three dispatch calls after PR #325 opened (branch head 77cedc5c) all returned that error; branch file `.github/workflows/customer-sandbox.yml` existed. The existing default-branch workflow `.github/workflows/__apply_sandbox.yml` accepted dispatch on the same branch.
+
+Fixed by: running the three proof cases through the existing helper workflow `.github/workflows/__apply_sandbox.yml` on branch head 8699437d, with the same `scripts/customer_sandbox.py`, `--customers-dir customers`, 1200-second wall and 300-second step limits. The helper treats exit code 2 as a confirmed refusal, runs all three cases green, and uploads reports. Production `customer-sandbox.yml` stays manual only and will be dispatchable on main after merge. The helper becomes a no-op ready to delete.
+
+Did not work: dispatching new filename `customer-sandbox.yml` on the branch; listing repository workflows does not make a branch-only workflow dispatchable. Dispatching a numeric workflow id for the new file failed before the workflow registered.
+
+Guard: manual - no P rule was added; PR review checks the proof runs and K-181; the sandbox workflow stays manual only; after merge dispatch it on main.
+
+Prevention (K-181): do not rely on workflow_dispatch for a brand-new workflow before it is on the default branch. For pre-merge proof, dispatch an existing default-branch helper workflow on the branch with the same script and flags, then remove the helper after merge; document the proof links on the PR.
+
+Status: closed.
+
+## 2026-12-31 - shared proof concurrency group cancelled one queued refusal run (K-182) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: three simultaneous workflow_dispatch proof runs used the same concurrency group `apply-sandbox-payload`; two ran, one was cancelled. GitHub keeps only one running and one pending run per group, and a new pending run cancels the older pending one even with `cancel-in-progress: false`.
+
+Cause (K-182): the helper workflow used one shared concurrency group while proof jobs were dispatched at the same time for different repositories.
+
+Evidence: run 52888487755 was cancelled, runs 52888487567 and 52888487609 succeeded after three dispatches at 02:43:57Z; branch workflow `__apply_sandbox.yml` had `group: apply-sandbox-payload`.
+
+Fixed by: adding `run-name: Sandbox proof ${{ inputs.repository }}` and grouping concurrency by `apply-sandbox-payload-${{ inputs.repository }}` in the temporary helper; reran all three proof cases as runs 52888985013, 52888985100 and 52888985170, all success. Production `customer-sandbox.yml` uses `customer-sandbox-${{ github.ref }}` with cancel-in-progress false because one room per ref is intended.
+
+Did not work: `cancel-in-progress: false` alone did not prevent GitHub from cancelling an older pending run in the same group.
+
+Guard: manual - no P rule was added; PR review checks concurrency groups; the production workflow keeps one ref group, and the helper used a per-repository group.
+
+Prevention (K-182): give separately dispatched proof or matrix jobs distinct concurrency groups by input or repository; remember cancel-in-progress false still allows only one pending run per group. Dispatch sequentially when sharing a group, and check run conclusions before citing proof.
+
+Status: closed.

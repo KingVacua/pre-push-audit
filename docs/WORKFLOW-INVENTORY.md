@@ -44,9 +44,9 @@ Evidence:
 No contract entry or checker rule names any workflow file by exact filename;
 checker rules scan `.github/workflows/` as a directory. The only current
 exception list that names workflow files is
-`.github/workflow-state-exemptions.txt`, which names the three manual-only
+`.github/workflow-state-exemptions.txt`, which names the four manual-only
 customer jobs (`customer-scan.yml`, `customer-monthly.yml`,
-`customer-onboard.yml`). `.github/workflow-name-allowlist.txt` has no entries
+`customer-onboard.yml`, `customer-sandbox.yml`). `.github/workflow-name-allowlist.txt` has no entries
 today because no current filename needs a P56 exception.
 
 ## Group (a): live jobs that must stay
@@ -62,6 +62,7 @@ and why it stays.
 | `customer-monthly.yml` | Manual scan of every real customer folder, writes monthly reports, updates customer READMEs and commits. | never (manual) | `.github/workflow-state-exemptions.txt`, `reports/samples/OWN-HOUSE.md` | Live manual monthly report button; exempt from P25 because manual-only. |
 | `customer-onboard.yml` | Manual onboarding of one repository: folder, state, first report and new-customer issue. | 2026-12-16 12:05 | `.github/workflow-state-exemptions.txt`, `docs/OPERATIONS.md`, `tests/test_customer_intake.py`, `tests/test_new_customer_issue.py` | Live manual onboarding button; exempt from P25 because manual-only. |
 | `customer-scan.yml` | Manual scan of one public customer repository; report-only artifact or report-and-commit mode. | 2026-12-16 09:27 | `.github/workflow-state-exemptions.txt`, `reports/samples/OWN-HOUSE.md` | Live manual scan button; exempt from P25 because manual-only. |
+| `customer-sandbox.yml` | Manual customer code sandbox room for one public repository at a pinned commit; ordered checks, fixed scenarios and two reports as an artifact. | never (manual) | `.github/workflow-state-exemptions.txt`, `docs/customer-sandbox.md`, `scripts/customer_sandbox.py`, `tests/test_customer_sandbox.py` | Live manual sandbox button; exempt from P25 because manual-only. |
 | `customer-trial.yml` | Monthly customer scan trial for outside and own repositories; fails when a High or Medium finding worsens over the accepted baseline. | 2026-12-19 01:24 | `docs/OPERATIONS.md`, `status/ecosystem-report.json`, `status/health-report.json`, `status/health.json` | Live monthly regression check. |
 | `customers-watch.yml` | Day-1 monthly report for every active customer, with previous-month comparison and mail text, committed to main. | 2026-12-19 01:24 | `README.md`, `docs/OPERATIONS.md`, `docs/RUNBOOK.md`, `docs/SERVICE-RUNBOOK.md`, `plans/knowledge/ci-causes.md`, `scripts/operations_check.py`, `status/ecosystem-report.json`, `status/health-report.json`, `status/health.json`, `tests/test_customers_watch.py`, `tests/test_operations.py` | Live monthly customer reporting job. |
 | `ecosystem-report.yml` | Tuesday weekly report of newest main runs, failed runs, P24/P25 findings, Dependabot PRs and late schedules; opens issues for repeat failures. | 2026-12-19 01:24 | `docs/OPERATIONS.md`, `status/ecosystem-report.json`, `status/health-report.json`, `status/health.json` | Live weekly cross-repo report and issue job. |

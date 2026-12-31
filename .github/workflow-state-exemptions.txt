@@ -6,3 +6,4 @@
 .github/workflows/customer-scan.yml | manual-only customer report button; it has no schedule or push trigger by design.
 .github/workflows/customer-monthly.yml | manual-only monthly customer report button; it has no schedule or push trigger by design.
 .github/workflows/customer-onboard.yml | manual-only customer onboarding button; it has no schedule or push trigger by design.
+.github/workflows/customer-sandbox.yml | manual-only customer sandbox button; it has no schedule or push trigger by design.

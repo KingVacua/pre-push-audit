@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "about": "Public repositories approved for the customer code sandbox room. Private repositories are refused.",
+  "repositories": [
+    "KingVacua/apollyon-core"
+  ]
+}
