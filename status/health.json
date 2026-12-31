@@ -1,29 +1,59 @@
 {
   "schema_version": 1,
   "repo": "KingVacua/pre-push-audit",
-  "changed_at": "2026-12-31T08:33:15Z",
-  "maintenance": true,
+  "changed_at": "2026-12-31T09:13:21Z",
+  "maintenance": false,
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
   "repos": [
     {
       "repo": "KingVacua/pre-push-audit",
-      "checked_at": "2026-12-31T08:33:15Z",
-      "window_local": "02:00-03:00",
-      "window_tz": "America/Chicago",
-      "window_utc": "08:00-09:00 UTC",
-      "maintenance": true,
-      "newest": null,
+      "newest": {
+        "workflow": "self-check",
+        "sha": "96cf595",
+        "conclusion": "in_progress",
+        "started_at": "2026-12-31T09:12:35Z"
+      },
       "late": [],
-      "failed": [],
-      "healed": [],
+      "failed": [
+        {
+          "workflow": "pr preflight",
+          "run_id": 52933017291,
+          "conclusion": "failure"
+        },
+        {
+          "workflow": "schedule health",
+          "run_id": 52853160709,
+          "conclusion": "failure"
+        }
+      ],
+      "healed": [
+        {
+          "workflow": "pr preflight",
+          "action": "rerun",
+          "run_id": 52933017291
+        }
+      ],
       "skipped": [
         {
           "workflow": "-",
-          "reason": "maintenance window: status only"
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
         }
-      ]
+      ],
+      "checked_at": "2026-12-31T09:13:21Z",
+      "window_local": "02:00-03:00",
+      "window_tz": "America/Chicago",
+      "window_utc": "08:00-09:00 UTC",
+      "maintenance": false
     }
   ]
 }
