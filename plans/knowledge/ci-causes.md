@@ -3810,3 +3810,23 @@ Guard: manual - `tests/test_free_owner_run.py` covers fork after upstream refuse
 Prevention (K-193): never key a shared quota on a fork-local or mutable value. Resolve the upstream family through the fork parent chain and store the family id on every record, including records with no commit, and keep a separate cap per account as well as the total daily cap. Test both fork orderings, a renamed fork chain, a different account, the refusal path with no report or record, and the empty-repository record. Run `python3 -m unittest tests.test_free_owner_run` after changing the gate.
 
 Status: closed.
+
+## 2026-12-31 - free owner daily caps reset at Minneapolis midnight (K-194) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: the free owner run counted only allowed runs in the current Minneapolis day, so a family or account at a daily cap could wait for 00:01 and get fresh runs. Gate refusals were not written to the record stream, so repeated farming attempts were invisible in `free-runs/audit.jsonl`.
+
+Cause (K-194): the gate used only `daily_cap` and `account_daily_cap`, both keyed on the Minneapolis calendar date. A local-midnight reset makes a day cap easy to refill at 00:01. The gate raised `FreeRunRefused` without recording the attempt, so no record showed who was refused or why. A cap that resets at midnight and a refusal path that leaves no trace cannot show or stop a farming pattern.
+
+Evidence: before this change `scripts/free_owner_run.py` had no `family_weekly_cap` or `account_weekly_cap`; `_check_limits` counted only `_local_date(when) == today`; `FreeRunGate.slot` raised without appending a record; and no summary script read refusal lines. PR #331 added the fork family and per-account daily cap but kept the midnight reset.
+
+Fixed by: added `family_weekly_cap`: 15 and `account_weekly_cap`: 6 to `config/free-owner-run.json`, separate from the daily caps. `_check_limits` now counts allowed records whose exact UTC timestamp is inside the rolling 7-day window ending now (with the Minneapolis time beside it). A weekly refusal names the limit, the account or family, and when the oldest run in the window drops out. Gate refusals append a record line with `refused: true`, `result: refused`, `commit: not-run` and a short `reason_code` (`family_24h`, `daily_cap`, `account_daily_cap`, `family_weekly_cap`, `account_weekly_cap`) without writing a report. `verify_free_run_stream` verifies all lines while `verify_free_run_store` still returns allowed records only. Added `scripts/free_run_summary.py` for one line per Minneapolis day with allowed runs, refusals by reason and accounts over 3 refusals. The free owner workflow now commits the refusal line before failing. Existing checks and limits stay in force.
+
+Did not work: keeping only the daily caps lets a 00:01 refill happen; counting all records including refusals would let a refusal consume a quota slot; using only the Minneapolis date string cannot make a rolling 7-day window; hiding refusals leaves no way to spot farming in the record stream.
+
+Guard: manual - `tests/test_free_owner_run.py` covers the midnight reset blocked by the account weekly cap, the family weekly cap with its drop-out time, a run 7 days and 1 minute old not counting, a refusal with no report and a refused marker, and the summary counts matching the record file; no P rule was added.
+
+Prevention (K-194): never guard a shared quota with a local calendar day alone. Count allowed records in a rolling window from the stored exact UTC timestamp and show Minneapolis time beside it, keep daily caps as well, append refusal lines with a marker and short reason code, and print a daily summary that counts allowed runs, refusals by reason and accounts over 3 refusals. Test the midnight reset, an old record outside the window, the no-report refusal path and the summary totals. Run `python3 -m unittest tests.test_free_owner_run` after changing the gate.
+
+Status: closed.

@@ -87,6 +87,8 @@ All limits live in `config/free-owner-run.json`:
 
 - `daily_cap`: 10 free runs per Minneapolis day.
 - `account_daily_cap`: 2 free runs per GitHub account per Minneapolis day.
+- `family_weekly_cap`: 15 allowed free runs per repository family in any rolling 7-day window ending now.
+- `account_weekly_cap`: 6 allowed free runs per GitHub account in any rolling 7-day window ending now.
 - `max_repo_kb`: 102400 KB (100 MiB) repository size from GitHub metadata.
 - `max_file_bytes`: 1048576 bytes (1 MiB) for any one file.
 - `max_total_bytes`: 20971520 bytes (20 MiB) for all files in the checkout.
@@ -109,9 +111,17 @@ of the upstream repository, not by the fork name. A fork run that is allowed
 says in its report that the run counted against the upstream repository. The
 per-account cap stops one account from using the day on many repositories. The
 10-run daily cap still applies to all accounts together. An empty repository
-writes a record line with the `no-commit` marker, so it counts toward both
-daily caps. A request over any limit is refused with a plain `Refused:` line,
-writes no report and adds no record.
+writes a record line with the `no-commit` marker, so it counts toward the daily
+and weekly caps.
+
+The weekly caps are rolling windows that do not reset at Minneapolis midnight.
+Each window uses the record timestamps: the exact UTC time and the Minneapolis
+time beside it. A record outside the window does not count. A refusal names
+the limit, the account or family, and the oldest run's drop-out time. A refusal
+writes no report. It appends a record line with the `refused` marker and a
+short reason code. The workflow commits that refusal line to `main` before the
+run fails. Run `python3 scripts/free_run_summary.py` to print one line per day
+with allowed runs, refusals by reason, and accounts over 3 refusals.
 
 ## Break-glass
 

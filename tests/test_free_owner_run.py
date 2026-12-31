@@ -2,6 +2,9 @@
 """Tests for the free owner audit path in scripts/free_owner_run.py."""
 
 import builtins
+import contextlib
+import datetime as dt
+import io
 import json
 import os
 import subprocess
@@ -16,6 +19,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import free_owner_run as free_run  # noqa: E402
+import free_run_summary as free_summary  # noqa: E402
 import product_protections as protections  # noqa: E402
 
 REPO = "acme/widgets"
@@ -23,12 +27,21 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 NOW = "2026-12-31T15:00:00Z"
 
 
-def make_config(folder, daily_cap=10, account_daily_cap=2, **overrides):
+def make_config(
+    folder,
+    daily_cap=10,
+    account_daily_cap=2,
+    family_weekly_cap=15,
+    account_weekly_cap=6,
+    **overrides
+):
     path = os.path.join(folder, "free-owner-run.json")
     payload = {
         "schema_version": 1,
         "daily_cap": daily_cap,
         "account_daily_cap": account_daily_cap,
+        "family_weekly_cap": family_weekly_cap,
+        "account_weekly_cap": account_weekly_cap,
         "max_repo_kb": 102400,
         "max_file_bytes": 1048576,
         "max_total_bytes": 20971520,
@@ -41,6 +54,35 @@ def make_config(folder, daily_cap=10, account_daily_cap=2, **overrides):
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(payload, handle)
     return path
+
+
+def write_allowed_stream(store, entries):
+    """Write valid allowed records for rolling-window tests."""
+    os.makedirs(os.path.dirname(store), exist_ok=True)
+    prev_hash = free_run.GENESIS_HASH
+    with open(store, "w", encoding="utf-8") as handle:
+        for index, entry in enumerate(entries, 1):
+            repository = entry["repository"]
+            record = {}
+            record.update(protections.minneapolis_time(entry["when"]))
+            record.update(
+                {
+                    "repo_id": entry["repo_id"],
+                    "repository": repository,
+                    "family_id": entry.get("family_id", entry["repo_id"]),
+                    "family_repository": entry.get("family_repository", repository),
+                    "account": entry.get("account", repository.split("/", 1)[0]),
+                    "commit": COMMIT,
+                    "date": free_run._local_date(free_run._now_utc(entry["when"])),
+                    "result": "pass",
+                    "counter": index,
+                    "day_count": 1,
+                    "prev_hash": prev_hash,
+                }
+            )
+            record["hash"] = free_run._record_hash(record)
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            prev_hash = record["hash"]
 
 
 def make_finding(index):
@@ -369,6 +411,236 @@ class FamilyAndAccountLimitTests(unittest.TestCase):
             )
             self.assertEqual(record["account"], "beta")
             self.assertEqual(len(free_run.verify_free_run_store(store)), 3)
+
+    def test_refusal_adds_refused_marker_and_no_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = make_config(folder, daily_cap=10, account_daily_cap=2)
+            metadata = {
+                "acme/one": {"full_name": "acme/one", "id": 501, "private": False, "default_branch": "main", "size": 10},
+                "acme/two": {"full_name": "acme/two", "id": 502, "private": False, "default_branch": "main", "size": 10},
+                "acme/three": {"full_name": "acme/three", "id": 503, "private": False, "default_branch": "main", "size": 10},
+            }
+            self._run(folder, "acme/one", metadata, "out-one", config)
+            self._run(folder, "acme/two", metadata, "out-two", config)
+            with self.assertRaises(free_run.FreeRunRefused):
+                self._run(folder, "acme/three", metadata, "out-three", config)
+            self.assertFalse(
+                os.path.exists(os.path.join(folder, "out-three", "free-report.md"))
+            )
+            store = os.path.join(folder, "free-runs", "audit.jsonl")
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 2)
+            stream = free_run.verify_free_run_stream(store)
+            self.assertEqual(len(stream), 3)
+            refused = stream[-1]
+            self.assertIs(refused["refused"], True)
+            self.assertEqual(refused["result"], "refused")
+            self.assertEqual(refused["reason_code"], "account_daily_cap")
+            self.assertEqual(refused["commit"], free_run.NO_RUN_MARKER)
+            self.assertEqual(refused["account"], "acme")
+
+
+class RollingWindowTests(unittest.TestCase):
+    def _gate(self, store, **overrides):
+        settings = {
+            "daily_cap": 10,
+            "account_daily_cap": 2,
+            "family_weekly_cap": 15,
+            "account_weekly_cap": 6,
+        }
+        settings.update(overrides)
+        return free_run.FreeRunGate(store, **settings)
+
+    def test_midnight_reset_is_blocked_by_account_weekly_cap(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "audit.jsonl")
+            seed = self._gate(
+                store, account_daily_cap=10, now="2026-12-29T15:00:00Z"
+            )
+            times = [
+                "2026-12-29T15:00:00Z",
+                "2026-12-29T16:00:00Z",
+                "2026-12-30T15:00:00Z",
+                "2026-12-30T16:00:00Z",
+                "2026-12-31T15:00:00Z",
+                "2026-12-31T16:00:00Z",
+            ]
+            for index, when in enumerate(times):
+                with seed.slot(
+                    100 + index,
+                    "acme/repo-%d" % index,
+                    now=when,
+                    family_id=100 + index,
+                    account="acme",
+                ) as slot:
+                    slot.finish(COMMIT, "pass")
+            attempt_time = "2027-01-01T06:01:00Z"
+            gate = self._gate(store, now=attempt_time)
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                with gate.slot(
+                    999,
+                    "acme/fresh",
+                    now=attempt_time,
+                    family_id=999,
+                    account="acme",
+                ):
+                    pass
+            message = str(caught.exception)
+            self.assertIn("Refused:", message)
+            self.assertIn("per-account weekly limit of 6 runs", message)
+            self.assertIn("account acme", message)
+            self.assertIn("drops out at", message)
+            self.assertIn("2027-01-05T15:00:00Z", message)
+            self.assertIn("Minneapolis", message)
+            stream = free_run.verify_free_run_stream(store)
+            self.assertEqual(len(stream), 7)
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 6)
+            self.assertIs(stream[-1]["refused"], True)
+            self.assertEqual(stream[-1]["reason_code"], "account_weekly_cap")
+            self.assertEqual(stream[-1]["result"], "refused")
+
+    def test_family_weekly_cap_refuses_after_midnight_and_names_dropout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "audit.jsonl")
+            base = dt.datetime(2026, 12, 25, 15, 0, tzinfo=dt.timezone.utc)
+            entries = []
+            for index in range(15):
+                when = base + dt.timedelta(hours=7 * index)
+                entries.append(
+                    {
+                        "when": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "repo_id": 100,
+                        "repository": "upstream/original",
+                        "family_id": 100,
+                        "family_repository": "upstream/original",
+                        "account": "upstream",
+                    }
+                )
+            write_allowed_stream(store, entries)
+            attempt_time = "2027-01-01T06:01:00Z"
+            gate = self._gate(store, now=attempt_time)
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                with gate.slot(
+                    100,
+                    "upstream/original",
+                    now=attempt_time,
+                    family_id=100,
+                    family_repository="upstream/original",
+                    account="upstream",
+                ):
+                    pass
+            message = str(caught.exception)
+            self.assertIn("Refused:", message)
+            self.assertIn("family weekly limit of 15 runs", message)
+            self.assertIn("repository family upstream/original", message)
+            self.assertIn("drops out at", message)
+            self.assertIn("2027-01-01T15:00:00Z", message)
+            self.assertIn("Minneapolis", message)
+            stream = free_run.verify_free_run_stream(store)
+            self.assertEqual(len(stream), 16)
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 15)
+            self.assertIs(stream[-1]["refused"], True)
+            self.assertEqual(stream[-1]["reason_code"], "family_weekly_cap")
+
+    def test_run_seven_days_and_one_minute_old_does_not_count(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "audit.jsonl")
+            entries = [
+                {
+                    "when": "2027-01-03T14:59:00Z",
+                    "repo_id": 10,
+                    "repository": "acme/old",
+                    "family_id": 10,
+                    "account": "acme",
+                }
+            ]
+            for index, day in enumerate(range(5, 10)):
+                when = "2027-01-%02dT10:00:00Z" % day
+                entries.append(
+                    {
+                        "when": when,
+                        "repo_id": 20 + index,
+                        "repository": "acme/recent-%d" % index,
+                        "family_id": 20 + index,
+                        "account": "acme",
+                    }
+                )
+            write_allowed_stream(store, entries)
+            attempt_time = "2027-01-10T15:00:00Z"
+            gate = self._gate(store, now=attempt_time)
+            with gate.slot(
+                99,
+                "acme/new",
+                now=attempt_time,
+                family_id=99,
+                account="acme",
+            ) as slot:
+                record = slot.finish(COMMIT, "pass")
+            self.assertEqual(record["result"], "pass")
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 7)
+            self.assertEqual(len(free_run.verify_free_run_stream(store)), 7)
+
+    def test_summary_counts_match_record_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = os.path.join(folder, "audit.jsonl")
+            day1 = "2026-12-31T15:00:00Z"
+            day2 = "2027-01-01T15:00:00Z"
+            for index in range(2):
+                with self._gate(store, now=day1).slot(
+                    1 + index,
+                    "acme/one" if index == 0 else "acme/two",
+                    now=day1,
+                    family_id=1 + index,
+                    account="acme",
+                ) as slot:
+                    slot.finish(COMMIT, "pass")
+            for index in range(4):
+                try:
+                    with self._gate(store, now=day1).slot(
+                        3 + index,
+                        "acme/three-%d" % index,
+                        now=day1,
+                        family_id=3 + index,
+                        account="acme",
+                    ):
+                        pass
+                except free_run.FreeRunRefused:
+                    pass
+            try:
+                with self._gate(store, now=day1).slot(
+                    1, "acme/one", now=day1, family_id=1, account="acme"
+                ):
+                    pass
+            except free_run.FreeRunRefused:
+                pass
+            for index in range(2):
+                with self._gate(store, now=day2).slot(
+                    7 + index,
+                    "beta/one" if index == 0 else "beta/two",
+                    now=day2,
+                    family_id=7 + index,
+                    account="beta",
+                ) as slot:
+                    slot.finish(COMMIT, "pass")
+            try:
+                with self._gate(store, now=day2).slot(
+                    9, "beta/three", now=day2, family_id=9, account="beta"
+                ):
+                    pass
+            except free_run.FreeRunRefused:
+                pass
+            stream = free_run.verify_free_run_stream(store)
+            self.assertEqual(len(stream), 10)
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 4)
+            expected = [
+                "2026-12-31: allowed=2; refused_by_reason=5 (account_daily_cap=4, family_24h=1); accounts_over_3=1 (acme=5)",
+                "2027-01-01: allowed=2; refused_by_reason=1 (account_daily_cap=1); accounts_over_3=0 (none)",
+            ]
+            self.assertEqual(free_summary.format_summary(stream), expected)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = free_summary.main(["--store", store])
+            self.assertEqual(code, 0)
+            self.assertEqual(output.getvalue().strip().splitlines(), expected)
 
 
 class RecordAndRunTests(unittest.TestCase):

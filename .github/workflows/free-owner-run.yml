@@ -1,13 +1,15 @@
 # Purpose: Run one free real audit for a public repository owner on the current default branch head and record it.
 # State: live
 # Manual only. Input: repository (owner/repo). It refuses private repositories,
-# a second free run for the same repository id within 24 hours, requests over
-# the daily total cap, and repositories over the size, file or tree limits in
-# config/free-owner-run.json. On a gated run it only parses a bounded, safe copy
-# of the checkout and never executes repository code. It writes the full
-# plain-word report with every finding, appends one hash-chained record to
-# free-runs/audit.jsonl, and commits that record to main. It never stores
-# repository code, never sends mail and never takes money.
+# a second free run for the same repository family within 24 hours, requests
+# over the daily or rolling 7-day caps, and repositories over the size, file or
+# tree limits in config/free-owner-run.json. On a gated run it only parses a
+# bounded, safe copy of the checkout and never executes repository code. It
+# writes the full plain-word report with every finding, appends one hash-chained
+# record to free-runs/audit.jsonl, and commits that record to main. A refusal
+# appends a refused record line with a short reason code, writes no report, and
+# still commits the record line before the run fails. It never stores repository
+# code, never sends mail and never takes money.
 name: free owner run
 
 on:
@@ -52,19 +54,25 @@ jobs:
           REPOSITORY: ${{ inputs.repository }}
         run: |-
           set -Eeuo pipefail
+          set +e
           python3 scripts/free_owner_run.py \
             --repository "$REPOSITORY" \
             --store free-runs/audit.jsonl \
             --out-dir free-report \
             --config config/free-owner-run.json
+          code=$?
+          set -e
+          echo "FREE_RUN_EXIT=$code" >> "$GITHUB_ENV"
 
       - name: Show the free report in the run summary
+        if: env.FREE_RUN_EXIT == '0'
         run: |-
           set -Eeuo pipefail
           cat free-report/free-report.md >> "$GITHUB_STEP_SUMMARY"
           printf '\n' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the free report in the run
+        if: env.FREE_RUN_EXIT == '0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: free-audit-report
@@ -93,3 +101,10 @@ jobs:
           git pull --rebase --quiet origin main
           git push --quiet origin HEAD:main
           git config --local --unset http.https://github.com/.extraheader
+
+      - name: Fail the run when the free audit was refused
+        if: env.FREE_RUN_EXIT != '0'
+        run: |-
+          set -Eeuo pipefail
+          echo "Free run refused with exit code $FREE_RUN_EXIT."
+          exit "$FREE_RUN_EXIT"

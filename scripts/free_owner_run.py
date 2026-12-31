@@ -17,14 +17,17 @@ The gate keeps the free path honest:
   upstream repository id found through the fork parent chain;
 - one total cap and one per-account cap per Minneapolis day so one person
   cannot fill the day with many repositories;
+- a rolling 7-day window for each repository family and each account so a
+  midnight reset cannot refill the caps;
 - hard repository, file, tree and time limits from `config/free-owner-run.json`;
 - a clear `Refused:` message on any limit; a refusal is never a pass.
 
 Each completed free run, including an empty repository run, appends one
 hash-chained JSON line to the record store. The line holds the repository,
 repository id, family id, account, commit (or the `no-commit` marker),
-Minneapolis date, result, counter and the exact UTC time. The store never
-holds repository code.
+Minneapolis date, result, counter and the exact UTC time. A refusal also
+appends a record line with the `refused` marker and a short reason code, and
+never writes a report. The store never holds repository code.
 
 Plain Python 3. No third-party packages are imported here.
 """
@@ -59,7 +62,10 @@ DEFAULT_STORE_PATH = os.path.join(ROOT, "free-runs", "audit.jsonl")
 DEFAULT_OUT_DIR = "free-report"
 DEFAULT_DAILY_CAP = 10
 DEFAULT_ACCOUNT_DAILY_CAP = 2
+DEFAULT_FAMILY_WEEKLY_CAP = 15
+DEFAULT_ACCOUNT_WEEKLY_CAP = 6
 NO_COMMIT_MARKER = "no-commit"
+NO_RUN_MARKER = "not-run"
 MAX_FORK_CHAIN = 20
 DEFAULT_LIMITS = {
     "max_repo_kb": 102400,
@@ -71,6 +77,7 @@ DEFAULT_LIMITS = {
     "step_seconds": 60,
 }
 REPO_COOLDOWN = dt.timedelta(hours=24)
+WEEK_WINDOW = dt.timedelta(days=7)
 REPORT_FILENAME = "free-report.md"
 GENESIS_HASH = "0" * 64
 
@@ -105,6 +112,10 @@ _RUN_LOCKS_GUARD = threading.Lock()
 class FreeRunRefused(RuntimeError):
     """The free run was refused by the gate. A refusal is never a pass."""
 
+    def __init__(self, message, reason_code=None):
+        super().__init__(message)
+        self.reason_code = reason_code
+
 
 class FreeRunStoreError(ValueError):
     """The append-only free run record store is missing a valid chain."""
@@ -131,7 +142,12 @@ def load_config(path=None):
     if not isinstance(payload, dict):
         raise FreeRunRefused("Refused: free run settings must be a JSON object.")
     config = {}
-    for key in ("daily_cap", "account_daily_cap") + tuple(DEFAULT_LIMITS):
+    for key in (
+        "daily_cap",
+        "account_daily_cap",
+        "family_weekly_cap",
+        "account_weekly_cap",
+    ) + tuple(DEFAULT_LIMITS):
         value = payload.get(key)
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise FreeRunRefused(
@@ -367,8 +383,14 @@ def _record_hash(record):
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def verify_free_run_store(path):
-    """Verify every line and hash link in the append-only record store."""
+def verify_free_run_stream(path):
+    """Verify every line and hash link in the append-only record stream.
+
+    Returns every line, including refusal records. Allowed run records form
+    the main hash chain. A refusal line links to the last allowed record and
+    does not move that chain, so an allowed record after it keeps the same
+    link and counter as before.
+    """
     if not os.path.exists(path):
         return []
     try:
@@ -394,6 +416,21 @@ def verify_free_run_store(path):
                 raise FreeRunStoreError(
                     "record store line %d is missing %s" % (number, key)
                 )
+        refused = record.get("refused")
+        if refused not in (None, True):
+            raise FreeRunStoreError(
+                "record store line %d has a bad refused marker" % number
+            )
+        if refused is True:
+            reason = record.get("reason_code")
+            if (
+                record.get("result") != "refused"
+                or not isinstance(reason, str)
+                or not reason.strip()
+            ):
+                raise FreeRunStoreError(
+                    "record store line %d has a bad refusal reason" % number
+                )
         if record.get("prev_hash") != expected_prev:
             raise FreeRunStoreError(
                 "record store line %d does not link to the line before it" % number
@@ -403,9 +440,30 @@ def verify_free_run_store(path):
             raise FreeRunStoreError(
                 "record store line %d hash does not match its content" % number
             )
+        if refused is True:
+            records.append(record)
+            continue
         expected_prev = actual
         records.append(record)
     return records
+
+
+def verify_free_run_store(path):
+    """Verify the stream and return completed run records only."""
+    return [
+        record
+        for record in verify_free_run_stream(path)
+        if not record.get("refused")
+    ]
+
+
+def _read_stream(path):
+    try:
+        return verify_free_run_stream(path)
+    except FreeRunStoreError as error:
+        raise FreeRunRefused(
+            "Refused: free run record store could not be verified: %s" % error
+        ) from error
 
 
 def _read_records(path):
@@ -479,6 +537,67 @@ def _record_account(record):
     return ""
 
 
+def _weekly_dropout_message(label, limit, target, oldest):
+    drop = oldest + WEEK_WINDOW
+    times = product_protections.minneapolis_time(drop)
+    return (
+        "Refused: the free run %s weekly limit of %d runs in any 7-day window "
+        "is reached for %s. The oldest run in the window drops out at %s "
+        "(%s Minneapolis). Try again at or after that time."
+        % (label, limit, target, times["time_utc"], times["time_minneapolis"])
+    )
+
+
+def _append_refusal(
+    store_path,
+    stream,
+    moment,
+    repo_id,
+    repository,
+    family_id,
+    family_repository,
+    account,
+    reason_code,
+):
+    """Append one refusal line with a marker and a short reason code."""
+    allowed = [record for record in stream if not record.get("refused")]
+    today = _local_date(moment)
+    today_allowed = 0
+    for record in allowed:
+        try:
+            when = _record_time(record)
+        except ValueError:
+            continue
+        if _local_date(when) == today:
+            today_allowed += 1
+    prev_hash = allowed[-1]["hash"] if allowed else GENESIS_HASH
+    record = {}
+    record.update(product_protections.minneapolis_time(moment))
+    record.update(
+        {
+            "repo_id": repo_id,
+            "repository": repository,
+            "family_id": family_id,
+            "family_repository": family_repository,
+            "account": account,
+            "commit": NO_RUN_MARKER,
+            "date": today,
+            "result": "refused",
+            "refused": True,
+            "reason_code": reason_code,
+            "counter": len(allowed),
+            "day_count": today_allowed,
+            "prev_hash": prev_hash,
+        }
+    )
+    record["hash"] = _record_hash(record)
+    folder = os.path.dirname(os.path.abspath(store_path))
+    os.makedirs(folder, exist_ok=True)
+    with open(store_path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return record
+
+
 def _check_limits(
     records,
     repo_id,
@@ -489,20 +608,27 @@ def _check_limits(
     family_id=None,
     family_repository=None,
     account=None,
+    family_weekly_cap=DEFAULT_FAMILY_WEEKLY_CAP,
+    account_weekly_cap=DEFAULT_ACCOUNT_WEEKLY_CAP,
 ):
     key_id = repo_id if family_id is None else family_id
     family_name = str(family_repository or repository)
     account_name = str(account or repository.split("/", 1)[0]).strip()
-    last_for_family = None
+    timed = []
     for record in records:
+        if record.get("refused"):
+            continue
+        try:
+            when = _record_time(record)
+        except ValueError as error:
+            raise FreeRunRefused(
+                "Refused: free run record store has a bad UTC time: %s" % error
+            ) from error
+        timed.append((when, record))
+    last_for_family = None
+    for when, record in timed:
         record_family = record.get("family_id", record.get("repo_id"))
         if record_family == key_id:
-            try:
-                when = _record_time(record)
-            except ValueError as error:
-                raise FreeRunRefused(
-                    "Refused: free run record store has a bad UTC time: %s" % error
-                ) from error
             if last_for_family is None or when > last_for_family:
                 last_for_family = when
     if last_for_family is not None and moment < last_for_family + REPO_COOLDOWN:
@@ -511,24 +637,20 @@ def _check_limits(
             raise FreeRunRefused(
                 "Refused: %s already had a free run within the last 24 hours. "
                 "One free run is allowed per repository family in 24 hours. "
-                "Try again at or after %s." % (repository, next_time)
+                "Try again at or after %s." % (repository, next_time),
+                reason_code="family_24h",
             )
         raise FreeRunRefused(
             "Refused: %s is a fork in the repository family of %s, which already "
             "had a free run within the last 24 hours. One free run is allowed per "
             "repository family in 24 hours. Try again at or after %s."
-            % (repository, family_name, next_time)
+            % (repository, family_name, next_time),
+            reason_code="family_24h",
         )
     today = _local_date(moment)
     today_count = 0
     account_count = 0
-    for record in records:
-        try:
-            when = _record_time(record)
-        except ValueError as error:
-            raise FreeRunRefused(
-                "Refused: free run record store has a bad UTC time: %s" % error
-            ) from error
+    for when, record in timed:
         if _local_date(when) == today:
             today_count += 1
             if account_name and _record_account(record) == account_name.lower():
@@ -537,14 +659,54 @@ def _check_limits(
         raise FreeRunRefused(
             "Refused: the free run daily limit of %d runs is reached for %s "
             "(Minneapolis time). Try again on the next Minneapolis day."
-            % (daily_cap, today)
+            % (daily_cap, today),
+            reason_code="daily_cap",
         )
     if account_count >= account_daily_cap:
         raise FreeRunRefused(
             "Refused: the free run per-account daily limit of %d runs is reached "
             "for account %s on %s (Minneapolis time). One account can get at most "
             "%d free runs per Minneapolis day. Try again on the next Minneapolis day."
-            % (account_daily_cap, account_name, today, account_daily_cap)
+            % (account_daily_cap, account_name, today, account_daily_cap),
+            reason_code="account_daily_cap",
+        )
+    family_window = [
+        when
+        for when, record in timed
+        if when <= moment
+        and when + WEEK_WINDOW > moment
+        and record.get("family_id", record.get("repo_id")) == key_id
+    ]
+    if len(family_window) >= family_weekly_cap:
+        oldest = min(family_window)
+        raise FreeRunRefused(
+            _weekly_dropout_message(
+                "family",
+                family_weekly_cap,
+                "repository family %s" % family_name,
+                oldest,
+            ),
+            reason_code="family_weekly_cap",
+        )
+    account_key = account_name.lower()
+    account_window = [
+        when
+        for when, record in timed
+        if when <= moment
+        and when + WEEK_WINDOW > moment
+        and account_key
+        and _record_account(record) == account_key
+    ]
+    if len(account_window) >= account_weekly_cap:
+        oldest = min(account_window)
+        raise FreeRunRefused(
+            _weekly_dropout_message(
+                "per-account",
+                account_weekly_cap,
+                "account %s" % account_name,
+                oldest,
+            ),
+            reason_code="account_weekly_cap",
         )
     return today, today_count
 
@@ -631,18 +793,23 @@ class FreeRunGate:
         daily_cap=DEFAULT_DAILY_CAP,
         now=None,
         account_daily_cap=DEFAULT_ACCOUNT_DAILY_CAP,
+        family_weekly_cap=DEFAULT_FAMILY_WEEKLY_CAP,
+        account_weekly_cap=DEFAULT_ACCOUNT_WEEKLY_CAP,
     ):
-        if isinstance(daily_cap, bool) or not isinstance(daily_cap, int) or daily_cap < 1:
-            raise ValueError("daily_cap must be a positive integer")
-        if (
-            isinstance(account_daily_cap, bool)
-            or not isinstance(account_daily_cap, int)
-            or account_daily_cap < 1
-        ):
-            raise ValueError("account_daily_cap must be a positive integer")
+        caps = {
+            "daily_cap": daily_cap,
+            "account_daily_cap": account_daily_cap,
+            "family_weekly_cap": family_weekly_cap,
+            "account_weekly_cap": account_weekly_cap,
+        }
+        for name, value in caps.items():
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError("%s must be a positive integer" % name)
         self.store_path = store_path
         self.daily_cap = daily_cap
         self.account_daily_cap = account_daily_cap
+        self.family_weekly_cap = family_weekly_cap
+        self.account_weekly_cap = account_weekly_cap
         self.now = _now_utc(now) if now is not None else None
 
     @contextlib.contextmanager
@@ -672,19 +839,39 @@ class FreeRunGate:
         ):
             raise FreeRunRefused("Refused: upstream repository id is needed for the free run gate.")
         moment = _now_utc(now if now is not None else self.now)
+        family_name = str(family_repository or repository)
+        account_name = str(account or repository.split("/", 1)[0]).strip()
         with _store_lock(self.store_path):
-            records = _read_records(self.store_path)
-            today, today_count = _check_limits(
-                records,
-                repo_id,
-                repository,
-                moment,
-                self.daily_cap,
-                account_daily_cap=self.account_daily_cap,
-                family_id=family_id,
-                family_repository=family_repository,
-                account=account,
-            )
+            stream = _read_stream(self.store_path)
+            records = [record for record in stream if not record.get("refused")]
+            try:
+                today, today_count = _check_limits(
+                    records,
+                    repo_id,
+                    repository,
+                    moment,
+                    self.daily_cap,
+                    account_daily_cap=self.account_daily_cap,
+                    family_id=family_id,
+                    family_repository=family_name,
+                    account=account_name,
+                    family_weekly_cap=self.family_weekly_cap,
+                    account_weekly_cap=self.account_weekly_cap,
+                )
+            except FreeRunRefused as error:
+                if getattr(error, "reason_code", None):
+                    _append_refusal(
+                        self.store_path,
+                        stream,
+                        moment,
+                        repo_id,
+                        repository,
+                        family_id,
+                        family_name,
+                        account_name,
+                        error.reason_code,
+                    )
+                raise
             reservation = _Reservation(
                 self.store_path,
                 len(records),
@@ -694,8 +881,8 @@ class FreeRunGate:
                 repository,
                 moment,
                 family_id=family_id,
-                family_repository=family_repository,
-                account=account,
+                family_repository=family_name,
+                account=account_name,
             )
             yield reservation
 
@@ -1175,6 +1362,8 @@ def run_free_audit(
         store_path,
         daily_cap=config["daily_cap"],
         account_daily_cap=config["account_daily_cap"],
+        family_weekly_cap=config["family_weekly_cap"],
+        account_weekly_cap=config["account_weekly_cap"],
         now=moment,
     )
     slot_args = {
