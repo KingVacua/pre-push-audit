@@ -3890,3 +3890,23 @@ Guard: P118 - `scripts/check_workflow_liveness.py` reads every workflow file in 
 Prevention (K-197): after adding or changing a workflow file, run `python3 scripts/check_workflow_liveness.py . --repo-name KingVacua/pre-push-audit --check`. Keep `on:` triggers spelled as GitHub event names, use five-field cron strings that match a real calendar date, make local reusable workflow paths and local action `action.yml` files exist in the same change, declare every reusable input and supply required ones, define every `needs:` job and output a step names, and give a job that pushes, comments or dispatches a non-empty permissions block with the scope it needs. Fix runner label typos; do not make the warning fail.
 
 Status: closed.
+
+## 2026-12-31 - P118 treated a legal empty workflow_call trigger as a missing trigger (K-198) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: the P118 liveness survey of 15 public KingVacua repositories reported three dead-workflow findings in KingVacua/VacuaInterval. Each called a local reusable workflow whose `on:` block contained a bare `workflow_call:` key. The checker said the reusable workflow had no `on.workflow_call` trigger, but GitHub accepts the bare key and the workflows are live.
+
+Cause (K-198): `_check_reusable_inputs` read `on.get("workflow_call")` and treated `None` as meaning the key was absent. The YAML reader represents a bare `workflow_call:` trigger as the key with a null value, so a valid trigger was reported as missing. Testing the value instead of the key's presence made the checker cry wolf on real reusable workflows.
+
+Evidence: `check_workflow_liveness.py` reported `KingVacua/VacuaInterval/.github/workflows/book-vacua-review-watch.yml:14`, `book-vacua-storyflow-tests.yml:29` and `book-vacua-storyflow-tests.yml:32` as `has no on.workflow_call trigger`; all three callee files contain `workflow_call:`. PR #336 changed the check to test key presence and added a temporary regression test; this survey re-ran the checker on all 15 repositories and found 0 findings after that fix. The full raw output and row per repository are in `reports/workflow-liveness-2026-12-31/SUMMARY.md`.
+
+Fixed by: PR #336 changed `_check_reusable_inputs` to test `"workflow_call" in on` and to treat a null `workflow_call` value as an empty mapping with no inputs. This change adds the legal pattern as fixture `tests/fixtures/workflow_liveness/workflow_call_empty_trigger/` (caller plus callee with bare `workflow_call:`) and updates `tests/test_workflow_liveness.py::WorkflowLivenessP118Test.test_empty_workflow_call_trigger_is_valid` to assert 2 workflows and 0 findings. The survey report adds raw outputs and `SUMMARY.md`; no repository other than pre-push-audit was edited and no check was weakened.
+
+Did not work: checking only `call_cfg is None` treats a present null trigger as absent; adding only a temporary test leaves no fixture for future readers and lets the legal pattern regress.
+
+Guard: P118 - `tests/fixtures/workflow_liveness/workflow_call_empty_trigger/` and `tests/test_workflow_liveness.py::WorkflowLivenessP118Test.test_empty_workflow_call_trigger_is_valid` lock the legal bare `workflow_call:` trigger; the existing fault fixture `missing_local_workflow` and reusable input tests still prove missing triggers and bad inputs fail.
+
+Prevention (K-198): when checking a YAML trigger or mapping key, test whether the key exists before reading its value; a key with a null value is present, not absent. Keep a fixture for every legal pattern that caused a false positive and rerun `python3 scripts/check_workflow_liveness.py . --repo-name KingVacua/pre-push-audit --check` plus the survey after changing trigger parsing.
+
+Status: closed.
