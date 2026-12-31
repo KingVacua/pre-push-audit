@@ -892,8 +892,7 @@ def _check_reusable_inputs(entry, root, findings):
             continue
         callee = doc.data if isinstance(doc.data, dict) else {}
         on = callee.get("on")
-        call_cfg = on.get("workflow_call") if isinstance(on, dict) else None
-        if call_cfg is None:
+        if not isinstance(on, dict) or "workflow_call" not in on:
             findings.append(
                 (
                     _label(rel, entry["repo_name"]),
@@ -906,6 +905,7 @@ def _check_reusable_inputs(entry, root, findings):
                 )
             )
             continue
+        call_cfg = on.get("workflow_call")
         inputs = (
             call_cfg.get("inputs")
             if isinstance(call_cfg, dict) and isinstance(call_cfg.get("inputs"), dict)
