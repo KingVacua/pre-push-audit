@@ -153,6 +153,21 @@ class GeneratedDriftP119Test(unittest.TestCase):
                 json.dump(data, handle, indent=2)
             self.assertEqual(guard.check_findings(target, REPO), [])
 
+    def test_note_without_generated_targets_is_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "repo")
+            os.makedirs(os.path.join(target, "plans", "knowledge"))
+            shutil.copy(
+                os.path.join(fixture("clean"), "plans", "knowledge", "ci-causes.md"),
+                os.path.join(target, "plans", "knowledge", "ci-causes.md"),
+            )
+            note = os.path.join(target, "plans", "knowledge", "ci-causes.md")
+            with open(note, "a", encoding="utf-8") as handle:
+                handle.write("\n## 2026-01-04 - A gap without data (K-5) - KingVacua/example\n")
+            report = guard.check_report(target, REPO)
+            self.assertEqual(report["findings"], [])
+            self.assertIn("Compared pairs: none present", "\n".join(report["summary"]))
+
     def test_this_repo_is_clean_and_reports_range(self):
         report = guard.check_report(ROOT, "KingVacua/pre-push-audit")
         self.assertEqual(report["findings"], [], "\n".join(item[3] for item in report["findings"]))

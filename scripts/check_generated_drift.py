@@ -441,15 +441,20 @@ def check_report(root, repo_name=""):
     else:
         report["summary"].append("Source: %s (no K rule headings found)." % source_rel)
 
-    # Duplicate and gap checks on the source note itself.
-    report["findings"] += _duplicate_findings(source_entries, source_rel, repo_name, "source")
-    report["findings"] += _gap_findings(
-        [entry["id"] for entry in source_entries], reserved, source_rel, repo_name, source_entries
-    )
-
     json_path = os.path.join(root, *JSON_REL.split("/"))
     state_path = os.path.join(root, *STATE_REL.split("/"))
+    runbook_path = os.path.join(root, *RUNBOOK_REL.split("/"))
     any_ci_data = os.path.exists(json_path) or os.path.exists(state_path)
+    has_runbook_pair = os.path.isfile(runbook_path) and source_rel == "plans/knowledge/ci-causes.md"
+
+    # A note without any generated mirror has no drift to compare. Other repos
+    # in the contract carry an older note and no generated data; skip those.
+    if any_ci_data or has_runbook_pair:
+        report["findings"] += _duplicate_findings(source_entries, source_rel, repo_name, "source")
+        report["findings"] += _gap_findings(
+            [entry["id"] for entry in source_entries], reserved, source_rel, repo_name, source_entries
+        )
+
     if any_ci_data:
         report["compared"].append(
             "%s, %s <- %s" % (JSON_REL, STATE_REL, source_rel)
@@ -523,8 +528,7 @@ def check_report(root, repo_name=""):
             "%s, %s <- %s (not present in this repository)" % (JSON_REL, STATE_REL, source_rel)
         )
 
-    runbook_path = os.path.join(root, *RUNBOOK_REL.split("/"))
-    if os.path.isfile(runbook_path) and source_rel == "plans/knowledge/ci-causes.md":
+    if has_runbook_pair:
         try:
             runbook_text = _read_text(runbook_path)
         except OSError as error:
