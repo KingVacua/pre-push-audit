@@ -1,13 +1,23 @@
-# Purpose: Temporary helper kept in the customer sandbox PR for deletion after merge; no-op.
+# Purpose: Temporary helper kept in the customer sandbox PR to run proof cases and then be deleted after merge.
 # State: live
-# One-shot helper for branch feat/customer-sandbox-2026-12-31. It moved the
-# sandbox tree once and now records that the payload is gone. It writes no
-# files and uses only read access. Delete this workflow after merge.
+# Dispatched on branch feat/customer-sandbox-2026-12-31 before merge because
+# GitHub workflow_dispatch only finds workflows that exist on the default
+# branch. It runs the same sandbox script and limits as the live customer
+# sandbox workflow, treats exit code 2 (clear refusal) as a confirmed refusal,
+# and uploads any reports under customers/<slug>/reports/. Delete after merge.
 name: apply sandbox payload
 
 on:
-  push:
-    branches: [feat/customer-sandbox-2026-12-31]
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: 'Public allowlisted repository as owner/repo, or a refusal test case'
+        required: true
+        type: string
+      commit:
+        description: 'Pinned full 40-character commit SHA'
+        required: true
+        type: string
 
 permissions: {}
 
@@ -16,16 +26,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  apply:
+  proof:
+    name: Proof run in the sandbox room
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Record helper status
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned pip-audit
         run: |
           set -Eeuo pipefail
-          echo "Sandbox tree already applied; delete this helper workflow after merge."
+          python3 -m pip install --disable-pip-version-check --no-input 'pip-audit==2.9.0'
+
+      - name: Run the sandbox room
+        env:
+          REPOSITORY: ${{ inputs.repository }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set +e
+          python3 scripts/customer_sandbox.py \
+            --repository "$REPOSITORY" \
+            --commit "$COMMIT" \
+            --customers-dir customers \
+            --wall-seconds 1200 \
+            --step-seconds 300
+          code=$?
+          set -e
+          if [ "$code" -eq 2 ]; then
+            echo "Refusal confirmed: the sandbox room denied this repository with exit code 2 and a clear message."
+            exit 0
+          fi
+          exit "$code"
+
+      - name: Keep the sandbox reports in the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sandbox-report
+          path: |
+            customers/*/reports/private.json
+            customers/*/reports/customer.md
+          retention-days: 90
+          if-no-files-found: ignore
