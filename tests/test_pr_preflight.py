@@ -389,6 +389,53 @@ class PrPreflightTest(unittest.TestCase):
         self.assertIn("2026-12-20", issue["body"])
         self.assertEqual([call[0] for call in client.issue_calls], ["POST", "PATCH"])
 
+    def test_all_repos_patch_conflict_is_a_finding_not_a_scan_error(self):
+        clone_root = self.make_clone_root("ledger_drop_out")
+        target = os.path.join(clone_root, "KingVacua__Fixture")
+        conflict = os.path.join(target, ".github", "workflows", "audit-poll.yml")
+        os.makedirs(os.path.dirname(conflict), exist_ok=True)
+        with open(conflict, "w", encoding="utf-8") as handle:
+            handle.write("name: Existing\n")
+        subprocess.run(
+            ["git", "-C", target, "add", "-A"], check=True, capture_output=True
+        )
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                target,
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "existing workflow",
+            ],
+            check=True,
+            capture_output=True,
+        )
+        contract = self.contract_path()
+        args = ["--all-repos", "--contract", contract, "--issue-repo", ISSUE_REPO]
+        code, out, err, client = self.run_main(
+            args, "ledger_drop_out", now=NOW, clone_root=clone_root
+        )
+        self.assertEqual(code, 1, out + err)
+        combined = out + err
+        self.assertIn(
+            "KingVacua/Fixture#42: conflict: changed file `.github/workflows/audit-poll.yml` does not apply cleanly to current main",
+            combined,
+        )
+        self.assertNotIn("Scan error:", combined)
+        self.assertIn("would add a finding", combined)
+        self.assertNotIn("no open pull request finding", combined)
+        self.assertNotIn("not marked clean", combined)
+        self.assertEqual(len(client.issues), 1)
+        body = client.issues[0]["body"]
+        self.assertIn("pull/42", body)
+        self.assertIn("does not apply cleanly to current main", body)
+
     def test_added_file_already_identical_on_main_is_skipped(self):
         content = b"version: 2\nupdates: []\n"
         sha = hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()

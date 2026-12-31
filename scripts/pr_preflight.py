@@ -12,8 +12,9 @@ when the PR or an API call cannot be read; an error is never printed as clean.
 
 With `--all-repos` it scans every open pull request in every repository in
 `contract/contract.json`. The pull request files come from the files API patch
-and are applied to a fresh clone of main. A patch conflict is reported, not
-treated as clean. Only paths the canonical checker reads (workflows, config,
+and are applied to a fresh clone of main. A patch conflict is recorded as an
+owner-issue finding with the PR link, not treated as clean. Only paths the
+canonical checker reads (workflows, config,
 shared files, scripts, tests and hooks) are applied when a pull request touches
 workflow or config files; a pull request with no workflow or config change is
 reported as no workflow or config change and adds no finding. Schedule clashes
@@ -897,7 +898,20 @@ def scan_all_open(read_client, repos, workspace, token="", clone_root=None, now=
                     cache=cache,
                 )
             except PreflightConflictError as error:
-                errors.append({"repo": repo, "message": "conflict: %s" % reason(error)})
+                detail = reason(error)
+                prefix = "%s#%s " % (repo, number)
+                if detail.startswith(prefix):
+                    detail = detail[len(prefix):]
+                rows.append(
+                    {
+                        "repo": repo,
+                        "number": number,
+                        "title": str(pr.get("title") or ""),
+                        "url": str(pr.get("html_url") or "https://github.com/%s/pull/%s" % (repo, number)),
+                        "last_seen": day,
+                        "findings": ["conflict: %s" % detail],
+                    }
+                )
                 continue
             except PreflightApiError as error:
                 errors.append({"repo": repo, "message": "api error: %s" % reason(error)})

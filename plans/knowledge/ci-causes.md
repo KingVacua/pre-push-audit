@@ -3750,3 +3750,43 @@ Guard: P73 (`scripts/check_job_permissions.py`) and the permissions audit ratche
 Prevention (K-190): when a new workflow needs a write permission, update the reviewed `data/permissions-audit.json` snapshot with the exact new finding and commit only that entry in the same PR. Run `python3 scripts/permissions_audit.py --repo KingVacua/pre-push-audit --checkout . --check-repo --snapshot data/permissions-audit.json` after adding or changing any workflow permissions.
 
 Status: closed.
+
+## 2026-12-31 - stale open pull request patch conflict kept pr preflight red on main (K-191) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: `pr preflight` run `52933017291` on main head `63c87fa5` and its 09:13 rerun printed `Scan error: conflict: KingVacua/vacua-site#205 changed file `scripts/access_check.py` does not apply cleanly to current main: error: scripts/access_check.py: patch does not apply`, then `PR preflight: 1 repositories could not all be checked; not marked clean.` and exited 2. Run `52890134493` on main head `cdd1602f` and its rerun printed the same line. Every 6-hour and manual run stayed red while the stale open pull request remained open.
+
+Cause (K-191): the all-repositories scan treated a pull request patch conflict as a repository scan error, the same class as an API failure or checker crash. `KingVacua/vacua-site#205` is an open pull request against an older base; `scripts/access_check.py` and other files changed on main since that base, so the GitHub files API patch no longer applies and a trial merge also conflicts. That conflict is the pull request's state, not a failure to read the repository, so it must appear in the owner issue as a finding row for that PR (link, last-seen day, conflict line) and exit 1. An API failure or checker error still exits 2 and keeps main red. Possible causes checked: (1) an API failure or rate limit (no `api error` line in either log; issue update succeeded); (2) a canonical checker crash or a new finding (no checker traceback or finding line; exit 2 came from the one scan error); (3) a stale open PR patch that does not apply to current main (both logs name the same PR, file and `patch does not apply` across two different main heads, and a local `git merge-tree` of `vacua-site` main with PR #205 head shows conflicts). Evidence picks (3).
+
+Evidence: run `52890134493` attempt 2 job `163767272954` and run `52933017291` attempt 2 job `163895672204` logs, both with `Scan error: conflict: KingVacua/vacua-site#205 changed file `scripts/access_check.py` does not apply cleanly to current main: error: scripts/access_check.py: patch does not apply`; the 09:13 rerun failed in 83 seconds with the same line. `tests/test_pr_preflight.py` previously had no conflict fixture or test.
+
+Fixed by: `scripts/pr_preflight.py` now catches `PreflightConflictError` in `scan_all_open` and records one finding row for that PR with its title, link, last-seen UTC day and `conflict: changed file ...` line, so the scan exits 1 and the workflow records the finding in the owner issue and stays green. API and checker errors still go to `Scan errors`, keep prior rows and exit 2. Added `test_all_repos_patch_conflict_is_a_finding_not_a_scan_error` and updated `docs/OPERATIONS.md` and `docs/SERVICE-RUNBOOK.md` to match. No check was weakened; the conflicted PR is still never marked clean.
+
+Did not work: rerunning the workflow produced the same conflict on every attempt; treating the conflict as a scan error can never make main green until another repository's PR is fixed; ignoring or skipping the conflicted PR would hide an open pull request that cannot be checked.
+
+Guard: manual - `tests/test_pr_preflight.py` checks that an all-repositories patch conflict appears as a finding row with the PR link, exits 1, does not print `Scan error`, does not mark the repository clean, and still updates the one owner issue; no P rule was added.
+
+Prevention (K-191): record an open pull request patch conflict as an owner-issue finding row with the PR link and last-seen UTC day and let the scan exit 1; reserve exit 2 for API and checker errors that stop a repository from being read. Never skip, hide or mark clean a conflicted PR, and do not edit another repository to clear it. When a conflict row appears, rebase or close the stale PR. Run `python3 -m unittest tests.test_pr_preflight tests.test_github_request` after changing `scripts/pr_preflight.py`.
+
+Status: closed.
+
+## 2026-12-31 - free owner run workflow failed process guard after merge (K-192) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: PR #329 check `workflow checker` job `process-guard` failed with `KingVacua/pre-push-audit: pushes to protected branch main: .github/workflows/free-owner-run.yml` and `process guard: 1 finding(s) in 1 of 18 repos.`
+
+Cause (K-192): the free owner run workflow commits its append-only record to `main`, and `scripts/process_guard.py` rule 4 only allowed the six known customer-report writers. The free owner path was added without adding its workflow to the reviewed writer list, so the guard flagged it on the first pull request after merge.
+
+Evidence: failed run `52942798204` job `163912936856` log line `KingVacua/pre-push-audit: pushes to protected branch main: .github/workflows/free-owner-run.yml`; the same job was skipped on the push run and on the earlier PR #328 run because main did not have the workflow at that time.
+
+Fixed by: added `free-owner-run.yml` to `KNOWN_CUSTOMER_WRITERS` in `scripts/process_guard.py` and to the rule 4 docstring, and added `test_known_free_owner_writer_push_to_main_is_allowed` in `tests/test_process_guard.py`. No workflow changed, no repository skipped and no finding rule weakened.
+
+Did not work: removing the record commit from the workflow would break the append-only free run record; weakening rule 4 or skipping the repository would hide real protected-branch pushes.
+
+Guard: P88 - `scripts/process_guard.py` and `tests/test_process_guard.py::ProcessGuardTest::test_known_free_owner_writer_push_to_main_is_allowed`.
+
+Prevention (K-192): when a new workflow must commit to protected `main`, add it to `KNOWN_CUSTOMER_WRITERS` with a test in the same PR that adds the workflow, and run `python3 scripts/process_guard.py --organizer config/organizer.json` plus `python3 -m unittest tests.test_process_guard tests.test_guard_breaks` before merge. Never add a workflow to the list without a real record or report that must land on main.
+
+Status: closed.
