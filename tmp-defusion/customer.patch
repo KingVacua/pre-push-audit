@@ -1,0 +1,172 @@
+diff --git a/scripts/customer_sandbox.py b/scripts/customer_sandbox.py
+index 7920946..0943498 100755
+--- a/scripts/customer_sandbox.py
++++ b/scripts/customer_sandbox.py
+@@ -49,6 +49,8 @@ import urllib.error
+ import urllib.parse
+ import urllib.request
+ 
++import intelligent_defusion
++
+ HERE = os.path.dirname(os.path.abspath(__file__))
+ ROOT = os.path.dirname(HERE)
+ DEFAULT_WALL_SECONDS = 1200
+@@ -306,11 +308,11 @@ def check_repository_allowed(repo, allowlist, visibility_lookup=None):
+     return full_name
+ 
+ 
+-def make_finding(source, category, title, where, why_cost, detail="", weight=50):
++def make_finding(source, category, title, where, why_cost, detail="", weight=50, **extra):
+     """Return one finding with a report-policy class and a private weight."""
+     if category not in CLASSES:
+         raise ValueError("finding class must be one of %s" % ", ".join(CLASSES))
+-    return {
++    finding = {
+         "source": source,
+         "class": category,
+         "title": str(title),
+@@ -320,6 +322,8 @@ def make_finding(source, category, title, where, why_cost, detail="", weight=50)
+         "first_step": "Start at this place first and prove the smallest safe fix inside the room.",
+         "weight": int(weight),
+     }
++    finding.update(extra)
++    return finding
+ 
+ 
+ def timeout_finding(stage, seconds):
+@@ -368,6 +372,7 @@ def _step_env(network_allowed, extra=None):
+         env["NO_PROXY"] = ""
+         env["no_proxy"] = ""
+         env["PIP_NO_INDEX"] = "1"
++    env.update(intelligent_defusion.browser_isolation_env())
+     if extra:
+         env.update({str(k): str(v) for k, v in extra.items()})
+     return env
+@@ -1141,6 +1146,18 @@ def render_customer_markdown(result):
+         lines.append("No front item is ready to show yet.")
+     else:
+         for item in front:
++            if item.get("hostile"):
++                level = item.get("level", "unknown")
++                lines.append("### Hostile problem found at level %s" % level)
++                lines.append("- Where it starts: kept in the private map")
++                lines.append(
++                    "- Why it costs time: The room stopped it and contained it before it could run."
++                )
++                lines.append(
++                    "- What to deal with first: Review the private map with the repository owner before any automation runs."
++                )
++                lines.append("")
++                continue
+             lines.append("### %s" % item.get("title", "Problem"))
+             lines.append("- Where it starts: %s" % item.get("where", "unknown"))
+             lines.append("- Why it costs time: %s" % item.get("why_cost", "unknown"))
+@@ -1149,6 +1166,47 @@ def render_customer_markdown(result):
+     return "\n".join(lines).rstrip() + "\n"
+ 
+ 
++def defusion_step(defusion_result):
++    """Turn hostile detection records into private findings and a safe public front."""
++    findings = []
++    for record in defusion_result.get("hostile_findings") or []:
++        weight = 900 if record.get("level") == "high" else 800
++        findings.append(
++            make_finding(
++                "defusion",
++                "malicious data",
++                record.get("title", "Hostile finding"),
++                record.get("where", "repo root"),
++                record.get("why_cost", "A hostile item can change the result if it runs."),
++                record.get("detail", "Full chain and evidence stay in the private map."),
++                weight=weight,
++                hostile=True,
++                hostile_kind=record.get("hostile_kind"),
++                hostile_label=record.get("hostile_label"),
++                subtype=record.get("subtype"),
++                level=record.get("level"),
++                detection=record.get("detection"),
++                detection_method=record.get("detection_method"),
++                containment=record.get("containment"),
++                neutralisation=record.get("neutralisation"),
++                chain=record.get("chain"),
++                evidence=record.get("evidence"),
++            )
++        )
++    count = len(findings)
++    what = (
++        "Intelligent defusion scanned the checkout; %d hostile finding(s) were stopped "
++        "and neutralised in a sandbox copy only." % count
++    )
++    return {
++        "name": "defusion",
++        "ran": True,
++        "status": "hostile_found" if count else "ran",
++        "what_happened": what,
++        "findings": findings,
++    }
++
++
+ def analyze_checkout(repo, commit, checkout, wall_seconds=DEFAULT_WALL_SECONDS, step_seconds=DEFAULT_STEP_SECONDS, date=None, pip_audit_command=None, clock=None):
+     """Run the ordered checks and scenarios against an existing checkout."""
+     owner, name = parse_repository(repo)
+@@ -1159,21 +1217,38 @@ def analyze_checkout(repo, commit, checkout, wall_seconds=DEFAULT_WALL_SECONDS,
+     inventory = inventory_checkout(checkout)
+     steps = [inventory_step(inventory)]
+     with tempfile.TemporaryDirectory(prefix="sandbox-work-") as work_root:
+-        steps.append(audit_workflows(checkout, full_name, clock, step_seconds))
++        defusion_result = intelligent_defusion.defuse_checkout(checkout, work_root)
++        defused_checkout = defusion_result.pop("defused_path")
++        steps.append(defusion_step(defusion_result))
++        steps.append(audit_workflows(defused_checkout, full_name, clock, step_seconds))
+         steps.append(
+             audit_dependencies(
+-                checkout,
++                defused_checkout,
+                 inventory,
+                 clock,
+                 step_seconds,
+                 pip_audit_command=pip_audit_command,
+             )
+         )
+-        steps.append(attempt_build_test(checkout, inventory, clock, step_seconds, work_root))
++        steps.append(attempt_build_test(defused_checkout, inventory, clock, step_seconds, work_root))
++        intelligent_defusion.verify_checkout_unchanged(checkout, defusion_result)
++        if not defusion_result.get("original_unchanged_after_all_steps", True):
++            steps[-1].setdefault("findings", []).append(
++                make_finding(
++                    "defusion",
++                    "errors",
++                    "The customer checkout changed after the run",
++                    "repo root",
++                    "A changed customer checkout breaks the read-only promise of the room.",
++                    "The customer checkout digest changed after all room steps.",
++                    weight=1000,
++                )
++            )
+     scenarios = run_scenarios(clock, step_seconds)
+     findings = []
+     for step in steps:
+         findings.extend(step.get("findings") or [])
++    hostile_findings = defusion_result.get("hostile_findings") or []
+     return {
+         "schema_version": 1,
+         "mode": "customer-sandbox",
+@@ -1191,8 +1266,18 @@ def analyze_checkout(repo, commit, checkout, wall_seconds=DEFAULT_WALL_SECONDS,
+         "scenarios": scenarios,
+         "findings": findings,
+         "front": select_front(findings),
++        "defusion": {
++            "hostile_kinds": list(intelligent_defusion.HOSTILE_KINDS),
++            "hostile_findings": hostile_findings,
++            "containment": defusion_result.get("containment"),
++            "browser_isolation": defusion_result.get("browser_isolation"),
++            "original_unchanged": defusion_result.get("original_unchanged_after_all_steps"),
++            "original_digest_before": defusion_result.get("original_digest_before"),
++            "original_digest_after": defusion_result.get("original_digest_after_all_steps"),
++        },
+         "summary": {
+             "findings": len(findings),
++            "hostile_findings": len(hostile_findings),
+             "scenarios": len(scenarios),
+             "scenarios_ran": sum(1 for item in scenarios if item.get("ran")),
+             "steps_ran": sum(1 for item in steps if item.get("ran")),
