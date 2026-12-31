@@ -1,6 +1,8 @@
 name: apply-free-harden-tmp
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - fix/free-owner-harden-2026-12-31
 permissions:
   contents: write
 jobs:
