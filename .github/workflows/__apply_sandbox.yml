@@ -6,6 +6,7 @@
 # sandbox workflow, treats exit code 2 (clear refusal) as a confirmed refusal,
 # and uploads any reports under customers/<slug>/reports/. Delete after merge.
 name: apply sandbox payload
+run-name: Sandbox proof ${{ inputs.repository }}
 
 on:
   workflow_dispatch:
@@ -22,7 +23,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: apply-sandbox-payload
+  group: apply-sandbox-payload-${{ inputs.repository }}
   cancel-in-progress: false
 
 jobs:
