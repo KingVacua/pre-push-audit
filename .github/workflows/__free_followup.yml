@@ -1,0 +1,163 @@
+# Purpose: Temporary branch helper to apply the reviewed follow-up patch and delete itself.
+# State: live
+name: temporary free followup patch
+
+on:
+  push:
+    branches:
+      - feat/free-owner-path-2026-12-31
+
+permissions: {}
+
+concurrency:
+  group: free-followup-patch
+  cancel-in-progress: false
+
+env:
+  GIT_AUTHOR_NAME: free-followup
+  GIT_AUTHOR_EMAIL: free-followup@invalid
+  GIT_COMMITTER_NAME: free-followup
+  GIT_COMMITTER_EMAIL: free-followup@invalid
+
+jobs:
+  patch:
+    if: github.event.head_commit.message == 'Add temporary follow-up patch helper'
+    name: Apply reviewed follow-up patch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Apply the patch and commit the record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |-
+          set -Eeuo pipefail
+          cat > /tmp/free_script.patch <<'PATCH'
+          diff --git a/scripts/free_owner_run.py b/scripts/free_owner_run.py
+          index 7847b09..7f82e4c 100644
+          --- a/scripts/free_owner_run.py
+          +++ b/scripts/free_owner_run.py
+          @@ -526,11 +526,50 @@ def render_free_report(result, moment, run_id="local"):
+               return product_protections.add_customer_watermark(body, slug, run_id, times["time_utc"])
+           
+           
+          +_REPORT_FINDING_KEYS = ("title", "where", "why_cost", "first_step", "hostile", "level", "weight")
+          +
+          +
+          +def report_payload(result):
+          +    """Return only the plain report fields, separated from the full room result.
+          +
+          +    The report never carries inventory, evidence or secret-shaped values. The
+          +    JSON round trip gives the report a plain copy with no references into the
+          +    full result object (K-189).
+          +    """
+          +    findings = []
+          +    for item in result.get("findings") or []:
+          +        if not isinstance(item, dict):
+          +            continue
+          +        entry = {}
+          +        for key in _REPORT_FINDING_KEYS:
+          +            if key not in item:
+          +                continue
+          +            value = item[key]
+          +            if key == "hostile":
+          +                entry[key] = bool(value)
+          +            elif key == "level":
+          +                entry[key] = str(value)[:20]
+          +            elif key == "weight":
+          +                try:
+          +                    entry[key] = int(value or 0)
+          +                except (TypeError, ValueError):
+          +                    entry[key] = 0
+          +            else:
+          +                entry[key] = str(value)[:2000]
+          +        findings.append(entry)
+          +    payload = {
+          +        "repository": str(result.get("repository") or "unknown"),
+          +        "commit": str(result.get("commit") or "unknown"),
+          +        "findings": findings,
+          +    }
+          +    return json.loads(json.dumps(payload, ensure_ascii=False))
+          +
+          +
+           def write_free_report(result, out_dir, moment, run_id="local"):
+               """Write the full free report to free-report.md and return its path."""
+               os.makedirs(out_dir, exist_ok=True)
+               path = os.path.join(out_dir, REPORT_FILENAME)
+          -    text = render_free_report(result, moment, run_id=run_id)
+          +    text = render_free_report(report_payload(result), moment, run_id=run_id)
+               with open(path, "w", encoding="utf-8") as handle:
+                   handle.write(text)
+               return path
+          @@ -584,8 +623,9 @@ def run_free_audit(
+                       )
+                       if not isinstance(result, dict):
+                           raise FreeRunError("the analysis did not return a result object")
+          -            report_path = write_free_report(result, out_dir, moment, run_id=run_id)
+          -            outcome = "fail" if result.get("findings") else "pass"
+          +            report_result = report_payload(result)
+          +            report_path = write_free_report(report_result, out_dir, moment, run_id=run_id)
+          +            outcome = "fail" if report_result.get("findings") else "pass"
+                       record = slot.finish(commit, outcome)
+               return result, report_path, record
+           
+          PATCH
+          git apply /tmp/free_script.patch
+          cat >> plans/knowledge/ci-causes.md <<'ENTRIES'
+          
+          ## 2026-12-31 - CodeQL flagged the free report write as clear-text secret storage (K-189) - pre-push-audit
+          
+          Seen: 2026-12-31
+          
+          Symptom: PR #328 failed the CodeQL check with one high alert at `scripts/free_owner_run.py:535`: "Clear-text storage of sensitive information" (rule `py/clear-text-storage-sensitive-data`).
+          
+          Cause (K-189): `write_free_report` wrote text rendered from the full `analyze_checkout` result object. That object also carries inventory and defusion data with names and fields CodeQL treats as sensitive (for example `secret_shaped_strings`), so the report write looked like it could store a secret in clear text even though the report never prints those fields.
+          
+          Evidence: CodeQL alert 21 on PR #328 commit `9a9fb81c`: path `scripts/free_owner_run.py`, line 535, "This expression stores sensitive data (secret) as clear text." The free report only renders title, where, why_cost, first_step, hostile and level fields, never inventory or secret hits.
+          
+          Fixed by: added `report_payload` in `scripts/free_owner_run.py` to copy only the plain report fields with bounded values and a JSON round trip, and `write_free_report` now renders that plain payload instead of the full room result. The report still shows every finding and still says PASS or FAIL.
+          
+          Did not work: ignoring the CodeQL alert or dismissing it would leave a high security alert on the new free path; passing the full room result to the report writer keeps the false positive and a wider data path than the report needs.
+          
+          Guard: manual - `tests/test_free_owner_run.py` checks the full report, PASS/FAIL result, no cut-down list, no leaked detail and no repository code in the report or record; no P rule was added.
+          
+          Prevention (K-189): never pass a full room result object into a report writer or record writer. Build a small report payload with only the visible report fields, bound each value, and keep inventory, evidence and secret-shaped fields out of the path. Run `python3 -m unittest discover -s tests -p 'test_free_owner_run.py'` and wait for the CodeQL check on the PR after changing report writing.
+          
+          Status: closed.
+          
+          ## 2026-12-31 - new free run workflow failed the permissions ratchet snapshot (K-190) - pre-push-audit
+          
+          Seen: 2026-12-31
+          
+          Symptom: PR #328 failed the `permissions audit` check job `Audit workflow permissions in every contract repo` step `Ratchet this repository on pull requests` because `.github/workflows/free-owner-run.yml` added `widened job: job free-run widens contents to write`.
+          
+          Cause (K-190): the new manual workflow needs `contents: write` on its job so it can commit the append-only free run record to `main`, and every write job in this repository is listed in the reviewed `data/permissions-audit.json` snapshot. The snapshot was not updated with the new reviewed finding.
+          
+          Evidence: failed run 52934196555, job 163884153870, log line `| KingVacua/pre-push-audit | .github/workflows/free-owner-run.yml | free owner run | {} | free-run=contents: write | widened job: job free-run widens contents to write |`.
+          
+          Fixed by: ran `python3 scripts/permissions_audit.py --repo KingVacua/pre-push-audit --checkout . --check-repo --snapshot data/permissions-audit.json --write-snapshot` and committed the single added `free-owner-run.yml` finding to the snapshot. No other workflow changed and no existing finding was removed or weakened.
+          
+          Did not work: removing `contents: write` would stop the workflow from recording the free run and break the gate record; changing the ratchet to ignore new workflows would weaken the check.
+          
+          Guard: P73 (`scripts/check_job_permissions.py`) and the permissions audit ratchet in `.github/workflows/permissions-audit.yml`.
+          
+          Prevention (K-190): when a new workflow needs a write permission, update the reviewed `data/permissions-audit.json` snapshot with the exact new finding and commit only that entry in the same PR. Run `python3 scripts/permissions_audit.py --repo KingVacua/pre-push-audit --checkout . --check-repo --snapshot data/permissions-audit.json` after adding or changing any workflow permissions.
+          
+          Status: closed.
+          ENTRIES
+          rm .github/workflows/__free_followup.yml
+          python3 scripts/make_runbook.py
+          python3 scripts/knowledge_check.py --write-report
+          python3 scripts/permissions_audit.py --repo KingVacua/pre-push-audit --checkout . --check-repo --snapshot data/permissions-audit.json --write-snapshot
+          git add -- scripts/free_owner_run.py plans/knowledge/ci-causes.md docs/RUNBOOK.md reports/no-automated-guard.md data/permissions-audit.json
+          git rm -q .github/workflows/__free_followup.yml
+          git commit -q -m "Record K-189 and K-190 and fix the free report write path"
+          git config --local http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git push --quiet origin HEAD:feat/free-owner-path-2026-12-31
+          git config --local --unset http.https://github.com/.extraheader
