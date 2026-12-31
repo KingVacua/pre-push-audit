@@ -41,10 +41,11 @@ history; never re-add a spent file from the inventory.
 
 ## Free owner run
 
-- Workflow: `.github/workflows/free-owner-run.yml` runs by hand for one public repository. It refuses private repositories, a second run for the same repository id within 24 hours, the daily cap, and repositories over the limits in `config/free-owner-run.json`.
-- Limits: `daily_cap` 10 per Minneapolis day, `max_repo_kb` 102400, `max_file_bytes` 1048576, `max_total_bytes` 20971520, `max_files` 5000, `max_tree_depth` 32, `wall_seconds` 120, `step_seconds` 60. See `docs/free-owner-run.md` for the full table.
+- Workflow: `.github/workflows/free-owner-run.yml` runs by hand for one public repository. It refuses private repositories, a second run for the same repository family within 24 hours, the daily cap, the per-account daily cap, and repositories over the limits in `config/free-owner-run.json`.
+- Repository family: the upstream repository and all its forks count as one. The run follows the GitHub fork parent chain to the numeric id of the upstream repository, not the fork name. A fork run that is allowed says in its report that the run counted against the upstream repository. If the fork parent chain cannot be confirmed, the run is refused.
+- Limits: `daily_cap` 10 per Minneapolis day, `account_daily_cap` 2 per GitHub account per Minneapolis day, `max_repo_kb` 102400, `max_file_bytes` 1048576, `max_total_bytes` 20971520, `max_files` 5000, `max_tree_depth` 32, `wall_seconds` 120, `step_seconds` 60. See `docs/free-owner-run.md` for the full table.
 - Safety: the free run only parses a bounded, symlink-free copy of the checkout. It never executes repository code, build files, tests or scripts. A symlink outside the checkout, a path with `..`, a broken workflow symlink and a binary workflow file are skipped or recorded as findings, never read outside the clone. A size, file or tree limit prints a plain `Refused:` line. A hung run stops at `wall_seconds` and writes `Result: FAIL` with the cause.
-- Clear endings: a repository with no workflows, an empty repository and an archived repository each write a report with a clear `Result:` line. An empty repository writes no record line because it has no commit.
+- Clear endings: a repository with no workflows, an empty repository and an archived repository each write a report with a clear `Result:` line. An empty repository writes a record line with the `no-commit` marker, so it counts toward both daily caps. A refusal writes no report and adds no record.
 
 ## Drifted copies
 

@@ -23,11 +23,12 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 NOW = "2026-12-31T15:00:00Z"
 
 
-def make_config(folder, daily_cap=10, **overrides):
+def make_config(folder, daily_cap=10, account_daily_cap=2, **overrides):
     path = os.path.join(folder, "free-owner-run.json")
     payload = {
         "schema_version": 1,
         "daily_cap": daily_cap,
+        "account_daily_cap": account_daily_cap,
         "max_repo_kb": 102400,
         "max_file_bytes": 1048576,
         "max_total_bytes": 20971520,
@@ -223,6 +224,153 @@ class GateTests(unittest.TestCase):
             self.assertEqual(len(records), cap)
 
 
+class FamilyAndAccountLimitTests(unittest.TestCase):
+    ROOT_REPO = "upstream/original"
+    MIDDLE_REPO = "middle/renamed-fork"
+    FORK_REPO = "attacker/unrelated-name"
+
+    def _family_metadata(self):
+        return {
+            self.ROOT_REPO: {
+                "full_name": self.ROOT_REPO,
+                "id": 100,
+                "private": False,
+                "default_branch": "main",
+                "size": 10,
+                "fork": False,
+            },
+            self.MIDDLE_REPO: {
+                "full_name": self.MIDDLE_REPO,
+                "id": 200,
+                "private": False,
+                "default_branch": "main",
+                "size": 10,
+                "fork": True,
+                "parent": {"id": 100, "full_name": self.ROOT_REPO},
+            },
+            self.FORK_REPO: {
+                "full_name": self.FORK_REPO,
+                "id": 300,
+                "private": False,
+                "default_branch": "main",
+                "size": 10,
+                "fork": True,
+                "parent": {"id": 200, "full_name": self.MIDDLE_REPO},
+            },
+        }
+
+    def _run(self, folder, repo, metadata, out_name, config, now=NOW):
+        store = os.path.join(folder, "free-runs", "audit.jsonl")
+        out_dir = os.path.join(folder, out_name)
+        checkout = os.path.join(folder, "checkout")
+        os.makedirs(checkout, exist_ok=True)
+
+        def metadata_lookup(name):
+            return dict(metadata[name])
+
+        def head_lookup(name, branch):
+            return COMMIT
+
+        def clone_func(name, commit, room, clock, step_seconds):
+            return checkout
+
+        def analyze_func(name, commit, path, **kwargs):
+            return {
+                "repository": name,
+                "commit": commit,
+                "date": kwargs.get("date"),
+                "findings": [],
+            }
+
+        return free_run.run_free_audit(
+            repo,
+            store_path=store,
+            out_dir=out_dir,
+            config_path=config,
+            now=now,
+            run_id="run-family",
+            metadata_lookup=metadata_lookup,
+            head_lookup=head_lookup,
+            clone_func=clone_func,
+            analyze_func=analyze_func,
+        )
+
+    def test_fork_after_upstream_run_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = make_config(folder, account_daily_cap=10)
+            metadata = self._family_metadata()
+            _result, _report_path, _record = self._run(
+                folder, self.ROOT_REPO, metadata, "out-upstream", config
+            )
+            store = os.path.join(folder, "free-runs", "audit.jsonl")
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                self._run(folder, self.FORK_REPO, metadata, "out-fork", config)
+            message = str(caught.exception)
+            self.assertIn("Refused:", message)
+            self.assertIn("24 hours", message)
+            self.assertIn("repository family", message)
+            self.assertIn(self.ROOT_REPO, message)
+            self.assertFalse(os.path.exists(os.path.join(folder, "out-fork", "free-report.md")))
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 1)
+
+    def test_fork_first_then_upstream_is_refused_and_fork_report_names_upstream(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = make_config(folder, account_daily_cap=10)
+            metadata = self._family_metadata()
+            result, report_path, record = self._run(
+                folder, self.FORK_REPO, metadata, "out-fork", config
+            )
+            with open(report_path, encoding="utf-8") as handle:
+                report = handle.read()
+            self.assertIn(
+                "counted against the upstream repository %s" % self.ROOT_REPO,
+                report,
+            )
+            self.assertEqual(record["family_id"], 100)
+            self.assertEqual(record["family_repository"], self.ROOT_REPO)
+            self.assertEqual(record["account"], "attacker")
+            self.assertEqual(record["commit"], COMMIT)
+            self.assertEqual(result["note"],
+                "This repository is a fork. This run counted against the upstream repository %s."
+                % self.ROOT_REPO,
+            )
+            store = os.path.join(folder, "free-runs", "audit.jsonl")
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                self._run(folder, self.ROOT_REPO, metadata, "out-upstream", config)
+            message = str(caught.exception)
+            self.assertIn("Refused:", message)
+            self.assertIn("24 hours", message)
+            self.assertIn(self.ROOT_REPO, message)
+            self.assertFalse(os.path.exists(os.path.join(folder, "out-upstream", "free-report.md")))
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 1)
+
+    def test_per_account_cap_refuses_one_over_and_writes_no_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = make_config(folder, daily_cap=10, account_daily_cap=2)
+            metadata = {
+                "acme/one": {"full_name": "acme/one", "id": 501, "private": False, "default_branch": "main", "size": 10},
+                "acme/two": {"full_name": "acme/two", "id": 502, "private": False, "default_branch": "main", "size": 10},
+                "acme/three": {"full_name": "acme/three", "id": 503, "private": False, "default_branch": "main", "size": 10},
+                "beta/one": {"full_name": "beta/one", "id": 601, "private": False, "default_branch": "main", "size": 10},
+            }
+            self._run(folder, "acme/one", metadata, "out-one", config)
+            self._run(folder, "acme/two", metadata, "out-two", config)
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                self._run(folder, "acme/three", metadata, "out-three", config)
+            message = str(caught.exception)
+            self.assertIn("Refused:", message)
+            self.assertIn("per-account daily limit of 2 runs", message)
+            self.assertIn("account acme", message)
+            self.assertFalse(os.path.exists(os.path.join(folder, "out-three", "free-report.md")))
+            store = os.path.join(folder, "free-runs", "audit.jsonl")
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 2)
+            _result, _report_path, record = self._run(
+                folder, "beta/one", metadata, "out-beta", config
+            )
+            self.assertEqual(record["account"], "beta")
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 3)
+
+
 class RecordAndRunTests(unittest.TestCase):
     def test_record_is_appended_in_minneapolis_time_with_utc_and_counter(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -379,10 +527,10 @@ class SafetyHardeningTests(unittest.TestCase):
             self.assertIn(record["result"].upper(), report)
             self.assertTrue(any(".github/workflows/" in item.get("where", "") for item in result["findings"]))
 
-    def test_empty_repository_ends_with_result_line_and_no_crash(self):
+    def test_empty_repository_ends_with_result_line_and_record_marker(self):
         with tempfile.TemporaryDirectory() as folder:
-            checkout = self._checkout(folder)
-            config = make_config(folder)
+            self._checkout(folder)
+            config = make_config(folder, daily_cap=1, account_daily_cap=2)
             store = os.path.join(folder, "free-runs", "audit.jsonl")
             out_dir = os.path.join(folder, "free-report")
 
@@ -406,8 +554,29 @@ class SafetyHardeningTests(unittest.TestCase):
                 report = handle.read()
             self.assertIn("Result: PASS", report)
             self.assertIn("no commits on its default branch", report)
-            self.assertIsNone(record)
+            self.assertIsNotNone(record)
+            self.assertEqual(record["commit"], free_run.NO_COMMIT_MARKER)
+            self.assertEqual(record["result"], "pass")
+            self.assertEqual(record["counter"], 1)
+            self.assertEqual(record["day_count"], 1)
+            self.assertEqual(record["account"], "acme")
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 1)
             self.assertEqual(result["mode"], "free-owner-empty")
+            with self.assertRaises(free_run.FreeRunRefused) as caught:
+                free_run.run_free_audit(
+                    "acme/other",
+                    store_path=store,
+                    out_dir=os.path.join(folder, "free-report-2"),
+                    config_path=config,
+                    now=NOW,
+                    metadata_lookup=lambda repo: {"full_name": repo, "id": 999, "private": False, "default_branch": "main", "size": 0},
+                    head_lookup=empty_head,
+                )
+            self.assertIn("daily limit of 1 runs", str(caught.exception))
+            self.assertFalse(
+                os.path.exists(os.path.join(folder, "free-report-2", "free-report.md"))
+            )
+            self.assertEqual(len(free_run.verify_free_run_store(store)), 1)
 
     def test_archived_repository_ends_with_result_line(self):
         with tempfile.TemporaryDirectory() as folder:

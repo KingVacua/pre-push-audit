@@ -86,6 +86,7 @@ the checkout. It never runs repository code, build files, tests or scripts.
 All limits live in `config/free-owner-run.json`:
 
 - `daily_cap`: 10 free runs per Minneapolis day.
+- `account_daily_cap`: 2 free runs per GitHub account per Minneapolis day.
 - `max_repo_kb`: 102400 KB (100 MiB) repository size from GitHub metadata.
 - `max_file_bytes`: 1048576 bytes (1 MiB) for any one file.
 - `max_total_bytes`: 20971520 bytes (20 MiB) for all files in the checkout.
@@ -100,8 +101,17 @@ with `Result: FAIL` and the cause. A repository with no workflows, an empty
 repository and an archived repository each write a report with a clear
 `Result:` line. Symlinks that leave the checkout, paths with `..`, broken
 workflow symlinks and binary workflow files are skipped or reported, never
-read outside the cloned folder. The 24-hour per-repository and daily-cap
-refusals stay unchanged.
+read outside the cloned folder.
+
+The 24-hour rule counts a repository and all its forks as one family. The run
+finds the family by following the GitHub fork parent chain to the numeric id
+of the upstream repository, not by the fork name. A fork run that is allowed
+says in its report that the run counted against the upstream repository. The
+per-account cap stops one account from using the day on many repositories. The
+10-run daily cap still applies to all accounts together. An empty repository
+writes a record line with the `no-commit` marker, so it counts toward both
+daily caps. A request over any limit is refused with a plain `Refused:` line,
+writes no report and adds no record.
 
 ## Break-glass
 
