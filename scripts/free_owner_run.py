@@ -526,11 +526,50 @@ def render_free_report(result, moment, run_id="local"):
     return product_protections.add_customer_watermark(body, slug, run_id, times["time_utc"])
 
 
+_REPORT_FINDING_KEYS = ("title", "where", "why_cost", "first_step", "hostile", "level", "weight")
+
+
+def report_payload(result):
+    """Return only the plain report fields, separated from the full room result.
+
+    The report never carries inventory, evidence or secret-shaped values. The
+    JSON round trip gives the report a plain copy with no references into the
+    full result object (K-189).
+    """
+    findings = []
+    for item in result.get("findings") or []:
+        if not isinstance(item, dict):
+            continue
+        entry = {}
+        for key in _REPORT_FINDING_KEYS:
+            if key not in item:
+                continue
+            value = item[key]
+            if key == "hostile":
+                entry[key] = bool(value)
+            elif key == "level":
+                entry[key] = str(value)[:20]
+            elif key == "weight":
+                try:
+                    entry[key] = int(value or 0)
+                except (TypeError, ValueError):
+                    entry[key] = 0
+            else:
+                entry[key] = str(value)[:2000]
+        findings.append(entry)
+    payload = {
+        "repository": str(result.get("repository") or "unknown"),
+        "commit": str(result.get("commit") or "unknown"),
+        "findings": findings,
+    }
+    return json.loads(json.dumps(payload, ensure_ascii=False))
+
+
 def write_free_report(result, out_dir, moment, run_id="local"):
     """Write the full free report to free-report.md and return its path."""
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, REPORT_FILENAME)
-    text = render_free_report(result, moment, run_id=run_id)
+    text = render_free_report(report_payload(result), moment, run_id=run_id)
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(text)
     return path
@@ -584,8 +623,9 @@ def run_free_audit(
             )
             if not isinstance(result, dict):
                 raise FreeRunError("the analysis did not return a result object")
-            report_path = write_free_report(result, out_dir, moment, run_id=run_id)
-            outcome = "fail" if result.get("findings") else "pass"
+            report_result = report_payload(result)
+            report_path = write_free_report(report_result, out_dir, moment, run_id=run_id)
+            outcome = "fail" if report_result.get("findings") else "pass"
             record = slot.finish(commit, outcome)
     return result, report_path, record
 
