@@ -21,19 +21,27 @@ OVER_REFUSALS = 3
 
 
 def _day_for(record):
-    day = str(record.get("date") or "").strip()
-    if day:
-        return day
     try:
         return free_owner_run._local_date(free_owner_run._record_time(record))
-    except ValueError:
-        return "unknown"
+    except (TypeError, ValueError):
+        day = str(record.get("date") or "").strip()
+        return day or "unknown"
+
+
+def _is_refused(record):
+    return record.get("refused") is True or str(record.get("result") or "") == "refused"
 
 
 def format_summary(records):
     """Return one summary line for each day in the records."""
     days = {}
+    selected_allowed = {
+        id(record) for record in free_owner_run._unique_allowed(records)
+    }
     for record in records:
+        refused = _is_refused(record)
+        if not refused and id(record) not in selected_allowed:
+            continue
         day = _day_for(record)
         entry = days.setdefault(
             day,
@@ -44,7 +52,7 @@ def format_summary(records):
                 "refusals_by_account": {},
             },
         )
-        if record.get("refused"):
+        if refused:
             entry["refused"] += 1
             reason = str(record.get("reason_code") or "unknown")
             entry["reasons"][reason] = entry["reasons"].get(reason, 0) + 1

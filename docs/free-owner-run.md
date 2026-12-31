@@ -92,17 +92,31 @@ Gate refusals add a record line with these short reason codes:
 - `account_daily_cap`: the account's Minneapolis-day cap is full.
 - `family_weekly_cap`: the family's rolling 7-day cap is full.
 - `account_weekly_cap`: the account's rolling 7-day cap is full.
+- `bad_record_time`: a record has a time in the future, so the store is not trusted.
 
 A refusal line has `refused: true`, `result: refused`, `commit: not-run` and
-one of these reason codes. It never creates a report. Print a plain daily
-summary from the record file:
+one of these reason codes. It never creates a report. A line with
+`result: refused` or a refusal-looking commit but no valid marker is rejected,
+so a refusal cannot be counted as an allowed run. Print a plain daily summary
+from the record file:
 
 ```sh
 python3 scripts/free_run_summary.py --store free-runs/audit.jsonl
 ```
 
 Each line shows the Minneapolis day, allowed count, refusal count by reason,
-and the accounts with more than 3 refusals on that day.
+and the accounts with more than 3 refusals on that day. Refused lines are
+reported separately and are never counted as allowed runs.
+
+The gate and the summary verify every record line, not only the last one. A
+broken hash link, a truncated line, a missing or invalid date, or a bad UTC
+time is reported with the line number and makes the gate refuse. It is never
+skipped and never lowers the count. Duplicate allowed lines for one run count
+once, using the `run_id` when present or the run fields when it is absent; if
+two duplicate lines have different times, the later time is kept so the run
+cannot slip out of the window. A record with a future UTC time is refused
+with `bad_record_time`; a future `date` label beside an in-window UTC time
+still counts in the rolling window. A record with no valid date is refused.
 
 ## Honest route to the paid watch
 
