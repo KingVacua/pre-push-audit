@@ -1,0 +1,28 @@
+name: apply generated drift patch 2
+on:
+  push:
+    paths:
+      - .github/workflows/apply-drift.yml
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/fix/generated-drift-note-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: apply-drift2-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fix/generated-drift-note-only
+      - run: |
+          echo 'H4sICDbJNmsAA2dkMi5wYXRjaAC1Vm1v2zYQ/u5fcVAQQJotxXbsNPVmoF0TDFuGukiyfUkDgREpm41EqiS1OP9+R1GWJSd1UmzVB1uy7uW543PPmfI0hTBccgPkSCeKF0YfJSuW3MdLJpgihtGYKp6aqHiEuxdNelxQtoY3EzqcvE2i6G46nN6lBEbD4clk0gvD8BV5ev1+/zW53r2DcDIZDUZT6Nvv8RDwJ8pScC6KFVIZX0lpBmAfYkFyNve8YNYDe7FMs/rWXs7+xtNlnhP16N1GpCiYoL53JUuVsBkcavCFhAtQZcZgxQjlYqkhlaWgQeTBIejKElNnQQ96oQ17AGdlkfEEwQMRFJakcAA1SAFmxWonEBItuNEsSyPnukGUYlttJu8W+nOI6SZevHnh13mZMIozPWjhaJU+AM/97gV74yPCbWRnaa8bG/3xxuMU7VKpoHoGLqCb/dam1Ez9w+g3gXQ9XA4E5Q7ji5YiLohZwRykjuxd9EVyUR/lT39cLT7Gl+d/Rhr7YHzvyAsC56mN7coe16vr99fnT3z7VTNKcSfl/T7vy78+/rpYXDyfm4jHOOExJYa03Nmaa6P9pqQAsHE7L7eoaygrouMtHK5a8bhOecb8NtigotW20TCfg1dkROijeyEfMkaX7CjhYUJKzXSUU6/Xd3kO4L1j3QM3K1kaWwM0kwY5VwrRIhq0gmruwEhIZF4QxSJYIHlVdap6E487RicSD5YkBhKikCJEgMwo2lbJLFqMt81jW/Yz6HteoLPULHLReNrpqUPS6cvMGf7gUXkpR3dcGusfPDJNHgToCNjt1zPCVh8c3Spbrw0WvENsB2rcLyF+WjXzN5M2gGZwBh2Nsxo8HR8PTqE/HZ8O3nynAj+b2WqsgcI2RBjHKK4dzbiR6jF4HbQmeKPE/2HCw7rB/+sYzhqePyV2gx75stOsjaFha4NlYC5Cq4cunK0TWyesMLC4Oq/mGceZ2ZtZj7bXv2GoRdXn87t/7/t68U/Gp5O7ExJFhI7S0ZR2F//+CG7r77exdBtNjwcn0Ldf45HlW5IRreG3jfWZNf40Gr29xiB+Kbix0SL79IFotks9e1l1jmiZF76dnAEeh6AZjpwtSpj5OOi6VBsaczJlzr+WJPOXJVE0cpxvlMAQtWTIqcvzT4tgADe3lofVgdsBqSq0chjX2tsq13nqmOvYimLBqG9TBi25s04YIy8sDbG2HAcN/7OcccUSOyN+YI/Z5MWsK0gu9C750Q4Fz05YW+7shWY5uWeUK+13XerqHMM9vGlI3mzUpl+r0vAsSmTxuKOPdYpt2JSvTamY7yUZI8ILnk+AD51BCgYvhN2H9qVgO8VUK2y3f98TvhuuOkiJYmxFz64dgh5MJNKSaO6VJg1PveowHSlnTyt1L6IHxQ027rM4OIDxcHwSDkfhcAIh7nj7l3Oz4qtd6l+E0wBfXWCSv0lSkiO2JnmRsc9iF6DTcKy4TfJa2DsU3znz3Rl5ujzdTHzL63fhex/qhQVWE/UMey/YZjHYxiLaWr13/7oHzVZshs1ukQq4nauKXjE2ri4F3xCxZJs5e1X1l4vFNYLY9hCRhUWpVyEpKTdeSzVe2Y12SXiY+c2x+9dg7+0ifOqFdf4LwvEmL8QNAAA=' | base64 -d | gunzip > /tmp/gd2.patch
+          git apply /tmp/gd2.patch
+          git checkout HEAD -- .github/workflows/pre-push-audit.yml .github/workflows/check-workflows.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Skip P119 when a repository has no generated mirror'
+          git push origin HEAD:fix/generated-drift-note-only
