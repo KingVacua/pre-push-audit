@@ -3910,3 +3910,23 @@ Guard: P118 - `tests/fixtures/workflow_liveness/workflow_call_empty_trigger/` an
 Prevention (K-198): when checking a YAML trigger or mapping key, test whether the key exists before reading its value; a key with a null value is present, not absent. Keep a fixture for every legal pattern that caused a false positive and rerun `python3 scripts/check_workflow_liveness.py . --repo-name KingVacua/pre-push-audit --check` plus the survey after changing trigger parsing.
 
 Status: closed.
+
+## 2026-12-31 - generated CI fix data drifted from the knowledge note (K-199) - vacua-site, pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: `KingVacua/vacua-site` main was red for hours. `app/data/ci_fixes.json` and `app/data/ci_fixes_state.json` held 168 entries and 168 `rule_ids` after PR #229 added rule K-173 to the knowledge note, so the generated data no longer matched the note. Nothing failed until the audit ran.
+
+Cause (K-199): the generated fix data is a mirror of `app/data/ci-causes.md` (the repo's copy of the knowledge note; canonical path `plans/knowledge/ci-causes.md`), but no blocking check compared the note's rule ids, numbering and titles with both generated files before the audit step. The note could gain a rule while the generated JSON and state stayed at the older count, and the mismatch stayed silent until a later check read the data.
+
+Evidence: before this change `KingVacua/pre-push-audit` had no `scripts/check_generated_drift.py`, no P119 rule and no fixture for missing entries, extra entries, duplicate ids, numbering gaps or title mismatches. The vacua-site break was a new K-173 in the note with only 168 ids in the generated files; current vacua-site main `00999d0` has 169 rules in the note and both files, and the new check reports 0 findings there and 0 findings on pre-push-audit main. `scripts/check_generated_drift.py` reports the source, rule range K-1..K-198 on pre-push-audit (K-1..K-173 on vacua-site), the compared pairs and the live-data snapshots it cannot check automatically.
+
+Fixed by: added `scripts/check_generated_drift.py` (rule P119) with `tests/test_generated_drift.py` and fixtures under `tests/fixtures/generated_drift/`. It reads `plans/knowledge/ci-causes.md` (or `app/data/ci-causes.md` where that is the note), parses every rule id from K-1 to the newest, and compares `app/data/ci_fixes.json`, `app/data/ci_fixes_state.json` and `docs/RUNBOOK.md` when present. Each missing entry, extra entry, duplicate id, numbering gap (reserved K numbers are skipped) and mismatched title is its own finding naming the id with K-199. The report prints the source, rule range, compared pairs and pairs it cannot check automatically because they come from live GitHub data or an append-only ledger. Wired P119 into `scripts/check_all.py`, `scripts/knowledge_check.py`, `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `reports/guard-breaks-2026-12-17.md` and `.github/workflows/pre-push-audit.yml` as a blocking step before `Run audit gates`; `.github/workflows/check-workflows.yml` runs it through `check_all.py` on every contract checkout. No existing check was weakened and no other repository's workflow was edited.
+
+Did not work: relying on the audit run to discover generated data drift after the note changes; comparing only counts hides a replaced id or changed title; treating reserved K numbers as gaps would cry wolf on the valid K-5, K-6, K-84 and K-85 slots; checking only pre-push-audit's own files would miss the vacua-site shaped `app/data/ci-causes.md` note.
+
+Guard: P119 - `scripts/check_generated_drift.py` and `tests/test_generated_drift.py::GeneratedDriftP119Test` prove the clean fixture, a missing entry, a missing state rule, an extra entry, a duplicate id, a numbering gap, a JSON title mismatch, a RUNBOOK title mismatch, generator title transforms and `check_all` wiring; `tests/fixtures/generated_drift/` holds one fixture per case.
+
+Prevention (K-199): after changing the knowledge note or any generated CI fix data, run `python3 scripts/check_generated_drift.py . --repo-name KingVacua/pre-push-audit --check` and regenerate `app/data/ci_fixes.json`, `app/data/ci_fixes_state.json` and `docs/RUNBOOK.md` in the same change. Keep the rule ids, numbering and titles in the note and every mirror in step; run the check before the audit gates, never edit it to skip a missing rule, and report which generated pairs are covered and which live-data snapshots cannot be checked automatically.
+
+Status: closed.
