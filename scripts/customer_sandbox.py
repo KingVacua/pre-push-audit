@@ -50,6 +50,7 @@ import urllib.parse
 import urllib.request
 
 import intelligent_defusion
+import product_protections
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -1285,16 +1286,25 @@ def analyze_checkout(repo, commit, checkout, wall_seconds=DEFAULT_WALL_SECONDS, 
     }
 
 
-def write_reports(result, out_dir):
-    """Write private.json and customer.md into out_dir."""
+def write_reports(result, out_dir, run_id=None, utc_time=None):
+    """Write watermarked private.json and customer.md into out_dir."""
     os.makedirs(out_dir, exist_ok=True)
     private_path = os.path.join(out_dir, "private.json")
     customer_path = os.path.join(out_dir, "customer.md")
+    slug = product_protections.customer_slug(result.get("repository", "unknown"))
+    run_id = str(run_id or os.environ.get("GITHUB_RUN_ID") or "local")
+    if utc_time is None:
+        date_text = str(result.get("date") or "1970-01-01")
+        utc_time = "%sT00:00:00Z" % date_text
+    private_report = product_protections.add_private_watermark(result, slug, run_id, utc_time)
+    customer_text = product_protections.add_customer_watermark(
+        render_customer_markdown(result), slug, run_id, utc_time
+    )
     with open(private_path, "w", encoding="utf-8") as handle:
-        json.dump(result, handle, indent=2, ensure_ascii=False)
+        json.dump(private_report, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
     with open(customer_path, "w", encoding="utf-8") as handle:
-        handle.write(render_customer_markdown(result))
+        handle.write(customer_text)
     return customer_path, private_path
 
 
@@ -1339,7 +1349,42 @@ def run_sandbox(repo, commit, out_dir, wall_seconds=DEFAULT_WALL_SECONDS, step_s
             result["findings"].append(finding)
             result["front"] = select_front(result["findings"])
             result["summary"]["findings"] = len(result["findings"])
-        customer_path, private_path = write_reports(result, out_dir)
+        run_id = str(os.environ.get("GITHUB_RUN_ID") or "local")
+        actor = str(
+            os.environ.get("GITHUB_ACTOR")
+            or os.environ.get("USER")
+            or os.environ.get("USERNAME")
+            or "unknown"
+        )
+        moment = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        customer_path, private_path = write_reports(result, out_dir, run_id=run_id, utc_time=moment)
+        sent = [
+            product_protections.sent_record("customer.md", customer_path),
+            product_protections.sent_record("private.json", private_path),
+        ]
+        audit_path = os.path.join(out_dir, product_protections.AUDIT_FILENAME)
+        audit_event = {
+            "event": "sandbox_run",
+            "actor": actor,
+            "repository": full_name,
+            "commit": pinned,
+            "room": {
+                "steps": [
+                    {
+                        "name": step.get("name"),
+                        "ran": bool(step.get("ran")),
+                        "status": step.get("status", ""),
+                    }
+                    for step in result.get("steps", [])
+                ],
+                "scenarios": int(result.get("summary", {}).get("scenarios", 0)),
+                "scenarios_ran": int(result.get("summary", {}).get("scenarios_ran", 0)),
+            },
+            "findings_by_level": product_protections.levels_from_findings(result.get("findings")),
+            "sent": sent,
+            "audit_file": product_protections.AUDIT_FILENAME,
+        }
+        product_protections.append_audit_event(audit_path, audit_event, moment=moment)
         return result, customer_path, private_path
 
 

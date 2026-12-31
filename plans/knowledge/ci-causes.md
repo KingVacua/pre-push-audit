@@ -3649,3 +3649,64 @@ Guard: P56
 Prevention (K-185): delete a temporary proof helper workflow in the first change after its merge is done, remove its docs wording, and confirm the worker workflows still start on the PR and newest main run. Run `python3 scripts/check_workflow_names.py . --repo-name KingVacua/pre-push-audit` and `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26` after deleting or adding a workflow file.
 
 Status: closed.
+
+## 2026-12-31 - product protections were missing from the sandbox room (K-186) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: the sandbox room could issue reports with no proprietary licence, no trade secret register and no report watermark. A customer report or public doc could carry the defusion map, detection rules, check names, scoring, thresholds or allowlist strings without a failing check.
+
+Cause (K-186): the room wrote private.json and customer.md from the fixed front renderer, but product protections were not part of the product. The root `LICENSE` was MIT, there was no trade secret register or leak test, and a report had no customer slug, run id, UTC time, body hash or customer-only notice.
+
+Evidence: before this change the root held `LICENSE` with `MIT License`, no `LICENCE`, no `docs/trade-secrets.md` and no `config/trade-secrets.json`; `scripts/customer_sandbox.py` wrote only private.json and customer.md with no watermark, and no test scanned public docs or customer.md for method strings.
+
+Fixed by: added proprietary `LICENCE` in the name of Jermont Arthur Powell (all rights stay with him, customers get only a limited right to use the reports they buy, no method may be copied, marked not open source) and removed the MIT `LICENSE`. Added `docs/trade-secrets.md` and `config/trade-secrets.json` with six areas: defusion map, detection rules, check names, scoring, thresholds and allowlist, each with a line on how it is kept private. Added `scripts/product_protections.py` for report watermarks and the trade secret scanner. Both `customer.md` and `private.json` now carry the customer slug, run id, UTC time, short body hash and the `Issued to <slug> only.` notice. `docs/customer-sandbox.md` documents the protections.
+
+Did not work: leaving the MIT `LICENSE` in place would still mark the product open source; adding a licence file without a leak test would let method strings drift into public docs or customer.md; a watermark without a body hash cannot show a changed body.
+
+Guard: manual - `tests/test_product_protections.py` checks the licence terms, register coverage, no registered strings in public docs or customer.md, watermark fields, two different reports and tamper detection; no P rule was added.
+
+Prevention (K-186): keep the proprietary `LICENCE` and the trade secret register in the same change as any new public doc or report text. Add every new method, check, weight, threshold or allowlist detail to `config/trade-secrets.json` and `docs/trade-secrets.md`. Run `python3 -m unittest discover -s tests -p 'test_product_protections.py'` after changing customer report rendering, public docs or the register. Never print a method, check name, weight, threshold or allowlist key in `customer.md`, a public page, a log, an issue or an error message.
+
+Status: closed.
+
+## 2026-12-31 - report and audit records could be changed with no trace (K-187) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: a run left no append-only private record of who asked, which repository and commit ran, what the room did, findings by level only and what it sent out. A changed report body or a rewritten audit line had no hash or link to notice it.
+
+Cause (K-187): the room wrote reports as plain files and kept no audit trail. A customer report had no body hash, so a changed report could not be told from the issued one; a private run record, if added as a plain overwrite, could be rewritten without a check.
+
+Evidence: before this change `scripts/customer_sandbox.py` wrote only `private.json` and `customer.md`, with no `audit.jsonl`, no timestamp in Minneapolis time with exact UTC behind it and no hash chain; `tests/test_customer_sandbox.py` and `tests/test_intelligent_defusion.py` had no tamper test.
+
+Fixed by: `scripts/product_protections.py` now adds a short body hash and customer-only notice to both reports, and appends one JSON line per run to `audit.jsonl` under `customers/<slug>/reports/` with Minneapolis time and exact UTC, actor, repository, commit, room steps, findings counted by level only and sent report hashes. Each line carries `prev_hash` and `hash`; an existing trail is verified before every append. `customer-sandbox.yml` uploads `audit.jsonl` in the `sandbox-report` artifact. Added tamper tests for a changed report body and a rewritten audit line.
+
+Did not work: a timestamp alone does not show a changed line; a plain JSON file can be rewritten; hashing only the report without a customer-only line does not state who may use it.
+
+Guard: manual - `tests/test_product_protections.py` checks Minneapolis and UTC timestamps, the hash chain, refusal to append to a rewritten trail, report tamper detection and a full room run writing both watermarks and the audit event; no P rule was added.
+
+Prevention (K-187): keep the report body hash and customer-only notice on both reports, and keep the audit trail append-only with one JSON line per event, Minneapolis time followed by exact UTC, and `prev_hash` plus `hash` on every line. Verify an existing trail before appending and fail loud on a broken line. Run `python3 -m unittest discover -s tests -p 'test_product_protections.py'` after changing report writing, audit fields or the artifact upload path.
+
+Status: closed.
+
+## 2026-12-31 - front-only test failed on watermark run id digits (K-188) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: PR #327 failed its `pre-push audit` job in `tests.test_customer_sandbox.FrontOnlyTests.test_report_with_ten_findings_prints_only_two`: `AssertionError: '10' unexpectedly found in '# Sandbox report ...'`.
+
+Cause (K-188): the old front-only test asserted `"10" not in customer` on the whole `customer.md` file. K-186 added a watermark with the CI run id; run id `52910765539` contains `10`, so the legitimate marker broke the test. The local run used `run_id="local"` and hid the failure.
+
+Evidence: failed run 52910765539 job 163807390700 step "Run audit gates" ended with `FAIL: test_report_with_ten_findings_prints_only_two ... AssertionError: '10' unexpectedly found`; the same test passed locally without `GITHUB_RUN_ID`.
+
+Fixed by: the test now verifies the customer watermark with `verify_customer_watermark`, then checks `"10" not in body` only on the report body before the marker. The check that the front shows only two findings and no issue count stays in place.
+
+Did not work: removing run id or changing the marker to hide CI run ids would violate the watermark requirement; skipping the test or dropping the no-count check would weaken a check.
+
+Guard: manual - `tests/test_customer_sandbox.py` checks the body before the watermark and `tests/test_product_protections.py` checks watermark fields and tamper detection; no P rule was added.
+
+Prevention (K-188): an old substring test on a whole report must be checked against the report body before the watermark, and the watermark must be verified separately. Run the affected sandbox tests with a CI-like `GITHUB_RUN_ID` set, for example `GITHUB_RUN_ID=52910765539 python3 -m unittest discover -s tests -p 'test_customer_sandbox.py'`, after changing report output or markers. Never remove run id, UTC time or hash from a report to satisfy a substring test.
+
+Status: closed.
+
