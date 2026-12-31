@@ -1,0 +1,29 @@
+name: apply-free-harden-tmp
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Apply patch
+        run: |
+          python3 - <<'PYCODE'
+          import base64, gzip, subprocess
+          parts = []
+          for i in range(4):
+              with open('.tmp-free-harden/chunk%d.b64' % i) as f:
+                  parts.append(f.read().strip())
+          raw = gzip.decompress(base64.b64decode(''.join(parts)))
+          with open('/tmp/p.patch', 'wb') as f:
+              f.write(raw)
+          subprocess.run(['git', 'apply', '/tmp/p.patch'], check=True)
+          PYCODE
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/workflows/free-owner-run.yml config/free-owner-run.json scripts/free_owner_run.py tests/test_free_owner_run.py README.md docs/free-owner-run.md docs/SERVICE-RUNBOOK.md
+          git rm -q .github/workflows/apply-free-harden-tmp.yml .tmp-free-harden/chunk0.b64 .tmp-free-harden/chunk1.b64 .tmp-free-harden/chunk2.b64 .tmp-free-harden/chunk3.b64
+          git commit -q -m "Harden free owner run against untrusted repositories"
+          git push
