@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "changed_at": "2026-12-31T08:33:28Z",
+  "changed_at": "2026-12-31T09:12:51Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
-  "maintenance": true,
+  "maintenance": false,
   "repos": [
     {
       "repo": "KingVacua/ApollyonCore",
