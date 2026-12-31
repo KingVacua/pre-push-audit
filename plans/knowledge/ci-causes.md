@@ -3510,3 +3510,23 @@ Prevention (K-178): when `scripts/repo_list.py` warns about a public repository 
 Guard: manual - `scripts/repo_list.py` reads the documented `excluded` map from `contract/contract.json`; `contract.py check` rejects a missing reason or follow-up, and `tests/test_repo_list.py` and `tests/test_contract.py` lock the notice and validation. System check: no automated guard beyond the contract validation and tests; the two excluded repositories stay visible in the contract with their follow-up notes.
 
 Status: closed.
+
+## 2026-12-31 - customer code sandbox could leak the full map or stop on a hang (K-179) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: the repository had a customer scan report, but no room that cloned a public repository at a pinned commit, ran the workflow audit, pip-audit and a Python build and test attempt in order under fixed limits, and kept a full private map while showing only the report front. A hanging step or a full list of findings had no rule to stop it.
+
+Cause (K-179): the sandbox spec in services/sandbox.md and the report policy in services/report-policy.md were written for the next piece but not yet built. There was no fixed scenario script, no time limit inside the runner, and no tested split between private JSON and customer Markdown.
+
+Evidence: before this change there was no `scripts/customer_sandbox.py`, no `.github/workflows/customer-sandbox.yml` and no `tests/test_customer_sandbox.py`. The new tests cover a report with ten findings that prints only two and omits the count, and a hanging install step recorded as `hangs past the limit` while the build still runs.
+
+Fixed by: added `scripts/customer_sandbox.py`, `.github/workflows/customer-sandbox.yml`, `docs/customer-sandbox.md` and `tests/test_customer_sandbox.py`. The script clones at a pinned 40-character commit in a temp folder with no write token, runs inventory, the existing workflow audit, pip-audit when a Python requirements file exists, a Python-only build and test attempt, and the fixed ten-scenario list. A step that hits its 5-minute limit is recorded as `hangs past the limit` and later checks continue. The private JSON keeps all findings and scenarios; `customer.md` prints at most two heaviest items with where each starts, why it costs time and what to deal with first, and no full count. Added the manual-only workflow to `.github/workflow-state-exemptions.txt`; no other workflow and no existing check was changed.
+
+Did not work: showing every finding would leak the full rabbit hole and invite self-fix; letting a step run without a limit would stop later checks; skipping non-Python projects in silence would hide the missing build and test result.
+
+Guard: manual - `tests/test_customer_sandbox.py` locks the front-only rule, the hang-as-finding rule, input validation, out-of-scope reporting and the fixed scenario list; no P rule was added.
+
+Prevention (K-179): keep the front-only rule in `render_customer_markdown` and the hang-as-finding rule in `timeout_finding` and the ordered step wrappers. Run `python3 -m unittest discover -s tests -p 'test_customer_sandbox.py'` and `python3 scripts/check_all.py . --repo-name KingVacua/pre-push-audit --skip-p26` after changing the sandbox script or workflow. Never add a full issue count or more than two items to `customer.md`, never let a hanging step stop later checks, and keep the scenario list fixed in the script rather than ad hoc.
+
+Status: closed.
