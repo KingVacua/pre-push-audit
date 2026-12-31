@@ -3790,3 +3790,23 @@ Guard: P88 - `scripts/process_guard.py` and `tests/test_process_guard.py::Proces
 Prevention (K-192): when a new workflow must commit to protected `main`, add it to `KNOWN_CUSTOMER_WRITERS` with a test in the same PR that adds the workflow, and run `python3 scripts/process_guard.py --organizer config/organizer.json` plus `python3 -m unittest tests.test_process_guard tests.test_guard_breaks` before merge. Never add a workflow to the list without a real record or report that must land on main.
 
 Status: closed.
+
+## 2026-12-31 - free owner quota could be reset by forks and refilled by one account (K-193) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: the 24-hour free run rule used the repository id, so a fork got a new id and a fresh free run, and one person could repeat that with many forks or many different repositories in one day. An empty repository also wrote no record line, so an empty-repository request did not count toward the daily cap.
+
+Cause (K-193): the gate keyed its 24-hour check on the fork-local repository id, not on the upstream repository. It also had only one total daily cap and no cap per account, and the empty-repository path returned before `slot.finish` wrote a record line. A quota keyed on a mutable or fork-local value is easy to reset by forking or renaming, and a quota path that skips the record line is easy to bypass.
+
+Evidence: `scripts/free_owner_run.py` before this change compared `record["repo_id"] == repo_id`, the gate took only `daily_cap`, `_check_limits` counted only all runs for the day, and the `FreeRunEmptyRepository` branch returned `None` as the record. PR #330 had set the 24-hour key to the fork-local repository id and left empty runs unrecorded.
+
+Fixed by: added `resolve_repository_family` to follow the GitHub fork parent chain through `parent.full_name` to the non-fork upstream repository id and fail closed when the chain cannot be confirmed. New records store `family_id`, `family_repository` and `account`. The 24-hour check uses the family id and a fork refusal names the upstream repository. An allowed fork report says that the run counted against the upstream repository by its full name. Added `account_daily_cap`: 2 to `config/free-owner-run.json` and the per-account refusal names the limit. Empty repository runs now append a record line with the `no-commit` marker and count toward both caps. No existing cap or check was removed or weakened.
+
+Did not work: keying on the fork name would let a rename reset the quota; keying on the fork id gives every fork a fresh slot; skipping the empty record line lets empty repositories bypass the cap; refusing only when the fork name matches would miss renamed forks.
+
+Guard: manual - `tests/test_free_owner_run.py` covers fork after upstream refused, fork first then upstream refused, a renamed fork-of-a-fork matched through the parent chain, the fork report note, the per-account cap refusal with no report written, a different account still allowed, and the empty `no-commit` record counting toward the daily cap; no P rule was added.
+
+Prevention (K-193): never key a shared quota on a fork-local or mutable value. Resolve the upstream family through the fork parent chain and store the family id on every record, including records with no commit, and keep a separate cap per account as well as the total daily cap. Test both fork orderings, a renamed fork chain, a different account, the refusal path with no report or record, and the empty-repository record. Run `python3 -m unittest tests.test_free_owner_run` after changing the gate.
+
+Status: closed.

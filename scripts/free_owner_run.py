@@ -13,14 +13,18 @@ code, build files, tests or scripts from the audited repository.
 The gate keeps the free path honest:
 
 - public repositories only;
-- one free run per repository in 24 hours, keyed by the numeric repository id;
-- one total cap per Minneapolis day so a burst cannot burn the runner;
+- one free run per repository family in 24 hours, keyed by the numeric
+  upstream repository id found through the fork parent chain;
+- one total cap and one per-account cap per Minneapolis day so one person
+  cannot fill the day with many repositories;
 - hard repository, file, tree and time limits from `config/free-owner-run.json`;
 - a clear `Refused:` message on any limit; a refusal is never a pass.
 
-Each completed free run appends one hash-chained JSON line to the record store.
-The line holds the repository, repository id, commit, Minneapolis date, result,
-counter and the exact UTC time. The store never holds repository code.
+Each completed free run, including an empty repository run, appends one
+hash-chained JSON line to the record store. The line holds the repository,
+repository id, family id, account, commit (or the `no-commit` marker),
+Minneapolis date, result, counter and the exact UTC time. The store never
+holds repository code.
 
 Plain Python 3. No third-party packages are imported here.
 """
@@ -54,6 +58,9 @@ DEFAULT_CONFIG_PATH = os.path.join(ROOT, "config", "free-owner-run.json")
 DEFAULT_STORE_PATH = os.path.join(ROOT, "free-runs", "audit.jsonl")
 DEFAULT_OUT_DIR = "free-report"
 DEFAULT_DAILY_CAP = 10
+DEFAULT_ACCOUNT_DAILY_CAP = 2
+NO_COMMIT_MARKER = "no-commit"
+MAX_FORK_CHAIN = 20
 DEFAULT_LIMITS = {
     "max_repo_kb": 102400,
     "max_file_bytes": 1048576,
@@ -124,7 +131,7 @@ def load_config(path=None):
     if not isinstance(payload, dict):
         raise FreeRunRefused("Refused: free run settings must be a JSON object.")
     config = {}
-    for key in ("daily_cap",) + tuple(DEFAULT_LIMITS):
+    for key in ("daily_cap", "account_daily_cap") + tuple(DEFAULT_LIMITS):
         value = payload.get(key)
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise FreeRunRefused(
@@ -193,6 +200,18 @@ def fetch_repository_metadata(repo, opener=None):
     size = payload.get("size")
     if isinstance(size, bool) or not isinstance(size, int) or size < 0:
         size = 0
+    parent = payload.get("parent")
+    parent_ref = None
+    if isinstance(parent, dict):
+        parent_id = parent.get("id")
+        parent_name = str(parent.get("full_name") or "").strip()
+        if (
+            not isinstance(parent_id, bool)
+            and isinstance(parent_id, int)
+            and parent_id >= 1
+            and parent_name
+        ):
+            parent_ref = {"id": parent_id, "full_name": parent_name}
     return {
         "full_name": str(payload.get("full_name") or full_name),
         "id": repo_id,
@@ -200,6 +219,8 @@ def fetch_repository_metadata(repo, opener=None):
         "archived": bool(payload.get("archived")),
         "size": size,
         "default_branch": str(payload.get("default_branch") or "").strip() or None,
+        "fork": bool(payload.get("fork")),
+        "parent": parent_ref,
     }
 
 
@@ -216,6 +237,83 @@ def check_public_repository(repo, metadata_lookup=None):
             "Refused: could not confirm the default branch for %s." % full_name
         )
     return meta
+
+
+def resolve_repository_family(full_name, meta, metadata_lookup=None):
+    """Return the upstream root repository for a repository and its forks.
+
+    A fork is matched through the GitHub fork parent chain, never by its
+    name. The root repository id is the family key for the 24-hour rule.
+    A fork whose parent chain cannot be confirmed is refused.
+    """
+    lookup = metadata_lookup or fetch_repository_metadata
+    current = meta
+    current_name = str(meta.get("full_name") or full_name)
+    is_fork = bool(meta.get("fork"))
+    if not is_fork:
+        return {
+            "id": meta.get("id"),
+            "repository": current_name,
+            "is_fork": False,
+        }
+    seen = {meta.get("id")}
+    for _ in range(MAX_FORK_CHAIN):
+        parent = current.get("parent")
+        parent_id = parent.get("id") if isinstance(parent, dict) else None
+        parent_name = str(parent.get("full_name") or "").strip() if isinstance(parent, dict) else ""
+        if (
+            isinstance(parent_id, bool)
+            or not isinstance(parent_id, int)
+            or parent_id < 1
+            or not parent_name
+        ):
+            raise FreeRunRefused(
+                "Refused: could not confirm the upstream repository for fork %s."
+                % full_name
+            )
+        if parent_id in seen:
+            raise FreeRunRefused(
+                "Refused: the fork parent chain for %s has a loop." % full_name
+            )
+        try:
+            parent_meta = lookup(parent_name)
+        except FreeRunRefused:
+            raise
+        except Exception as error:  # noqa: BLE001 - keep the refusal message clear
+            raise FreeRunRefused(
+                "Refused: could not confirm the upstream repository for fork %s: %s"
+                % (full_name, error)
+            ) from error
+        if (
+            not isinstance(parent_meta, dict)
+            or parent_meta.get("private")
+            or not isinstance(parent_meta.get("id"), int)
+            or isinstance(parent_meta.get("id"), bool)
+            or parent_meta.get("id") < 1
+        ):
+            raise FreeRunRefused(
+                "Refused: could not confirm the upstream repository for fork %s."
+                % full_name
+            )
+        if parent_meta.get("id") != parent_id:
+            raise FreeRunRefused(
+                "Refused: the fork parent chain for %s changed while it was checked."
+                % full_name
+            )
+        parent_full_name = str(parent_meta.get("full_name") or parent_name)
+        if not parent_meta.get("fork"):
+            return {
+                "id": parent_meta["id"],
+                "repository": parent_full_name,
+                "is_fork": True,
+            }
+        seen.add(parent_meta["id"])
+        current = parent_meta
+        current_name = parent_full_name
+    raise FreeRunRefused(
+        "Refused: the fork parent chain for %s is longer than %d steps."
+        % (full_name, MAX_FORK_CHAIN)
+    )
 
 
 def fetch_default_branch_head(repo, default_branch, opener=None):
@@ -371,27 +469,59 @@ def _record_time(record):
     return dt.datetime.fromisoformat(text).astimezone(dt.timezone.utc)
 
 
-def _check_limits(records, repo_id, repository, moment, daily_cap):
-    last_for_repo = None
+def _record_account(record):
+    account = record.get("account")
+    if isinstance(account, str) and account.strip():
+        return account.strip().lower()
+    repository = str(record.get("repository") or "")
+    if "/" in repository:
+        return repository.split("/", 1)[0].lower()
+    return ""
+
+
+def _check_limits(
+    records,
+    repo_id,
+    repository,
+    moment,
+    daily_cap,
+    account_daily_cap=DEFAULT_ACCOUNT_DAILY_CAP,
+    family_id=None,
+    family_repository=None,
+    account=None,
+):
+    key_id = repo_id if family_id is None else family_id
+    family_name = str(family_repository or repository)
+    account_name = str(account or repository.split("/", 1)[0]).strip()
+    last_for_family = None
     for record in records:
-        if record.get("repo_id") == repo_id:
+        record_family = record.get("family_id", record.get("repo_id"))
+        if record_family == key_id:
             try:
                 when = _record_time(record)
             except ValueError as error:
                 raise FreeRunRefused(
                     "Refused: free run record store has a bad UTC time: %s" % error
                 ) from error
-            if last_for_repo is None or when > last_for_repo:
-                last_for_repo = when
-    if last_for_repo is not None and moment < last_for_repo + REPO_COOLDOWN:
-        next_time = product_protections.utc_text(last_for_repo + REPO_COOLDOWN)
+            if last_for_family is None or when > last_for_family:
+                last_for_family = when
+    if last_for_family is not None and moment < last_for_family + REPO_COOLDOWN:
+        next_time = product_protections.utc_text(last_for_family + REPO_COOLDOWN)
+        if repository.lower() == family_name.lower():
+            raise FreeRunRefused(
+                "Refused: %s already had a free run within the last 24 hours. "
+                "One free run is allowed per repository family in 24 hours. "
+                "Try again at or after %s." % (repository, next_time)
+            )
         raise FreeRunRefused(
-            "Refused: %s already had a free run within the last 24 hours. "
-            "One free run is allowed per repository in 24 hours. "
-            "Try again at or after %s." % (repository, next_time)
+            "Refused: %s is a fork in the repository family of %s, which already "
+            "had a free run within the last 24 hours. One free run is allowed per "
+            "repository family in 24 hours. Try again at or after %s."
+            % (repository, family_name, next_time)
         )
     today = _local_date(moment)
     today_count = 0
+    account_count = 0
     for record in records:
         try:
             when = _record_time(record)
@@ -401,11 +531,20 @@ def _check_limits(records, repo_id, repository, moment, daily_cap):
             ) from error
         if _local_date(when) == today:
             today_count += 1
+            if account_name and _record_account(record) == account_name.lower():
+                account_count += 1
     if today_count >= daily_cap:
         raise FreeRunRefused(
             "Refused: the free run daily limit of %d runs is reached for %s "
             "(Minneapolis time). Try again on the next Minneapolis day."
             % (daily_cap, today)
+        )
+    if account_count >= account_daily_cap:
+        raise FreeRunRefused(
+            "Refused: the free run per-account daily limit of %d runs is reached "
+            "for account %s on %s (Minneapolis time). One account can get at most "
+            "%d free runs per Minneapolis day. Try again on the next Minneapolis day."
+            % (account_daily_cap, account_name, today, account_daily_cap)
         )
     return today, today_count
 
@@ -413,7 +552,19 @@ def _check_limits(records, repo_id, repository, moment, daily_cap):
 class _Reservation:
     """A held gate slot. Finish writes one append-only record line."""
 
-    def __init__(self, store_path, start_index, today, today_count, repo_id, repository, moment):
+    def __init__(
+        self,
+        store_path,
+        start_index,
+        today,
+        today_count,
+        repo_id,
+        repository,
+        moment,
+        family_id=None,
+        family_repository=None,
+        account=None,
+    ):
         self.store_path = store_path
         self.start_index = start_index
         self.today = today
@@ -421,6 +572,9 @@ class _Reservation:
         self.repo_id = repo_id
         self.repository = repository
         self.moment = moment
+        self.family_id = repo_id if family_id is None else family_id
+        self.family_repository = str(family_repository or repository)
+        self.account = str(account or repository.split("/", 1)[0]).strip()
         self.record = None
 
     def finish(self, commit, result):
@@ -428,8 +582,8 @@ class _Reservation:
         if self.record is not None:
             raise FreeRunError("a free run slot can only be finished once")
         commit_text = str(commit or "").strip().lower()
-        if not _COMMIT_RE.fullmatch(commit_text):
-            raise FreeRunError("free run record needs a full 40-character commit SHA")
+        if commit_text != NO_COMMIT_MARKER and not _COMMIT_RE.fullmatch(commit_text):
+            raise FreeRunError("free run record needs a full 40-character commit SHA or no-commit")
         if result not in ("pass", "fail"):
             raise FreeRunError("free run result must be 'pass' or 'fail'")
         records = _read_records(self.store_path)
@@ -440,6 +594,9 @@ class _Reservation:
             {
                 "repo_id": self.repo_id,
                 "repository": self.repository,
+                "family_id": self.family_id,
+                "family_repository": self.family_repository,
+                "account": self.account,
                 "commit": commit_text,
                 "date": self.today,
                 "result": result,
@@ -468,27 +625,65 @@ class FreeRunTimeout(RuntimeError):
 class FreeRunGate:
     """Checks the public-run limits and appends one record per finished run."""
 
-    def __init__(self, store_path, daily_cap=DEFAULT_DAILY_CAP, now=None):
+    def __init__(
+        self,
+        store_path,
+        daily_cap=DEFAULT_DAILY_CAP,
+        now=None,
+        account_daily_cap=DEFAULT_ACCOUNT_DAILY_CAP,
+    ):
         if isinstance(daily_cap, bool) or not isinstance(daily_cap, int) or daily_cap < 1:
             raise ValueError("daily_cap must be a positive integer")
+        if (
+            isinstance(account_daily_cap, bool)
+            or not isinstance(account_daily_cap, int)
+            or account_daily_cap < 1
+        ):
+            raise ValueError("account_daily_cap must be a positive integer")
         self.store_path = store_path
         self.daily_cap = daily_cap
+        self.account_daily_cap = account_daily_cap
         self.now = _now_utc(now) if now is not None else None
 
     @contextlib.contextmanager
-    def slot(self, repo_id, repository, now=None):
+    def slot(
+        self,
+        repo_id,
+        repository,
+        now=None,
+        family_id=None,
+        family_repository=None,
+        account=None,
+    ):
         """Hold an exclusive slot after the limits pass.
 
         The lock stays held until the slot exits, so two requests that arrive
-        together cannot both pass the daily cap or the per-repo check.
+        together cannot both pass the daily caps, the per-account cap or the
+        per-family check.
         """
         if isinstance(repo_id, bool) or not isinstance(repo_id, int) or repo_id < 1:
             raise FreeRunRefused("Refused: repository id is needed for the free run gate.")
+        if family_id is None:
+            family_id = repo_id
+        if (
+            isinstance(family_id, bool)
+            or not isinstance(family_id, int)
+            or family_id < 1
+        ):
+            raise FreeRunRefused("Refused: upstream repository id is needed for the free run gate.")
         moment = _now_utc(now if now is not None else self.now)
         with _store_lock(self.store_path):
             records = _read_records(self.store_path)
             today, today_count = _check_limits(
-                records, repo_id, repository, moment, self.daily_cap
+                records,
+                repo_id,
+                repository,
+                moment,
+                self.daily_cap,
+                account_daily_cap=self.account_daily_cap,
+                family_id=family_id,
+                family_repository=family_repository,
+                account=account,
             )
             reservation = _Reservation(
                 self.store_path,
@@ -498,6 +693,9 @@ class FreeRunGate:
                 repo_id,
                 repository,
                 moment,
+                family_id=family_id,
+                family_repository=family_repository,
+                account=account,
             )
             yield reservation
 
@@ -892,6 +1090,21 @@ def write_free_report(result, out_dir, moment, run_id="local"):
     return path
 
 
+def _add_run_notes(result, meta, family):
+    """Append the fork and archived notes without hiding earlier notes."""
+    notes = [str(result.get("note") or "").strip()]
+    if family.get("is_fork"):
+        notes.append(
+            "This repository is a fork. This run counted against the upstream repository %s."
+            % family.get("repository")
+        )
+    if meta.get("archived"):
+        notes.append(
+            "This repository is archived. The run checked the default branch head as it is."
+        )
+    result["note"] = "\n".join(note for note in notes if note)
+
+
 def _timeout_result(full_name, commit, date, wall_limit):
     finding = customer_sandbox.make_finding(
         "free_run",
@@ -950,12 +1163,26 @@ def run_free_audit(
             "Refused: %s is larger than the free run repository size limit of %d KB."
             % (full_name, config["max_repo_kb"])
         )
+    family = resolve_repository_family(
+        full_name, meta, metadata_lookup=metadata_lookup
+    )
     branch = meta["default_branch"]
     lookup_head = head_lookup or fetch_default_branch_head
     moment = _now_utc(now)
     run_id = str(run_id or os.environ.get("GITHUB_RUN_ID") or "local")
     date = _local_date(moment)
-    gate = FreeRunGate(store_path, daily_cap=config["daily_cap"], now=moment)
+    gate = FreeRunGate(
+        store_path,
+        daily_cap=config["daily_cap"],
+        account_daily_cap=config["account_daily_cap"],
+        now=moment,
+    )
+    slot_args = {
+        "now": moment,
+        "family_id": family["id"],
+        "family_repository": family["repository"],
+        "account": owner,
+    }
     try:
         if not branch:
             raise FreeRunEmptyRepository("%s has no default branch commit" % full_name)
@@ -965,7 +1192,7 @@ def run_free_audit(
             raise FreeRunRefused(
                 "Refused: could not read the default branch head for %s." % full_name
             )
-        with gate.slot(meta["id"], full_name, now=moment):
+        with gate.slot(meta["id"], full_name, **slot_args) as slot:
             result = {
                 "schema_version": 1,
                 "mode": "free-owner-empty",
@@ -975,9 +1202,11 @@ def run_free_audit(
                 "note": "This repository has no commits on its default branch. There is nothing to check.",
                 "findings": [],
             }
+            _add_run_notes(result, meta, family)
             report_result = report_payload(result)
             report_path = write_free_report(report_result, out_dir, moment, run_id=run_id)
-        return result, report_path, None
+            record = slot.finish(NO_COMMIT_MARKER, "pass")
+        return result, report_path, record
     commit = str(commit or "").strip().lower()
     if not _COMMIT_RE.fullmatch(commit):
         raise FreeRunRefused(
@@ -986,7 +1215,7 @@ def run_free_audit(
         )
     clone = clone_func or customer_sandbox.clone_pinned
     analyze = analyze_func or analyze_free_checkout
-    with gate.slot(meta["id"], full_name, now=moment) as slot:
+    with gate.slot(meta["id"], full_name, **slot_args) as slot:
         clock = customer_sandbox.Clock(wall_limit)
         box = {}
 
@@ -1022,10 +1251,7 @@ def run_free_audit(
                 result = box.get("result")
         if not isinstance(result, dict):
             raise FreeRunError("the analysis did not return a result object")
-        if meta.get("archived") and not result.get("note"):
-            result["note"] = (
-                "This repository is archived. The run checked the default branch head as it is."
-            )
+        _add_run_notes(result, meta, family)
         report_result = report_payload(result)
         report_path = write_free_report(report_result, out_dir, moment, run_id=run_id)
         outcome = "fail" if report_result.get("findings") else "pass"
@@ -1086,13 +1312,10 @@ def main(argv=None):
     except (FreeRunError, customer_sandbox.SandboxError, FreeRunTimeout) as error:
         print("free owner run failed: %s" % error, file=sys.stderr)
         return 1
-    if record is None:
-        print("Free run complete for %s: EMPTY (no record; empty repository)." % args.repository)
-    else:
-        print(
-            "Free run complete for %s at %s: %s (counter %d)."
-            % (record["repository"], record["commit"], record["result"].upper(), record["counter"])
-        )
+    print(
+        "Free run complete for %s at %s: %s (counter %d)."
+        % (record["repository"], record["commit"], record["result"].upper(), record["counter"])
+    )
     print("Free report: %s" % report_path)
     return 0
 

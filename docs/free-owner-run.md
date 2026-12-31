@@ -9,11 +9,16 @@ branch head. The free result is the real room result, not a teaser.
    repository that cannot be confirmed as public is refused with one clear
    `Refused:` line that says public repositories only.
 2. Resolve the current head commit of the repository's default branch.
-3. Pass the gate. The gate allows one free run per repository in 24 hours,
-   keyed by the numeric repository id, and one total cap per Minneapolis day.
-   The default cap is in `config/free-owner-run.json`. A request over either
-   limit is refused with one clear `Refused:` line. A refusal exits nonzero,
-   writes no report and is never shown as a pass.
+3. Pass the gate. The gate allows one free run per repository family in 24
+   hours. A repository family is the upstream repository and all its forks.
+   The run finds the family by following the GitHub fork parent chain to the
+   numeric id of the upstream repository. It does not use the fork name, so a
+   renamed fork still matches the upstream. The gate also allows at most one
+   total cap and one per-account cap per Minneapolis day. Both caps are in
+   `config/free-owner-run.json`. A fork run that is allowed says plainly in
+   the report that the run counted against the upstream repository. A request
+   over any limit is refused with one clear `Refused:` line. A refusal exits
+   nonzero, writes no report and adds no record. It is never shown as a pass.
 4. Clone the public repository at the pinned default branch head into a fresh
    temporary folder with no write token. The free run treats the repository as
    untrusted input. It builds a bounded, symlink-free copy of the checkout and
@@ -26,12 +31,14 @@ branch head. The free result is the real room result, not a teaser.
    smallest fix. A passing repository gets `Result: PASS`. A repository with
    no workflows, an empty repository and an archived repository each end in a
    clear `Result:` line, never a crash. An empty repository gets a `Result:`
-   line and no record line, because it has no commit. The report carries the
-   customer watermark and never prints registered trade secret strings.
+   line and one record line with the `no-commit` marker, so it counts toward
+   both daily caps. The report carries the customer watermark and never prints
+   registered trade secret strings.
 6. Append one hash-chained JSON line to `free-runs/audit.jsonl` with the
-   repository, repository id, commit, Minneapolis date, result, counter, day
-   count, Minneapolis time and exact UTC time. The store is append-only and
-   never holds repository code. The workflow commits that line to `main`.
+   repository, repository id, family id, family repository, account, commit
+   or `no-commit` marker, Minneapolis date, result, counter, day count,
+   Minneapolis time and exact UTC time. The store is append-only and never
+   holds repository code. The workflow commits that line to `main`.
 7. Show the report in the run summary and keep it in the run as the
    `free-audit-report` artifact.
 
@@ -41,7 +48,8 @@ All limits are in `config/free-owner-run.json`:
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `daily_cap` | 10 | Free runs per Minneapolis day. |
+| `daily_cap` | 10 | Free runs per Minneapolis day, all accounts together. |
+| `account_daily_cap` | 2 | Free runs per GitHub account per Minneapolis day. |
 | `max_repo_kb` | 102400 | Repository size from GitHub metadata, in KB (100 MiB). |
 | `max_file_bytes` | 1048576 | Any one file larger than 1 MiB is refused before it is read. |
 | `max_total_bytes` | 20971520 | All regular files together, 20 MiB. |
@@ -60,7 +68,9 @@ outside the checkout, a path with `..`, a broken workflow symlink and a binary
 blob named like a workflow are skipped or recorded as a finding. They are
 never followed. A workflow symlink or binary workflow file ends with
 `Result: FAIL` and a plain workflow-audit finding, not a crash. The 24-hour
-per-repository refusal and the daily-cap refusal stay unchanged.
+repository-family rule and both daily caps are enforced against the
+hash-chained record store. If the fork parent chain cannot be confirmed, the
+run is refused instead of giving the fork a fresh slot.
 
 ## Honest route to the paid watch
 
@@ -88,9 +98,9 @@ and `free-report/free-report.md` by default. Use `--store`, `--out-dir` and
 
 - Private repository intake stays open. This free path is public-repository
   only and refuses private repositories.
-- Jermont's paid cost limit stays open. The daily cap in
-  `config/free-owner-run.json` is a safety limit for the free path, not the
-  paid cost limit; change `daily_cap` when he sets that limit.
-- Jermont must confirm the default safety limits above, especially the 1 MiB
-  file limit and the 20 MiB total limit, and decide whether a free run should
-  stay static-only while the paid room keeps the build and test attempt.
+- Jermont confirmed the default safety limits above, the static-only free run,
+  and that an empty repository run counts toward the daily caps with a
+  `no-commit` record marker. The paid room keeps the build and test attempt.
+- Jermont's paid cost limit stays open. The caps in
+  `config/free-owner-run.json` are safety limits for the free path, not the
+  paid cost limit; change `daily_cap` or `account_daily_cap` when he sets it.
