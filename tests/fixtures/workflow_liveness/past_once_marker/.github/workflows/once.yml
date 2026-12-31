@@ -1,0 +1,10 @@
+# Once: 2020-01-01
+name: past once marker
+on:
+  schedule:
+    - cron: '0 0 1 1 *'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi

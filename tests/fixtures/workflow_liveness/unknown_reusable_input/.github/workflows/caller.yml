@@ -1,0 +1,8 @@
+name: unknown reusable input
+on:
+  push:
+jobs:
+  call:
+    uses: ./.github/workflows/callee.yml
+    with:
+      surprise: value

@@ -1,0 +1,9 @@
+name: out of range cron
+on:
+  schedule:
+    - cron: '60 0 * * *'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi

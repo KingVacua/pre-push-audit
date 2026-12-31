@@ -1,0 +1,12 @@
+name: unusual but legal cron
+on:
+  schedule:
+    - cron: '59 23 29 2 *'
+    - cron: '0 0 * * 7'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi

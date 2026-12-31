@@ -1,0 +1,6 @@
+name: missing required reusable input
+on:
+  push:
+jobs:
+  call:
+    uses: ./.github/workflows/callee.yml

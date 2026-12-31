@@ -1,0 +1,9 @@
+name: misspelled schedule child
+on:
+  schedule:
+    - crons: '0 0 * * *'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi

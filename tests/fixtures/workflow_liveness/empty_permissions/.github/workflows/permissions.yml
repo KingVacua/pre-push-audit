@@ -1,0 +1,10 @@
+name: empty permissions on a pushing job
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  push:
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - run: git push origin HEAD:main

@@ -1,0 +1,11 @@
+name: undefined step output
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Use a missing step output
+        run: echo "${{ steps.ghost.outputs.value }}"
