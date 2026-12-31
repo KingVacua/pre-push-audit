@@ -1,9 +1,8 @@
-# Purpose: Temporary helper to move the final sandbox branch tree; delete after merge.
+# Purpose: Temporary helper kept in the customer sandbox PR for deletion after merge; no-op.
 # State: live
-# One-shot helper for branch feat/customer-sandbox-2026-12-31. It decodes files
-# under tmpfiles, writes only non-workflow files inside this repository, and
-# exits without changes when no complete payload is present. It uses the
-# built-in token and no repository secrets.
+# One-shot helper for branch feat/customer-sandbox-2026-12-31. It moved the
+# sandbox tree once and now records that the payload is gone. It writes no
+# files and uses only read access. Delete this workflow after merge.
 name: apply sandbox payload
 
 on:
@@ -19,29 +18,14 @@ concurrency:
 jobs:
   apply:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Decode payload and finish docs
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Record helper status
         run: |
           set -Eeuo pipefail
-          if [ "$(ls tmpfiles/final_part_*.txt 2>/dev/null | wc -l)" -lt 4 ]; then
-            echo "No complete payload present; helper has nothing to do."
-            exit 0
-          fi
-          python3 tmpfiles/final_apply.py
-          python3 scripts/knowledge_check.py --write-report
-          python3 scripts/make_runbook.py
-          git config user.name "sandbox-helper"
-          git config user.email "sandbox-helper@invalid"
-          git add -A
-          git commit -m "chore: finish sandbox branch with allowlist and K-180"
-          git config --local http.https://github.com/.extraheader \
-            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git push --quiet origin HEAD:refs/heads/feat/customer-sandbox-2026-12-31
+          echo "Sandbox tree already applied; delete this helper workflow after merge."
