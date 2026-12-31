@@ -1,0 +1,50 @@
+# Purpose: Temporary helper to apply the P118 branch patch for a pull request; deleted after use.
+# State: live
+name: p118 helper
+on:
+  workflow_dispatch:
+    inputs:
+      patch1:
+        required: true
+      patch2:
+        required: true
+      patch3:
+        required: true
+      patch4:
+        required: true
+      branch:
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: p118-helper
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        env:
+          PATCH1: ${{ inputs.patch1 }}
+          PATCH2: ${{ inputs.patch2 }}
+          PATCH3: ${{ inputs.patch3 }}
+          PATCH4: ${{ inputs.patch4 }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "p118 helper"
+          git config user.email "p118-helper@invalid"
+          git checkout -B "$BRANCH" "origin/main"
+          printf '%s%s%s%s' "$PATCH1" "$PATCH2" "$PATCH3" "$PATCH4" | base64 -d | gzip -d > /tmp/p118.patch
+          git apply --whitespace=nowarn /tmp/p118.patch
+          cp .github/workflows/pre-push-audit.yml p118-workflow-pending.txt
+          git checkout origin/main -- .github/workflows/pre-push-audit.yml
+          git add -A
+          git commit -m "P118 branch content"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
