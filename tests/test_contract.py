@@ -22,6 +22,21 @@ class ContractSchemaTest(ContractCase):
         shipped = hub.load(os.path.join(ROOT, "contract", "contract.json"))
         self.assertEqual(hub.registered_repos(shipped), [])
 
+    def test_a_documented_exclusion_needs_a_reason_and_follow_up(self):
+        broken = json.loads(json.dumps(hub.load(self.contract_path)))
+        broken["excluded"] = {"KingVacua/new-repo": {"reason": "not covered yet"}}
+        self.save(broken)
+        problems = hub.check(self.contract_path)
+        self.assertTrue(any("follow_up" in problem for problem in problems))
+
+    def test_a_repo_cannot_be_listed_and_excluded(self):
+        broken = json.loads(json.dumps(hub.load(self.contract_path)))
+        name = next(iter(broken["repos"]))
+        broken["excluded"] = {name: {"reason": "why", "follow_up": "when"}}
+        self.save(broken)
+        problems = hub.check(self.contract_path)
+        self.assertTrue(any("both" in problem for problem in problems))
+
     def test_an_unknown_need_reference_is_a_problem(self):
         broken = json.loads(json.dumps(hub.load(self.contract_path)))
         broken["repos"]["o/one"]["needs"].append("nope")

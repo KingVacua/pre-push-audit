@@ -1,7 +1,17 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-14",
+  "updated": "2026-12-30",
   "about": "One list of what each repo must have, when it must be written, and who writes it. scripts/contract.py reads this file. Edit it here, never in the tools.",
+  "excluded": {
+    "KingVacua/kalshi-trading-bot": {
+      "reason": "Covering it opens a large workflow repair: its 3 workflows have 57 check_all findings in a local run (P2, P3, P9, P13, P17, P25, P37, P45, P60, P73, P78 and P83; the checker skips P25 for other repos, leaving 51), plus 6 P24 pin findings, and the permissions audit adds 3 unused-write findings.",
+      "follow_up": "Fix the workflow findings in KingVacua/kalshi-trading-bot, or make it private, then remove this exclusion and add it to repos with its needs."
+    },
+    "KingVacua/perplexity-mcp-tools": {
+      "reason": "It has no workflow files; adding it to repos would fail P9 and P24 until that repository gains a workflow, and this change is limited to KingVacua/pre-push-audit.",
+      "follow_up": "Add a minimal .github/workflows/ci.yml there that runs on push and pull_request, or make it private, then remove this exclusion and add it to repos with its needs."
+    }
+  },
   "needs": {
     "keepalive": {
       "kind": "file",
