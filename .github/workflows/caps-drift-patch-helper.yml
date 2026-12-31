@@ -53,9 +53,9 @@ jobs:
             git checkout -B fix/caps-drift-checker HEAD
           fi
           if [ "$FINAL" = "true" ]; then
-            cat .caps-patch.1 > /tmp/caps.patch.b64
+            cat .caps-patch.* > /tmp/caps.patch.b64
             base64 -d /tmp/caps.patch.b64 | gzip -d > /tmp/caps.patch
-            git rm .caps-patch.1
+            git rm .caps-patch.*
             git apply --index /tmp/caps.patch
             git commit -m "Add free run cap drift checker"
             git push origin HEAD:fix/caps-drift-checker
