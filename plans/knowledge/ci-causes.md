@@ -3850,3 +3850,23 @@ Guard: manual - `tests/test_free_owner_run.py::RollingWindowBreakTests` has seve
 Prevention (K-195): treat the free run record stream as untrusted input on every read. Deduplicate allowed runs by run id and run fields, keep the later timestamp for conflicting duplicates, reject future UTC times and undated or malformed lines with explicit errors, validate the refusal marker against result and commit, and never skip a broken line or bad timestamp when counting. Test midnight boundaries, duplicates, missing days, truncated or broken chain lines, future and no-date records, and forged refusal markers after changing the gate.
 
 Status: closed.
+
+## 2026-12-31 - free run cap numbers in docs could drift from config (K-196) - pre-push-audit
+
+Seen: 2026-12-31
+
+Symptom: the cap numbers written in README.md, docs/OPERATIONS.md, docs/SERVICE-RUNBOOK.md, docs/free-owner-run.md and tests/test_free_owner_run.py could change independently of config/free-owner-run.json. A doc or test could quote a stale cap while the gate used a different limit, and every existing check still passed.
+
+Cause (K-196): the free run cap values had several copies in docs, source defaults and tests, but no checker compared those numbers with the source of truth in config/free-owner-run.json. A change to the config or to one doc line could leave another place behind in silence.
+
+Evidence: config/free-owner-run.json is the only file `scripts/free_owner_run.py` loads for `daily_cap`, `account_daily_cap`, `family_weekly_cap` and `account_weekly_cap`; before this change no check read the cap numbers in the docs, source defaults or `tests/test_free_owner_run.py` against that file. `scripts/check_caps_drift.py` reported 0 findings on the current tree.
+
+Fixed by: added `scripts/check_caps_drift.py` (rule P117) with `tests/test_caps_drift.py`. It reads `config/free-owner-run.json` and fails a stale cap number in current docs, source comments, source defaults or cap assertions in `tests/test_free_owner_run.py`, naming the file, line, cap name, doc value and real value. It skips examples, placeholders and historical lines that quote a merged head or an old run, and a missing config file exits 1 with one plain line naming `config/free-owner-run.json`. Wired P117 into `scripts/check_all.py`, `scripts/knowledge_check.py`, `.github/workflows/pre-push-audit.yml` and `.github/workflows/check-workflows.yml`; updated README, docs/OPERATIONS.md, docs/SERVICE-RUNBOOK.md, docs/free-owner-run.md and the guard-break report; regenerated docs/RUNBOOK.md and reports/no-automated-guard.md. No config value, code cap or existing check changed.
+
+Did not work: relying on review of docs and tests alone cannot see a stale number when only one place changes; skipping the docs or tests in the checker would hide the drift; matching every number near the word cap would flag reason-code lists, examples and old run notes.
+
+Guard: P117 - `scripts/check_caps_drift.py` reads `config/free-owner-run.json` and fails a stale cap number in current docs, source comments, source defaults or cap assertions in `tests/test_free_owner_run.py`, naming the file, line, cap name, doc value and real value; it skips examples, placeholders and historical lines and exits 1 with a plain line naming the config file when it is missing. `tests/test_caps_drift.py::CapsDriftP117Test` proves the stale doc, stale test assertion, missing config, historical skip, correct file and `check_all` wiring cases.
+
+Prevention (K-196): keep only config/free-owner-run.json as the source of truth for free run caps. Put each cap name beside its number in docs and tests, do not restate caps without the name, skip historical run notes and code examples in the checker, and run `python3 scripts/check_caps_drift.py . --repo-name KingVacua/pre-push-audit` after changing config/free-owner-run.json, a cap doc line, a source default or `tests/test_free_owner_run.py`.
+
+Status: closed.
