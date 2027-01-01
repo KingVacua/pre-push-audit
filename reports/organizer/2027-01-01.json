@@ -1,0 +1,329 @@
+{
+  "schema_version": 1,
+  "date": "2027-01-01",
+  "summary": {
+    "repositories_read": 2,
+    "repositories_off": 16,
+    "findings": 13
+  },
+  "repositories": [
+    {
+      "repository": "KingVacua/ApollyonCore",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/ApollyonCore: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/Helios",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/Helios: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/Orca",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/Orca: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/StepOne",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/StepOne: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/Stocks-Financial",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/Stocks-Financial: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/VacuaInterval",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/VacuaInterval-Canon",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval-Canon: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/VacuaInterval-GraphicNovel",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval-GraphicNovel: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/VacuaInterval-RiftWardens",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/VacuaInterval-RiftWardens: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/apollyon-core",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/apollyon-core: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/automations",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/automations: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/db-hygiene-audit",
+      "host": "github",
+      "state": "on",
+      "findings": 2,
+      "lines": [
+        "KingVacua/db-hygiene-audit: on - dry run report; no changes written.",
+        "  host: github",
+        "  labels to add: none",
+        "  issues with no label: none",
+        "  quiet issues (30 days or more): none",
+        "  quiet branches (30 days or more): none",
+        "  missing templates: issue template, pull request template",
+        "  missing plain README: no",
+        "  README how to run section: present",
+        "  top-level files with no clear place: none"
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/my-device",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/my-device: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/pre-push-audit",
+      "host": "github",
+      "state": "on",
+      "findings": 11,
+      "lines": [
+        "KingVacua/pre-push-audit: on - dry run report; no changes written.",
+        "  host: github",
+        "  labels to add: none",
+        "  issues with no label: #66 \"Weekly workflow audit\" - [open issue #66](https://github.com/KingVacua/pre-push-audit/issues/66), #89 \"Collect $19.77 from each customer for 2026-12\" - [open issue #89](https://github.com/KingVacua/pre-push-audit/issues/89), #103 \"Money summary for 2026-12\" - [open issue #103](https://github.com/KingVacua/pre-push-audit/issues/103), #134 \"Red runs audit: 2026-12-18\" - [open issue #134](https://github.com/KingVacua/pre-push-audit/issues/134), #194 \"Open pull request preflight findings\" - [open issue #194](https://github.com/KingVacua/pre-push-audit/issues/194), #202 \"Missed schedule healing\" - [open issue #202](https://github.com/KingVacua/pre-push-audit/issues/202), #292 \"Red runs audit: 2026-12-28\" - [open issue #292](https://github.com/KingVacua/pre-push-audit/issues/292), #308 \"Schedule drift dispatch\" - [open issue #308](https://github.com/KingVacua/pre-push-audit/issues/308), #346 \"Collect $19.77 from each customer for 2027-01\" - [open issue #346](https://github.com/KingVacua/pre-push-audit/issues/346)",
+        "  quiet issues (30 days or more): none",
+        "  quiet branches (30 days or more): none",
+        "  missing templates: issue template, pull request template",
+        "  missing plain README: no",
+        "  README how to run section: present",
+        "  top-level files with no clear place: none"
+      ],
+      "unlabeled_issues": [
+        {
+          "number": 66,
+          "title": "Weekly workflow audit",
+          "url": "https://github.com/KingVacua/pre-push-audit/issues/66"
+        },
+        {
+          "number": 89,
+          "title": "Collect $19.77 from each customer for 2026-12",
+          "url": "https://github.com/KingVacua/pre-push-audit/issues/89"
+        },
+        {
+          "number": 103,
+          "title": "Money summary for 2026-12",
+          "url": "https://github.com/KingVacua/pre-push-audit/issues/103"
+        },
+        {
+          "number": 134,
+          "title": "Red runs audit: 2026-12-18",
+          "url": "https://github.com/KingVacua/pre-push-audit/issues/134"
+        },
+        {
+          "number": 194,
+          "title": "Open pull request preflight findings",
+          "url": "https://github.com/KingVacua/pre-push-audit/issues/194"
+        },
+        {
+          "number": 202,
+          "title": "Missed schedule healing",
+          "url": "https://github.com/KingVacua/pre-push-audit/issues/202"
+        },
+        {
+          "number": 292,
+          "title": "Red runs audit: 2026-12-28",
+          "url": "https://github.com/KingVacua/pre-push-audit/issues/292"
+        },
+        {
+          "number": 308,
+          "title": "Schedule drift dispatch",
+          "url": "https://github.com/KingVacua/pre-push-audit/issues/308"
+        },
+        {
+          "number": 346,
+          "title": "Collect $19.77 from each customer for 2027-01",
+          "url": "https://github.com/KingVacua/pre-push-audit/issues/346"
+        }
+      ]
+    },
+    {
+      "repository": "KingVacua/vacua-bridge",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-bridge: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/vacua-inbox",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-inbox: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/vacua-prompt-library",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-prompt-library: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    },
+    {
+      "repository": "KingVacua/vacua-site",
+      "host": "github",
+      "state": "off",
+      "findings": 0,
+      "lines": [
+        "KingVacua/vacua-site: off - repository switch is off; nothing to do."
+      ],
+      "unlabeled_issues": []
+    }
+  ],
+  "guard_lines": [],
+  "change": {
+    "earlier_report": "2026-12-31",
+    "new": [
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "issue with no label",
+        "target": "#346"
+      }
+    ],
+    "fixed": [],
+    "still_open": [
+      {
+        "repository": "KingVacua/db-hygiene-audit",
+        "rule": "missing template",
+        "target": "issue template"
+      },
+      {
+        "repository": "KingVacua/db-hygiene-audit",
+        "rule": "missing template",
+        "target": "pull request template"
+      },
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "issue with no label",
+        "target": "#103"
+      },
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "issue with no label",
+        "target": "#134"
+      },
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "issue with no label",
+        "target": "#194"
+      },
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "issue with no label",
+        "target": "#202"
+      },
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "issue with no label",
+        "target": "#292"
+      },
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "issue with no label",
+        "target": "#308"
+      },
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "issue with no label",
+        "target": "#66"
+      },
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "issue with no label",
+        "target": "#89"
+      },
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "missing template",
+        "target": "issue template"
+      },
+      {
+        "repository": "KingVacua/pre-push-audit",
+        "rule": "missing template",
+        "target": "pull request template"
+      }
+    ]
+  }
+}
