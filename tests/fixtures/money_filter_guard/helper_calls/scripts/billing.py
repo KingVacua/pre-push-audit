@@ -1,4 +1,4 @@
-"""Passing fixture for P121: calls the shared owner_dues helper."""
+"""Passing fixture for P121: calls the shared owner_dues helper directly."""
 
 import owner_dues
 
