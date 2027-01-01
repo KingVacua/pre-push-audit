@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2027-01-01T10:20:06Z",
+  "changed_at": "2027-01-01T12:16:52Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -19,23 +19,16 @@
     {
       "repo": "KingVacua/Orca",
       "state": "ok",
-      "checked_at": "2027-01-01T09:19:21Z",
+      "checked_at": "2027-01-01T12:12:07Z",
       "maintenance": false,
       "newest": {
-        "workflow": "heal schedule backstop",
+        "workflow": "self-check",
         "sha": "d68411a",
-        "conclusion": "queued",
-        "started_at": "2027-01-01T09:19:18Z"
+        "conclusion": "in_progress",
+        "started_at": "2027-01-01T12:11:43Z"
       },
       "failed": [],
-      "late": [
-        {
-          "workflow": "heal missed schedules",
-          "file": "heal-schedules.yml",
-          "last": "2027-01-01T03:54:46Z",
-          "reason": "quiet for 324 minutes"
-        }
-      ],
+      "late": [],
       "healed": [],
       "skipped": []
     },
@@ -98,29 +91,16 @@
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2027-01-01T10:19:55Z",
+      "checked_at": "2027-01-01T12:09:38Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
         "sha": "063ea56",
         "conclusion": "in_progress",
-        "started_at": "2027-01-01T10:19:46Z"
+        "started_at": "2027-01-01T12:09:27Z"
       },
       "failed": [],
-      "late": [
-        {
-          "workflow": "heal schedule backstop",
-          "file": "heal-backstop.yml",
-          "last": "2027-01-01T07:48:33Z",
-          "reason": "quiet for 151 minutes"
-        },
-        {
-          "workflow": "heal missed schedules",
-          "file": "heal-schedules.yml",
-          "last": "2027-01-01T07:48:53Z",
-          "reason": "quiet for 151 minutes"
-        }
-      ],
+      "late": [],
       "healed": [],
       "skipped": []
     },
@@ -175,18 +155,22 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2027-01-01T10:19:51Z",
+      "checked_at": "2027-01-01T11:27:57Z",
       "maintenance": false,
       "newest": {
-        "workflow": "uptime",
-        "sha": "f697f89",
-        "conclusion": "pending",
-        "started_at": "2027-01-01T10:19:44Z"
+        "workflow": "self-check",
+        "sha": "d654f5e",
+        "conclusion": "in_progress",
+        "started_at": "2027-01-01T11:27:27Z"
       },
       "failed": [],
       "late": [],
       "healed": [],
       "skipped": [
+        {
+          "workflow": "-",
+          "reason": "skipped a run with an unreadable workflow path"
+        },
         {
           "workflow": "-",
           "reason": "skipped a run with an unreadable workflow path"
