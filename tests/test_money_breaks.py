@@ -548,6 +548,31 @@ class MoneyBreakTest(unittest.TestCase):
 
     # owner_dues
 
+    def test_owner_dues_never_bills_own_repo_entry(self):
+        outside = self.write_customer("outside/widgets")
+        own = self.write_customer("KingVacua/internal-repo")
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-12-01",
+            ],
+            client="issue",
+            issues=[],
+        )
+        self.assert_good(completed)
+        self.assertEqual(len(result["posts"]), 1)
+        body = result["posts"][0][1]["body"]
+        self.assertIn("Customers: 1.", body)
+        self.assertIn("Skipped entries: 1 (demo or own-repo, not billed).", body)
+        self.assertIn(outside, body)
+        self.assertNotIn(own, body)
+        self.assertIn("Total due: $19.77 for 2026-12.", body)
+
     def test_owner_dues_wrong_price_fails(self):
         self.write_customer(price="$0.00 per month")
         completed, result = self.run_case(

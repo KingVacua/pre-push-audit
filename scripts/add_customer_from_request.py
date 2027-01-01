@@ -475,14 +475,15 @@ def refresh_index(customers_dir, changed_folder=None, now=None):
                 updated = str(old["updated"])
             else:
                 updated = stamp
-            entries.append(
-                {
-                    "folder": name,
-                    "repository": repository,
-                    "state": state,
-                    "updated": updated,
-                }
-            )
+            entry = {
+                "folder": name,
+                "repository": repository,
+                "state": state,
+                "updated": updated,
+            }
+            if old.get("demo") is True:
+                entry["demo"] = True
+            entries.append(entry)
     entries.sort(key=lambda item: (item["updated"], item["folder"]), reverse=True)
     data = {"schema_version": 1, "updated": stamp, "customers": entries}
     os.makedirs(customers_dir, exist_ok=True)
