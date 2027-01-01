@@ -1,0 +1,61 @@
+diff --git a/docs/RUNBOOK.md b/docs/RUNBOOK.md
+index a670517..525c657 100644
+--- a/docs/RUNBOOK.md
++++ b/docs/RUNBOOK.md
+@@ -68,7 +68,7 @@ When step 2 finds no test command, the guard fails plainly with `no test command
+ ### K-27 - GitHub billing block stopped every job before it started
+ - What you see: GitHub billing block stopped every job before it started.
+ - Check first: 1) Open run 49031910553 (workflow `BOOK-VACUA coordinated CI`). 2) ask Buffy
+-- Fix in GitHub web page: when many jobs fail before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears.
++- Fix in GitHub web page: when a job fails before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears.
+ - Fix in repo: ask Buffy
+ - Can it wait: ask Buffy
+ 
+diff --git a/plans/knowledge/ci-causes.md b/plans/knowledge/ci-causes.md
+index 7494307..88f75e0 100644
+--- a/plans/knowledge/ci-causes.md
++++ b/plans/knowledge/ci-causes.md
+@@ -500,25 +500,25 @@ Guard: P35
+ 
+ Prevention (K-26): a dues issue must never point at a mail body that may not exist. When you add a monthly report for an existing customer, generate the matching `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt` in the same change, with the due line `Amount due for <YYYY-MM>: $19.77 a month.` from `MONTHLY_PRICE`; generate mail bodies for existing reports too when they are missing. `scripts/owner_dues.py` lists every missing mail body under `Mail body missing: <path>`, and `scripts/operations_check.py` checks every report/mail pair. Run `python3 -m unittest discover -s tests -q` and `python3 scripts/operations_check.py` after changing customer reports or owner dues.
+ 
+-## 2026-12-17 - GitHub billing block stopped every job before it started (K-27) - VacuaInterval, Orca, automations
++## 2026-12-17 - GitHub billing block stopped every job before it started (K-27) - VacuaInterval, Orca, automations, kalshi-trading-bot
+ 
+-Seen: 2026-12-12 to 2026-12-14
++Seen: 2026-12-12 to 2026-12-14; again 2027-01-01
+ 
+ Symptom: jobs showed red with no step logs and the annotation `The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`.
+ 
+-Status: closed.
++Status: open.
+ 
+-Cause (K-27): the GitHub account billing or spending limit blocked job start for 260 runs from 2026-12-12T22:02:40Z to 2026-12-14T09:04:20Z. No workflow step executed, so no repository change could affect it. The runs were in VacuaInterval (245), Orca (10) and automations (5).
++Cause (K-27): the GitHub account billing or spending limit blocked job start for 260 runs from 2026-12-12T22:02:40Z to 2026-12-14T09:04:20Z, and again on 2027-01-01. No workflow step executed, so no repository change could affect it. The first block was in VacuaInterval (245), Orca (10) and automations (5); the 2027-01-01 recurrence was in private KingVacua/kalshi-trading-bot.
+ 
+-Evidence: 260 of the 398 failed runs in the 2026-12-03 to 2026-12-17 window had that exact annotation. The first was run 49031910553 (VacuaInterval, workflow `BOOK-VACUA coordinated CI`); the last was run 49250318340 (automations, workflow `probe`); Orca run 49106676657 (workflow `Apollyon heartbeat`, job `pulse`) had the same annotation. All 260 annotations were checked from the run summary; no job log exists because the jobs never started.
++Evidence: 260 of the 398 failed runs in the 2026-12-03 to 2026-12-17 window had that exact annotation. The first was run 49031910553 (VacuaInterval, workflow `BOOK-VACUA coordinated CI`); the last was run 49250318340 (automations, workflow `probe`); Orca run 49106676657 (workflow `Apollyon heartbeat`, job `pulse`) had the same annotation. All 260 annotations were checked from the run summary; no job log exists because the jobs never started. On 2027-01-01, kalshi-trading-bot workflow `Kalshi bot scan` run 53155484236 on main commit 6e8b81b had no steps on jobs `scan` and `queue_next`; both annotations said `The job was not started because recent account payments have failed or your spending limit needs to be increased`. Attempt 2 failed the same way. The commit changed only `journal.db` and `report_2027-01-01.json`, and the workflow YAML parsed cleanly, so code, secrets and market data were not the cause.
+ 
+-Fixed by: the owner restored GitHub Actions billing and the spending limit. No repository commit was involved. No billing-block annotation was seen after 2026-12-14T09:04:20Z.
++Fixed by: the owner restored GitHub Actions billing after the 2026-12-14 block. The 2027-01-01 recurrence is still open until the owner restores billing and the spending limit. No repository commit is involved.
+ 
+-Did not work: rerunning the workflows or editing workflow files did not work while the account block was active; every job stopped before it started.
++Did not work: rerunning the workflows or editing workflow files did not work while the account block was active; every job stopped before it started. On 2027-01-01 a second attempt at run 53155484236 also stopped before any step ran.
+ 
+ Guard: manual - waits on Jermont to fix the GitHub Actions billing or spending limit; it is outside the repository.
+ 
+-Prevention (K-27): when many jobs fail before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears. Do not debug a step log or weaken a workflow for this message. Before adding more scheduled workflows, confirm the payment method and Actions spending limit are active.
++Prevention (K-27): when a job fails before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears. If there are no step logs and the annotation names billing, do not open a code PR, do not edit the workflow and do not treat a rerun as a code test; the cause is outside the repository. Before adding more scheduled workflows, confirm the payment method and Actions spending limit are active.
+ 
+ ## 2026-12-17 - malformed workflow YAML on main stopped every job (K-28) - VacuaInterval, pre-push-audit
+ 
+diff --git a/reports/no-automated-guard.md b/reports/no-automated-guard.md
+index e0938e2..bbd025a 100644
+--- a/reports/no-automated-guard.md
++++ b/reports/no-automated-guard.md
+@@ -65,4 +65,4 @@ Next rule to build: **K-195 - free owner rolling caps could be gamed by duplicat
+ | K-41 - pre-push audit blocked a branch push because the test suite failed | 2026-12-18 | the branch owner runs the pre-push audit and fixes the failing branch tests before pushing. | run the repository test command before you push, and fix the failing branch tests. Keep temporary apply workflows compliant with P1 to P50: add `# Purpose:` and `# State:`, use least-privilege permissions, add `timeout-minutes`, and pin actions with a release comment. Do not merge a red branch; the audit classifies a blocked branch push as K-41, not as a live main break. |
+ | K-33 - optional Notion token absent failed state drift instead of skipping | 2026-12-14 | waits on a NOTION_TOKEN Jermont holds to test the optional Notion compare path. | split the workflow into a tokenless file check that always runs and a compare step gated by `if: steps.<id>.outputs.on == 'true'`. When the token is absent, print one notice saying the compare is skipped, exit 0 and keep the file check result. Never exit nonzero or report the compare as passed when the token is absent; test with the token unset. |
+ | K-30 - public GitHub API rate limit blocked GraphicNovel canon fetch | 2026-12-16 | the shared classifier now marks quota failures and keeps them out of live-break and repeat detection and separate in reports, but only a real token or a runner with its own quota removes the public API limit entirely; a live tokenless fetch from a shared runner still depends on the runner IP. | fetch public canon source from `github.com/<owner>/<repo>/archive/...` or a raw URL, not an unauthenticated `api.github.com` contents endpoint. If a token is needed, read it from env and never log it. On HTTP 403, check the rate-limit headers and wait or fall back; do not report the source as missing. Run the canon check from a runner with no token before merging. The failed-run readers use `scripts/quota_failure.py`; do not mark a test or build error that mentions the API as quota, and do not use it to excuse a failure that does not show a rate-limit failure line. The classifier makes a quota failure harmless in live-break and repeat reports; it does not remove the limit. Only a real token or a runner with its own quota removes the limit entirely. |
+-| K-27 - GitHub billing block stopped every job before it started | 2026-12-12 to 2026-12-14 | waits on Jermont to fix the GitHub Actions billing or spending limit; it is outside the repository. | when many jobs fail before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears. Do not debug a step log or weaken a workflow for this message. Before adding more scheduled workflows, confirm the payment method and Actions spending limit are active. |
++| K-27 - GitHub billing block stopped every job before it started | 2026-12-12 to 2026-12-14; again 2027-01-01 | waits on Jermont to fix the GitHub Actions billing or spending limit; it is outside the repository. | when a job fails before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears. If there are no step logs and the annotation names billing, do not open a code PR, do not edit the workflow and do not treat a rerun as a code test; the cause is outside the repository. Before adding more scheduled workflows, confirm the payment method and Actions spending limit are active. |
