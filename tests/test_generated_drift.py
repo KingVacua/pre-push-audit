@@ -172,9 +172,9 @@ class GeneratedDriftP119Test(unittest.TestCase):
         report = guard.check_report(ROOT, "KingVacua/pre-push-audit")
         self.assertEqual(report["findings"], [], "\n".join(item[3] for item in report["findings"]))
         self.assertEqual(report["source"], "plans/knowledge/ci-causes.md")
-        self.assertEqual(report["source_range"], (1, 206))
+        self.assertEqual(report["source_range"], (1, 207))
         summary = "\n".join(report["summary"])
-        self.assertIn("rule range K-1..K-206", summary)
+        self.assertIn("rule range K-1..K-207", summary)
         self.assertIn("docs/RUNBOOK.md <- plans/knowledge/ci-causes.md", summary)
 
     def test_wired_into_check_all_knowledge_workflow_and_readme(self):
