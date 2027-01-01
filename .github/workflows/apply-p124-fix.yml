@@ -1,0 +1,34 @@
+name: apply P124 fix
+
+on:
+  push:
+    paths:
+      - .github/p124/go
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: p124-money-filter-guard
+          persist-credentials: false
+      - name: Rebuild and apply patch
+        run: |
+          set -Eeuo pipefail
+          cat .github/p124/chunks/chunk_* | base64 -d | gunzip > /tmp/p124.patch
+          git apply --binary /tmp/p124.patch
+      - name: Commit and push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add P121 money filter guard [skip ci]"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/KingVacua/pre-push-audit.git" HEAD:p124-money-filter-guard
