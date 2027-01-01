@@ -33,14 +33,10 @@ jobs:
           mkdir -p tests/fixtures/owner_dues_billing_guard
           cp -R /tmp/p126bundle/fixtures/. tests/fixtures/owner_dues_billing_guard/
           python3 /tmp/p126bundle/p126_helper.py
-          python3 scripts/make_runbook.py
-          python3 scripts/knowledge_check.py --write-report .
-          python3 - <<'PY'
-          from pathlib import Path
-          import shutil
-          shutil.copy2(".github/workflows/pre-push-audit.yml", ".p126-workflow-pre-push-audit.yml")
-          shutil.copy2(".github/workflows/check-workflows.yml", ".p126-workflow-check-workflows.yml")
-          PY
+          python3 scripts/make_runbook.py > /dev/null
+          python3 scripts/knowledge_check.py --write-report . > /dev/null
+          cp .github/workflows/pre-push-audit.yml .p126-workflow-pre-push-audit.yml
+          cp .github/workflows/check-workflows.yml .p126-workflow-check-workflows.yml
           python3 - <<'PY'
           from pathlib import Path
 
@@ -94,9 +90,9 @@ jobs:
           rm -f .p126bundle.part1 .p126bundle.part2
           find . -type d -name __pycache__ -prune -exec rm -rf {} +
           git add -A
-          git -c user.name='KingVacua' -c user.email='powellmonty13@gmail.com' commit -m 'Apply P126 owner dues billing guard changes'
+          git -c user.name='KingVacua' -c user.email='powellmonty13@gmail.com' commit -q -m 'Apply P126 owner dues billing guard changes'
           token="$GITHUB_TOKEN"
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${token}")"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$token" | base64 -w0)"
           git push origin HEAD:p126-owner-dues-billing-guard
