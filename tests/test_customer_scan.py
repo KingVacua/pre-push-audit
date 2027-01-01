@@ -85,6 +85,41 @@ class CleanRepoTest(unittest.TestCase):
         self.assertEqual(result["summary"]["findings"], 0)
         self.assertIn("Passed: no workflow files were found.", scan.summary_line(result))
 
+    def test_valid_yaml_flow_and_multiline_forms_do_not_create_medium_findings(self):
+        text = (
+            "# Purpose: Run the checks.\n"
+            "# State: live\n"
+            "name: ci\n"
+            "on: [push]\n"
+            "permissions: {}\n"
+            "jobs:\n"
+            "  test:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    timeout-minutes: 5\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            "        include:\n"
+            "          - {python: '3.15'}\n"
+            "        target: [\n"
+            "          'main',\n"
+            "        ]\n"
+            "    steps:\n"
+            f"      - uses: actions/checkout@{SHA}  # v4.2.2\n"
+            "      - name: Check\n"
+            "        if: always() && steps.test.outputs.code != '' &&\n"
+            "          steps.test.outputs.code != '0'\n"
+            "        run:\n"
+            "          echo \"BUILD_DIR=$(realpath ${{ github.workspace }}/../build)\"\n"
+            "      - name: Block\n"
+            "        run: &runtime |\n"
+            "          echo ok\n"
+            "      - name: Alias\n"
+            "        run: *runtime\n"
+        )
+        result = report_for({".github/workflows/ci.yml": text})
+        self.assertEqual(result["summary"]["findings"], 0)
+        self.assertEqual(result["summary"]["worst_level"], "none")
+
 
 class RuleFindingTest(unittest.TestCase):
     def test_an_unpinned_action_is_a_high_finding_with_its_line(self):

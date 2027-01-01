@@ -3952,3 +3952,23 @@ Guard: P120 - `scripts/check_date_rollover_guard.py` and `tests/test_date_rollov
 Prevention (K-200): no test may assert a hardcoded year, month or date string that production code derives from the clock. Derive the expected value in the test from the same clock rule, or inject or pin a fixed clock; where a fixture really needs a fixed date, pin the clock in the test instead of the text. After changing a test or date output, run `python3 scripts/check_date_rollover_guard.py . --repo-name KingVacua/pre-push-audit --clock-rollover`; keep P120 in `scripts/check_all.py` and the blocking workflow steps, use `# P120 allowed: <reason>` only for a reviewed fixed fixture, and never loosen the assertion.
 
 Status: closed.
+
+## 2027-01-01 - customer trial turned valid workflow YAML into Medium findings (K-201) - pre-push-audit
+
+Seen: 2027-01-01
+
+Symptom: the monthly `customer-trial` workflow failed on main run `53157434781` at commit `d654f5ed8990a9810085cb9133891d15daa5d847`. The step `Run the customer scan trial` printed `Trial failed: 7 repositories got worse.` The public workflow log names seven repositories with count changes (`home-assistant/core`, `lodash/lodash`, `microsoft/vscode`, `pallets/flask`, `psf/requests`, `pytest-dev/pytest`, `python/cpython`) but does not print finding titles.
+
+Cause (K-201): the strict YAML reader in `scripts/workflow_text.py` rejected valid YAML forms used by public repositories: inline flow maps with quoted values (`- {python: '3.15'}`), flow lists split over several lines, plain scalar continuation lines, a plain scalar under an empty `run:` key, and a block scalar with an anchor (`run: &name |`). `scripts/customer_scan.py` calls `check_workflow_state.check_findings`, which uses the strict reader. `_state_finding` did not recognise the reader's `workflow cannot be parsed` message and fell back to the Medium finding `Workflow state needs attention`. Five of the seven repositories had unchanged or valid workflows and gained only that false Medium finding. The remaining two had real new High findings from upstream workflow changes: `home-assistant/core/.github/workflows/agentic-approval.yml:63` uses `actions/checkout@v7.0.1` and `python/cpython/.github/workflows/reusable-macos.yml:72,90` uses `actions/cache/restore@v6.1.0` and `actions/cache/save@v6.1.0`.
+
+Evidence: run `53157434781`, job `164610117705`, step `Run the customer scan trial`. The log shows `Trial failed: 7 repositories got worse.` followed by `Process completed with exit code 1.` A fresh scan with the current workflow files reproduced the error on 10 files: `home-assistant/core` `ci.yaml`, `python/cpython` `build.yml`, `mypy.yml`, `reusable-install.yml`, `microsoft/vscode` `chat-perf.yml`, `copilot-setup-steps.yml`, `lodash/lodash` `ci-node.yml`, `pallets/flask` `tests.yaml`, `psf/requests` `run-tests.yml`, and `pytest-dev/pytest` `test.yml`. After the parser fix all 10 files parse under strict mode; `microsoft/vscode`, `lodash/lodash`, `pallets/flask`, `psf/requests`, `pytest-dev/pytest` and `expressjs/express` match their accepted counts. `home-assistant/core` still has one real new High finding and `python/cpython` has two real new High findings; their baseline was not changed.
+
+Fixed by: extended `scripts/workflow_text.py` to parse inline flow mappings, multi-line flow collections, plain scalar continuations, indented plain scalars after an empty key, and anchored block scalars, while keeping strict rejection of unclosed flows and bad quoted scalars. Added regression tests in `tests/test_workflow_yaml.py` and `tests/test_customer_scan.py`. Restored findings stay as strict as before: no rule was dropped, no repository skipped, no baseline lowered or auto-updated.
+
+Did not work: treating the parser error as a Medium finding made unchanged repositories fail; skipping parse failures or lowering the `Workflow state needs attention` fallback would weaken the scan; changing the baseline would hide the two real upstream High findings; a non-strict parse would accept malformed YAML.
+
+Guard: manual - `tests/test_workflow_yaml.py` locks the valid flow-map, multi-line flow-list, scalar-continuation, indented-run, anchor-block and invalid-flow cases; `tests/test_customer_scan.py` locks that the valid forms produce no Medium finding; no P rule was added.
+
+Prevention (K-201): add a strict-parser test case for every valid YAML form seen in a real workflow before treating a parse error as a repository finding. Keep invalid forms rejected, keep findings strict, and never update a baseline to hide a real finding.
+
+Status: closed.

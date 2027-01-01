@@ -46,13 +46,14 @@ class PlainArgumentParser(argparse.ArgumentParser):
 class Rec:
     """One meaningful line of YAML."""
 
-    __slots__ = ("indent", "text", "line", "block")
+    __slots__ = ("indent", "text", "line", "block", "anchor")
 
-    def __init__(self, indent, text, line, block=None):
+    def __init__(self, indent, text, line, block=None, anchor=None):
         self.indent = indent
         self.text = text
         self.line = line
         self.block = block
+        self.anchor = anchor
 
 
 class Doc:
@@ -261,6 +262,142 @@ def _validate_flow(text, line, strict):
         raise WorkflowParseError("unclosed flow collection on line %d" % line)
 
 
+def _flow_balance(text):
+    """Return the number of open flow collections or quotes in text."""
+    stack = []
+    quote = None
+    index = 0
+    while index < len(text):
+        ch = text[index]
+        if quote:
+            if quote == '"' and ch == "\\":
+                index += 2
+                continue
+            if ch == quote:
+                if quote == "'" and index + 1 < len(text) and text[index + 1] == "'":
+                    index += 2
+                    continue
+                quote = None
+            index += 1
+            continue
+        if ch in "\"'":
+            quote = ch
+        elif ch in "[{":
+            stack.append(ch)
+        elif ch in "]}":
+            wanted = "[" if ch == "]" else "{"
+            if stack and stack[-1] == wanted:
+                stack.pop()
+            else:
+                stack.append(ch)
+        index += 1
+    return len(stack) + (1 if quote else 0)
+
+
+def _flow_tail(content):
+    """Return the flow collection value at the end of a line, or an empty string."""
+    stripped = content.strip()
+    if stripped.startswith("-") and (len(stripped) == 1 or stripped[1].isspace()):
+        item = stripped[1:].lstrip()
+        if item[:1] in ("[", "{"):
+            return item
+        match = re.match(r"^[^:]+:(?:[ ](.*))?$", item)
+        if match and match.group(1):
+            rest = match.group(1).strip()
+            if rest[:1] in ("[", "{"):
+                return rest
+        return ""
+    match = re.match(r"^[^:]+:(?:[ ](.*))?$", stripped)
+    if match:
+        rest = (match.group(1) or "").strip()
+        if rest[:1] in ("[", "{"):
+            return rest
+    if stripped[:1] in ("[", "{"):
+        return stripped
+    return ""
+
+
+def _scalar_continuation(content, indent):
+    """Return the indent whose deeper lines continue a scalar value."""
+    stripped = content.strip()
+    if stripped.startswith("-") and (len(stripped) == 1 or stripped[1].isspace()):
+        item = stripped[1:].lstrip()
+        if not item or item[:1] in ("[", "{"):
+            return None
+        match = re.match(r"^([^:]+):(?:[ ](.*))?$", item)
+        if match:
+            rest = match.group(2)
+            if rest is None or not rest.strip() or rest.strip()[:1] in ("|", ">", "&"):
+                return None
+            return indent + 2
+        return indent
+    match = re.match(r"^([^:]+):(?:[ ](.*))?$", stripped)
+    if match:
+        rest = match.group(2)
+        if rest is None or not rest.strip() or rest.strip()[:1] in ("|", ">", "&"):
+            return None
+        return indent
+    return None
+
+
+def _split_mapping_pair(text):
+    """Split one flow mapping entry on its first top-level colon."""
+    quote = None
+    depth = 0
+    index = 0
+    while index < len(text):
+        ch = text[index]
+        if quote:
+            if quote == '"' and ch == "\\":
+                index += 2
+                continue
+            if ch == quote:
+                if quote == "'" and index + 1 < len(text) and text[index + 1] == "'":
+                    index += 2
+                    continue
+                quote = None
+            index += 1
+            continue
+        if ch in "\"'":
+            quote = ch
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth = max(0, depth - 1)
+        elif ch == ":" and depth == 0:
+            return text[:index].strip(), text[index + 1:].strip()
+        index += 1
+    return None
+
+
+def _parse_flow_map(text, anchors, line, strict):
+    """Parse one flow mapping such as `{python: '3.15'}`."""
+    inner = text[1:-1].strip()
+    if not inner:
+        return {}
+    result = {}
+    for part in _split_flow(inner):
+        part = part.strip()
+        if not part:
+            continue
+        pair = _split_mapping_pair(part)
+        if pair is None:
+            if strict:
+                raise WorkflowParseError(
+                    "flow mapping entry on line %d has no key and value" % line
+                )
+            continue
+        raw_key, raw_value = pair
+        if not raw_key:
+            if strict:
+                raise WorkflowParseError("empty key in flow mapping on line %d" % line)
+            continue
+        key = _scalar(raw_key, anchors, line, strict)
+        value = _scalar(raw_value, anchors, line, strict) if raw_value else None
+        result[str(key)] = value
+    return result
+
+
 def flow_root_state(text):
     """Return (is_flow_root, problem) for a flow-style root document."""
     for line in text.replace("\r\n", "\n").split("\n"):
@@ -306,6 +443,8 @@ def _scalar(text, anchors=None, line=0, strict=False):
             value = _scalar(rest, anchors, line, strict)
             anchors[name] = copy.deepcopy(value)
             return value
+    if t.startswith("{") and t.endswith("}"):
+        return _parse_flow_map(t, anchors if anchors is not None else {}, line, strict)
     if t.startswith("[") and t.endswith("]"):
         inner = t[1:-1].strip()
         return [] if not inner else [_scalar(p, anchors, line, strict) for p in _split_flow(inner)]
@@ -340,6 +479,8 @@ def _parse_map(recs, idx, indent, path, lines, anchors, strict=False):
         rest = m.group(2)
         lines[path + (key,)] = rec.line
         if rec.block is not None:
+            if rec.anchor:
+                anchors[rec.anchor] = copy.deepcopy(rec.block)
             result[key] = rec.block
             lines[path + (key, "#block")] = rec.line + 1
             idx += 1
@@ -378,11 +519,32 @@ def _parse_map(recs, idx, indent, path, lines, anchors, strict=False):
             #
             #     branches:
             #     - main
+            # A plain scalar can also start on the next indented line:
+            #
+            #     run:
+            #       echo ok
             if has_child:
-                child, idx = _parse_block(
-                    recs, idx + 1, recs[idx + 1].indent, path + (key,), lines, anchors, strict
+                nxt = recs[idx + 1]
+                plain_child = (
+                    nxt.indent > indent
+                    and not (nxt.text == "-" or nxt.text.startswith("- "))
+                    and not re.match(r"^[^:]+:(?:[ ].*)?$", nxt.text)
                 )
-                result[key] = child
+                if plain_child:
+                    parts = []
+                    j = idx + 1
+                    while j < len(recs) and recs[j].indent > indent:
+                        if recs[j].text == "-" or recs[j].text.startswith("- "):
+                            break
+                        parts.append(recs[j].text)
+                        j += 1
+                    result[key] = " ".join(parts) if parts else None
+                    idx = j
+                else:
+                    child, idx = _parse_block(
+                        recs, idx + 1, recs[idx + 1].indent, path + (key,), lines, anchors, strict
+                    )
+                    result[key] = child
             else:
                 result[key] = None
                 idx += 1
@@ -422,9 +584,9 @@ def _parse_list(recs, idx, indent, path, lines, anchors, strict=False):
                 "YAML anchor &%s on line %d has no value"
                 % (short_text(anchor_only.group(1), 40), rec.line)
             )
-        if re.match(r"^[^:]+:(?:[ ].*)?$", text):
+        if text[:1] not in ("[", "{") and re.match(r"^[^:]+:(?:[ ].*)?$", text):
             # A list item that starts a mapping: `- name: value`.
-            recs[idx] = Rec(indent + 2, text, rec.line, rec.block)
+            recs[idx] = Rec(indent + 2, text, rec.line, rec.block, rec.anchor)
             child, idx = _parse_map(
                 recs, idx, indent + 2, item_path, lines, anchors, strict
             )
@@ -475,11 +637,19 @@ def load_yaml(text, strict=False):
         content = line.strip()
         lineno = i + 1
         marker = None
-        m = re.search(r":\s*([|>])(?:[+-]?[1-9]|[1-9][+-]?|[+-])?\s*$", content)
+        anchor = None
+        m = re.search(
+            r":\s*(?:&([A-Za-z0-9_.-]+)\s+)?([|>])(?:[+-]?[1-9]|[1-9][+-]?|[+-])?\s*$",
+            content,
+        )
         if m is None:
-            m = re.match(r"^-[ ]*([|>])(?:[+-]?[1-9]|[1-9][+-]?|[+-])?\s*$", content)
+            m = re.match(
+                r"^-[ ]*(?:&([A-Za-z0-9_.-]+)\s+)?([|>])(?:[+-]?[1-9]|[1-9][+-]?|[+-])?\s*$",
+                content,
+            )
         if m is not None:
-            marker = m.group(1)
+            anchor = m.group(1)
+            marker = m.group(2)
             body = []
             j = i + 1
             base = None
@@ -502,9 +672,45 @@ def load_yaml(text, strict=False):
                 block = " ".join(b.strip() for b in body if b.strip())
             else:
                 block = "\n".join(body)
-            recs.append(Rec(indent, content, lineno, block + "\n"))
+            recs.append(Rec(indent, content, lineno, block + "\n", anchor))
             i = j
             continue
+        flow_joined = False
+        tail = _flow_tail(content)
+        if tail and _flow_balance(tail) > 0:
+            parts = [content]
+            j = i + 1
+            while j < len(raw) and _flow_balance(" ".join(parts)) > 0:
+                piece = _strip_comment(raw[j]).strip()
+                if piece:
+                    parts.append(piece)
+                j += 1
+            content = " ".join(parts)
+            i = j - 1
+            flow_joined = True
+        if not flow_joined:
+            effective_indent = _scalar_continuation(content, indent)
+            if effective_indent is not None:
+                parts = [content]
+                j = i + 1
+                while j < len(raw):
+                    raw_piece = _strip_comment(raw[j])
+                    piece = raw_piece.strip()
+                    if not piece:
+                        j += 1
+                        continue
+                    piece_indent = len(raw_piece) - len(raw_piece.lstrip(" "))
+                    if piece_indent <= effective_indent:
+                        break
+                    if piece == "-" or piece.startswith("- ") or re.match(
+                        r"^[^:]+:(?:[ ].*)?$", piece
+                    ):
+                        break
+                    parts.append(piece)
+                    j += 1
+                if len(parts) > 1:
+                    content = " ".join(parts)
+                    i = j - 1
         recs.append(Rec(indent, content, lineno))
         i += 1
 
