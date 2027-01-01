@@ -68,7 +68,7 @@ When step 2 finds no test command, the guard fails plainly with `no test command
 ### K-27 - GitHub billing block stopped every job before it started
 - What you see: GitHub billing block stopped every job before it started.
 - Check first: 1) Open run 49031910553 (workflow `BOOK-VACUA coordinated CI`). 2) ask Buffy
-- Fix in GitHub web page: when many jobs fail before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears.
+- Fix in GitHub web page: when a job fails before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears.
 - Fix in repo: ask Buffy
 - Can it wait: ask Buffy
 
