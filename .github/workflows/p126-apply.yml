@@ -31,8 +31,8 @@ jobs:
           tar -xzf /tmp/p126bundle.tar.gz -C /tmp/p126bundle
           cp /tmp/p126bundle/check_owner_dues_billing_guard.py scripts/
           cp /tmp/p126bundle/test_owner_dues_billing_guard.py tests/
-          mkdir -p tests/fixtures
-          cp -R /tmp/p126bundle/fixtures/owner_dues_billing_guard tests/fixtures/
+          mkdir -p tests/fixtures/owner_dues_billing_guard
+          cp -R /tmp/p126bundle/fixtures/. tests/fixtures/owner_dues_billing_guard/
           python3 /tmp/p126bundle/p126_helper.py
           python3 scripts/make_runbook.py
           python3 scripts/knowledge_check.py --write-report .
