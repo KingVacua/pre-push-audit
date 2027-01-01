@@ -17,7 +17,7 @@
 # from check_workflow_paths.py, P54 and P55 from check_workflow_shape.py, and P56
 # from check_workflow_names.py, P60 from schedule_map.py, P62 from
 # heal-own-schedules.py, P66-P73 and P78 from their guard checks on the nightly schedule.
-# P79 lives in check_workflow_permissions.py, P83 in check_workflow_timeouts.py, and P106-P111 and P120 in their own guard checks.
+# P79 lives in check_workflow_permissions.py, P83 in check_workflow_timeouts.py, and P106-P111, P120 and P121 in their own guard checks.
 # Then it compares StepOne's copy of the checker with
 # the canonical copy (P21), renders every repo's self-check template against
 # its committed workflow and compares every copy with the canonical template
@@ -222,6 +222,9 @@ jobs:
 
       - name: Check date rollover guard
         run: python3 scripts/check_date_rollover_guard.py . --repo-name KingVacua/pre-push-audit --clock-rollover
+
+      - name: Check money filter guard
+        run: python3 scripts/check_money_filter_guard.py . --repo-name KingVacua/pre-push-audit
 
       - name: Check workflow YAML
         run: python3 scripts/check_workflow_yaml.py . --repo-name KingVacua/pre-push-audit
@@ -456,7 +459,8 @@ jobs:
             # P24 compares every action pin across the repo's canonical
             # workflows. Each action must use one full commit SHA in every
             # workflow where it appears, even when the root ci-audit.yml does
-            # not use it. It fails this run when a pin moves or differs, and it
+            # not use it. It fails this run when a pin moves or dif
+fers, and it
             # prints a finding when the check itself cannot run: a run that
             # stops with an error is not a clean run.
             # BEGIN P24 STEP
