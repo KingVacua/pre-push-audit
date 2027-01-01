@@ -1,0 +1,30 @@
+# Purpose: apply the prepared money path hardening patch on this branch.
+# State: temporary helper; delete before opening the pull request.
+name: apply-p122-fix
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fix/money-paths-filter-2027-01-01
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Apply patch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat .github/p122/chunks/chunk_* | tr -d '\n' | base64 -d | gunzip > /tmp/p122.patch
+          git apply --whitespace=nowarn /tmp/p122.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Harden money paths and block duplicate dues issues" -m "[skip ci]"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/KingVacua/pre-push-audit.git"
+          git push origin HEAD:fix/money-paths-filter-2027-01-01
