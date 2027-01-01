@@ -500,25 +500,25 @@ Guard: P35
 
 Prevention (K-26): a dues issue must never point at a mail body that may not exist. When you add a monthly report for an existing customer, generate the matching `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt` in the same change, with the due line `Amount due for <YYYY-MM>: $19.77 a month.` from `MONTHLY_PRICE`; generate mail bodies for existing reports too when they are missing. `scripts/owner_dues.py` lists every missing mail body under `Mail body missing: <path>`, and `scripts/operations_check.py` checks every report/mail pair. Run `python3 -m unittest discover -s tests -q` and `python3 scripts/operations_check.py` after changing customer reports or owner dues.
 
-## 2026-12-17 - GitHub billing block stopped every job before it started (K-27) - VacuaInterval, Orca, automations
+## 2026-12-17 - GitHub billing block stopped every job before it started (K-27) - VacuaInterval, Orca, automations, kalshi-trading-bot
 
-Seen: 2026-12-12 to 2026-12-14
+Seen: 2026-12-12 to 2026-12-14; again 2027-01-01
 
 Symptom: jobs showed red with no step logs and the annotation `The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`.
 
-Status: closed.
+Status: open.
 
-Cause (K-27): the GitHub account billing or spending limit blocked job start for 260 runs from 2026-12-12T22:02:40Z to 2026-12-14T09:04:20Z. No workflow step executed, so no repository change could affect it. The runs were in VacuaInterval (245), Orca (10) and automations (5).
+Cause (K-27): the GitHub account billing or spending limit blocked job start for 260 runs from 2026-12-12T22:02:40Z to 2026-12-14T09:04:20Z, and again on 2027-01-01. No workflow step executed, so no repository change could affect it. The first block was in VacuaInterval (245), Orca (10) and automations (5); the 2027-01-01 recurrence was in private KingVacua/kalshi-trading-bot.
 
-Evidence: 260 of the 398 failed runs in the 2026-12-03 to 2026-12-17 window had that exact annotation. The first was run 49031910553 (VacuaInterval, workflow `BOOK-VACUA coordinated CI`); the last was run 49250318340 (automations, workflow `probe`); Orca run 49106676657 (workflow `Apollyon heartbeat`, job `pulse`) had the same annotation. All 260 annotations were checked from the run summary; no job log exists because the jobs never started.
+Evidence: 260 of the 398 failed runs in the 2026-12-03 to 2026-12-17 window had that exact annotation. The first was run 49031910553 (VacuaInterval, workflow `BOOK-VACUA coordinated CI`); the last was run 49250318340 (automations, workflow `probe`); Orca run 49106676657 (workflow `Apollyon heartbeat`, job `pulse`) had the same annotation. All 260 annotations were checked from the run summary; no job log exists because the jobs never started. On 2027-01-01, kalshi-trading-bot workflow `Kalshi bot scan` run 53155484236 on main commit 6e8b81b had no steps on jobs `scan` and `queue_next`; both annotations said `The job was not started because recent account payments have failed or your spending limit needs to be increased`. Attempt 2 failed the same way. The commit changed only `journal.db` and `report_2027-01-01.json`, and the workflow YAML parsed cleanly, so code, secrets and market data were not the cause.
 
-Fixed by: the owner restored GitHub Actions billing and the spending limit. No repository commit was involved. No billing-block annotation was seen after 2026-12-14T09:04:20Z.
+Fixed by: the owner restored GitHub Actions billing after the 2026-12-14 block. The 2027-01-01 recurrence is still open until the owner restores billing and the spending limit. No repository commit is involved.
 
-Did not work: rerunning the workflows or editing workflow files did not work while the account block was active; every job stopped before it started.
+Did not work: rerunning the workflows or editing workflow files did not work while the account block was active; every job stopped before it started. On 2027-01-01 a second attempt at run 53155484236 also stopped before any step ran.
 
 Guard: manual - waits on Jermont to fix the GitHub Actions billing or spending limit; it is outside the repository.
 
-Prevention (K-27): when many jobs fail before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears. Do not debug a step log or weaken a workflow for this message. Before adding more scheduled workflows, confirm the payment method and Actions spending limit are active.
+Prevention (K-27): when a job fails before start with this annotation, check GitHub Settings -> Billing & plans first, fix payment or the spending limit, and rerun after it clears. If there are no step logs and the annotation names billing, do not open a code PR, do not edit the workflow and do not treat a rerun as a code test; the cause is outside the repository. Before adding more scheduled workflows, confirm the payment method and Actions spending limit are active.
 
 ## 2026-12-17 - malformed workflow YAML on main stopped every job (K-28) - VacuaInterval, pre-push-audit
 
