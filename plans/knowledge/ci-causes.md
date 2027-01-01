@@ -3992,3 +3992,23 @@ Did not work: deleting the demo folder would lose its history and it could be ad
 Guard: manual - `tests/test_owner_dues.py` locks outside billing, KingVacua owner skip, demo marker skip, skipped count and marker preservation; `tests/test_money_breaks.py::MoneyBreakTest.test_owner_dues_never_bills_own_repo_entry` runs `owner_dues` in a real process and fails if an own-repo entry bills; no P rule was added.
 
 Prevention (K-202): never derive billable customers from folder names alone. Skip every folder whose repository owner is KingVacua or that is marked demo or example in `customers/index.json`, keep real outside customers unchanged, print the skipped count on every dues issue body so a demo can never look like a paying customer, and preserve the marker when the index is refreshed. Test outside billing, own-repo skip, demo skip, skipped count and a break test that fails if an own-repo entry bills before merging a money script change.
+
+## 2027-01-01 - money paths still used the old folder filter and closed month allowed a second dues issue (K-203) - pre-push-audit
+
+Seen: 2027-01-01
+
+Symptom: after the dues fix, other money paths could still produce reports, payment lines, issues or findings for demo or own-repo folders, and closing a month issue allowed a second dues issue for the same month.
+
+Status: closed.
+
+Cause (K-203): the folder rule lived only in `owner_dues.py`, while `customers_watch.py`, `customer_dispatch.py`, `payment_ledger.py`, `customer_cancel.py`, `operations_check.py`, `customer_status.py`, `ecosystem_report.py`, `new_customer_issue.py` and `first_report.py` kept their own `EXAMPLE-` filter or did not check the demo marker in `customers/index.json`. `owner_dues.find_existing_issue` ignored closed issues, so a closed `owner-dues:<month>` marker did not block a second dues issue for the same month.
+
+Evidence: before this change `customers_watch.watch_customers` and `customer_dispatch.monthly_pass` called `customer_status.load_customers` and dropped only `EXAMPLE-` folders, so demo and own-repo folders received monthly reports and `$19.77 due` mail lines; `payment_ledger.scan_ledgers` and `customer_cancel.scan_cancels` flagged demo and own-repo ledgers and cancel files; `owner_dues.customer_problems` inspected skipped folders; `new_customer_issue` and `first_report` could open or write a price line for own-repo or demo folders; `operations_check.check_customer_mail` used the old filter. `owner_dues.find_existing_issue` skipped `state == closed`, so a closed month issue let another `owner-dues:<month>` issue open. Tests in `tests/test_money_hardening.py::SkippedFolderMoneyPathTest` now prove own-repo and demo folders never reach dues, money summary, money watchdog, money status, watch, dispatch, payment ledger, cancel scan, record payment, new-customer issue or first report, while `acme-widgets` still does; `tests/test_owner_dues.py` and `tests/test_money_breaks.py` prove one dues issue per month with the same marker, including a closed issue.
+
+Fixed by: kept one shared filter in `scripts/owner_dues.py` (`_is_skipped`, `is_skipped_folder`, `skipped_folders`, `list_customers`) and switched every money path to it: `payment_ledger.py`, `customer_cancel.py`, `customers_watch.py`, `customer_dispatch.py`, `new_customer_issue.py`, `first_report.py`, `operations_check.py`, `customer_status.py` and `ecosystem_report.py`; `owner_dues.customer_problems` now checks only real customers. `owner_dues.find_existing_issue` now treats an open or closed marker issue as the month's existing issue. No price, money figure, real customer invoice or baseline changed.
+
+Did not work: filtering only by `EXAMPLE-` missed own-repo and demo folders; keeping separate filters in each script let new money paths drift; checking only open issues let a closed month issue be duplicated; deleting demo folders or changing prices was not allowed.
+
+Guard: manual - `tests/test_money_hardening.py::SkippedFolderMoneyPathTest` locks the shared filter across all money paths and outside billing; `tests/test_owner_dues.py` locks the same-month marker and closed issue block; `tests/test_money_breaks.py` runs real processes and fails if a second dues issue for one month or an own-repo billing can open.
+
+Prevention (K-203): keep the billable-folder rule in one helper in `owner_dues.py` and call it from every money, invoice, report, ledger, cancel and onboarding path. Treat any `owner-dues:<month>` issue, open or closed, as that month's issue, and run tests proving own-repo and demo skip, real outside billing, one issue per month and the break test before merging a money script change.

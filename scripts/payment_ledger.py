@@ -243,6 +243,7 @@ def scan_ledgers(customers_dir, customers=None, require_folder=True):
         names = sorted(os.listdir(customers_dir))
     except OSError as error:
         return records, ["Cannot read customer folder: %s." % _reason(error)]
+    skipped = set(owner_dues.skipped_folders(customers_dir))
 
     for name in names:
         if name.startswith("."):
@@ -252,7 +253,7 @@ def scan_ledgers(customers_dir, customers=None, require_folder=True):
             continue
         if not os.path.isdir(top):
             continue
-        if customer_status.is_example_folder(name):
+        if name in skipped:
             continue
         if name == LEDGER_DIR:
             findings.extend(

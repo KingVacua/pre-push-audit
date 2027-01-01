@@ -633,7 +633,7 @@ class MoneyBreakTest(unittest.TestCase):
         self.assert_bad(completed, "missing customer", "beta-tools")
         self.assertEqual(result["posts"], [])
 
-    def test_owner_dues_closed_issue_is_not_reused(self):
+    def test_owner_dues_closed_month_marker_opens_no_second_issue(self):
         self.write_customer("acme/widgets")
         issue = due_issue("2026-12", ["acme-widgets"], number=50, state="closed")
         completed, result = self.run_case(
@@ -650,9 +650,31 @@ class MoneyBreakTest(unittest.TestCase):
             issues=[issue],
         )
         self.assert_good(completed)
-        self.assertEqual(len(result["posts"]), 1)
+        self.assertEqual(result["posts"], [])
+        self.assertEqual(len(result["issues"]), 1)
         self.assertEqual(result["issues"][0]["state"], "closed")
-        self.assertEqual(result["issues"][-1]["state"], "open")
+
+    def test_owner_dues_same_month_marker_opens_no_second_issue(self):
+        self.write_customer("acme/widgets")
+        issue = due_issue("2026-12", ["acme-widgets"], number=51, state="open")
+        completed, result = self.run_case(
+            "owner_dues",
+            [
+                "--customers-dir",
+                self.customers_dir,
+                "--repo",
+                "KingVacua/pre-push-audit",
+                "--date",
+                "2026-12-01",
+            ],
+            client="issue",
+            issues=[issue],
+        )
+        self.assert_good(completed)
+        self.assertEqual(result["posts"], [])
+        self.assertEqual(len(result["issues"]), 1)
+        self.assertEqual(result["issues"][0]["number"], 51)
+        self.assertEqual(result["issues"][0]["state"], "open")
 
     def test_owner_dues_missing_mail_body_is_listed(self):
         self.write_customer(mail=False)

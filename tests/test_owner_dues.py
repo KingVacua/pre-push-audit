@@ -311,11 +311,32 @@ class OwnerDuesTest(unittest.TestCase):
         first_code, first_out, first_err = self.run_main(client)
         self.assertEqual(first_code, 0, first_err)
         self.assertEqual(len(client.posts), 1)
+        self.assertIn("<!-- owner-dues:2026-12 -->", client.posts[0][1]["body"])
         second_code, second_out, second_err = self.run_main(client)
         self.assertEqual(second_code, 0, second_err)
         self.assertEqual(len(client.posts), 1)
         self.assertIn("already exists; no new issue opened", second_out)
         self.assertNotEqual(first_out, second_out)
+
+    def test_closed_month_issue_blocks_a_second_dues_issue(self):
+        self.add_customer("acme-widgets")
+        closed = {
+            "number": 50,
+            "title": "Collect $19.77 from each customer for 2026-12",
+            "body": (
+                "<!-- owner-dues:2026-12 -->\n"
+                "Customers: 1.\n"
+                "- `customers/acme-widgets/` - $19.77 a month.\n"
+            ),
+            "state": "closed",
+        }
+        client = FakeClient([closed])
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.posts, [])
+        self.assertEqual(len(client.issues), 1)
+        self.assertEqual(client.issues[0]["state"], "closed")
+        self.assertIn("already exists; no new issue opened", out)
 
     def test_no_customers_prints_a_plain_line_and_opens_nothing(self):
         client = FakeClient()

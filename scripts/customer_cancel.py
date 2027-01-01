@@ -228,19 +228,9 @@ def first_recorded_month(customers_dir, folder, records=None):
 def _real_customers(customers_dir):
     if not os.path.isdir(customers_dir):
         return []
-    names = []
-    for name in sorted(os.listdir(customers_dir)):
-        if name.startswith("."):
-            continue
-        path = os.path.join(customers_dir, name)
-        if os.path.islink(path) or customer_status.customer_name_problem(name):
-            continue
-        if not os.path.isdir(path):
-            continue
-        if customer_status.is_example_folder(name):
-            continue
-        names.append(name)
-    return names
+    import owner_dues
+
+    return owner_dues.list_customers(customers_dir)
 
 
 def _other_cancel_files(top, folder, expected=None):
@@ -278,6 +268,9 @@ def scan_cancels(customers_dir, customers=None, records=None):
         names = sorted(os.listdir(customers_dir))
     except OSError as error:
         return cancels, ["Cannot read customer folder: %s." % _reason(error)]
+    import owner_dues
+
+    skipped = set(owner_dues.skipped_folders(customers_dir))
 
     for name in names:
         if name.startswith("."):
@@ -290,17 +283,18 @@ def scan_cancels(customers_dir, customers=None, records=None):
             continue
         if not os.path.isdir(top):
             continue
-        if customer_status.is_example_folder(name):
-            for rel in _other_cancel_files(top, name):
-                if rel == CANCEL_FILE:
-                    findings.append(
-                        "Cancel file is in an EXAMPLE- folder: customers/%s/%s."
-                        % (name, rel)
-                    )
-                else:
-                    findings.append(
-                        "Cancel file is misplaced: customers/%s/%s." % (name, rel)
-                    )
+        if name in skipped:
+            if customer_status.is_example_folder(name):
+                for rel in _other_cancel_files(top, name):
+                    if rel == CANCEL_FILE:
+                        findings.append(
+                            "Cancel file is in an EXAMPLE- folder: customers/%s/%s."
+                            % (name, rel)
+                        )
+                    else:
+                        findings.append(
+                            "Cancel file is misplaced: customers/%s/%s." % (name, rel)
+                        )
             continue
         real_folder = name in real and any(
             os.path.exists(os.path.join(top, item))

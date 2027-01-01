@@ -611,17 +611,16 @@ def watch_customers(customers_dir, client, date=None):
             ],
             "failed": True,
         }
+    import owner_dues
+    import payment_ledger
+
+    skipped = set(owner_dues.skipped_folders(customers_dir))
     errors = [
-        error
-        for error in errors
-        if not customer_status.is_example_folder(error.get("folder"))
+        error for error in errors if error.get("folder") not in skipped
     ]
     customers = [
-        record["folder"]
-        for record in records
-        if not customer_status.is_example_folder(record["folder"])
+        record["folder"] for record in records if record["folder"] not in skipped
     ]
-    import payment_ledger
 
     cancels, cancel_findings = customer_cancel.scan_cancels(
         customers_dir, customers
@@ -641,7 +640,7 @@ def watch_customers(customers_dir, client, date=None):
     outcomes = []
     failed = False
     for record in records:
-        if customer_status.is_example_folder(record["folder"]):
+        if record["folder"] in skipped:
             continue
         folder = record["folder"]
         if folder in bad_folders:

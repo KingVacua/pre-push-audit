@@ -95,8 +95,10 @@ def record_payment(
     if not os.path.isdir(customers_dir):
         raise ValueError("customer folder does not exist or is not a directory")
     customer = str(customer or "").strip()
-    if customer_status.is_example_folder(customer):
-        raise ValueError("EXAMPLE- folder is not a real customer: %s" % customer)
+    if owner_dues.is_skipped_folder(customers_dir, customer):
+        raise ValueError(
+            "folder is not a real customer or is demo/own-repo: %s" % customer
+        )
     real = owner_dues.list_customers(customers_dir)
     if customer not in real:
         raise ValueError("unknown customer: %s" % customer)

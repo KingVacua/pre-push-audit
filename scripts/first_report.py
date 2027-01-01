@@ -312,6 +312,14 @@ def run_first_report(folder, client, date=None, customers_dir=None):
     report_path = os.path.join(folder, REPORT_FILE)
     index_dir = customers_dir or os.path.dirname(folder)
     _check_index(index_dir)
+    import owner_dues
+
+    if owner_dues.is_skipped_folder(
+        index_dir, os.path.basename(folder.rstrip(os.sep)), repository
+    ):
+        raise FirstReportError(
+            "Refused: %s is a demo or own-repo folder and is not billed." % repository
+        )
 
     try:
         result = scan_repository(repository, client, date=when)

@@ -77,8 +77,10 @@ def cancel_customer(
     name_problem = customer_status.customer_name_problem(customer)
     if name_problem:
         raise ValueError("invalid customer folder name: %s" % name_problem)
-    if customer_status.is_example_folder(customer):
-        raise ValueError("EXAMPLE- folder is not a real customer: %s" % customer)
+    if owner_dues.is_skipped_folder(customers_dir, customer):
+        raise ValueError(
+            "folder is not a real customer or is demo/own-repo: %s" % customer
+        )
     if os.path.islink(os.path.join(customers_dir, customer)):
         raise ValueError("customer folder is a symlink: %s" % customer)
     real = owner_dues.list_customers(customers_dir)

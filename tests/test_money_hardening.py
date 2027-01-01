@@ -22,9 +22,12 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import cancel_customer  # noqa: E402
 import check_money_cycle  # noqa: E402
 import customer_cancel  # noqa: E402
+import customer_dispatch  # noqa: E402
 import customer_status  # noqa: E402
 import customers_watch  # noqa: E402
+import first_report  # noqa: E402
 import money_summary  # noqa: E402
+import new_customer_issue  # noqa: E402
 import owner_dues  # noqa: E402
 import payment_ledger  # noqa: E402
 import record_payment  # noqa: E402
@@ -889,6 +892,254 @@ class WriteSafetyTest(MoneyHardeningBase):
         self.assertEqual(code, 0, err)
         self.assertEqual(snapshot_tree(self.customers), before_customers)
         self.assertEqual(snapshot_tree(ROOT), before_repo)
+
+
+class SkippedFolderMoneyPathTest(MoneyHardeningBase):
+    def setUp(self):
+        super().setUp()
+        self.outside = self.add_customer("acme-widgets", reports=(MONTH,))
+        self.own = self.add_customer("KingVacua-own-repo", reports=(MONTH,))
+        self.demo = self.add_customer("demo-widgets", reports=(MONTH,))
+        index_path = os.path.join(self.customers, "index.json")
+        with open(index_path, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "schema_version": 1,
+                    "updated": "2027-01-01T00:00:00Z",
+                    "customers": [
+                        {
+                            "folder": "demo-widgets",
+                            "repository": "demo/widgets",
+                            "state": "ready to send",
+                            "demo": True,
+                            "updated": "2027-01-01T00:00:00Z",
+                        }
+                    ],
+                },
+                handle,
+                indent=2,
+            )
+            handle.write("\n")
+        for folder in ("KingVacua-own-repo", "demo-widgets"):
+            self.write_ledger(folder, MONTH)
+            self.write_cancel(folder, MONTH)
+        self.own_before = snapshot_tree(self.own)
+        self.demo_before = snapshot_tree(self.demo)
+
+    def test_shared_filter_skips_own_and_demo_everywhere(self):
+        self.assertEqual(owner_dues.list_customers(self.customers), ["acme-widgets"])
+        self.assertEqual(
+            set(owner_dues.skipped_folders(self.customers)),
+            {"KingVacua-own-repo", "demo-widgets"},
+        )
+        records, findings = payment_ledger.scan_ledgers(self.customers)
+        self.assertEqual(records, {})
+        self.assertEqual(findings, [])
+        cancels, cancel_findings = customer_cancel.scan_cancels(self.customers)
+        self.assertEqual(cancels, {})
+        self.assertEqual(cancel_findings, [])
+        self.assertFalse(
+            owner_dues.is_skipped_folder(self.customers, "acme-widgets")
+        )
+        self.assertTrue(
+            owner_dues.is_skipped_folder(self.customers, "demo-widgets")
+        )
+        self.assertTrue(
+            owner_dues.is_skipped_folder(
+                self.customers, "KingVacua-new-repo", "KingVacua/new-repo"
+            )
+        )
+
+    def test_dues_summary_and_watchdog_bill_only_the_outside_customer(self):
+        client = FakeClient()
+        code, out, err = self.run_main(
+            owner_dues.main,
+            [
+                "--customers-dir",
+                self.customers,
+                "--repo",
+                REPO,
+                "--date",
+                MONTH + "-01",
+            ],
+            client=client,
+        )
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(len(client.posts), 1)
+        body = client.posts[0][1]["body"]
+        self.assertIn("Customers: 1.", body)
+        self.assertIn("Skipped entries: 2 (demo or own-repo, not billed).", body)
+        self.assertIn("acme-widgets", body)
+        self.assertNotIn("KingVacua-own-repo", body)
+        self.assertNotIn("demo-widgets", body)
+        self.assertIn("Total due: $19.77 for 2026-12.", body)
+
+        due = due_issue(MONTH, ["acme-widgets"])
+        client = FakeClient([due])
+        code, out, err = self.run_main(
+            money_summary.main,
+            ["--customers-dir", self.customers, "--repo", REPO, "--month", MONTH],
+            client=client,
+        )
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(len(client.posts), 1)
+        body = client.posts[0][1]["body"]
+        self.assertIn("Customers: 1.", body)
+        self.assertIn("acme-widgets", body)
+        self.assertNotIn("KingVacua-own-repo", body)
+        self.assertNotIn("demo-widgets", body)
+
+        client = FakeClient([due_issue(MONTH, ["acme-widgets"], number=51)])
+        code, out, err = self.run_main(
+            check_money_cycle.main,
+            ["--customers-dir", self.customers, "--repo", REPO, "--month", MONTH],
+            client=client,
+        )
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(client.posts, [])
+        self.assertNotIn("KingVacua-own-repo", out + err)
+        self.assertNotIn("demo-widgets", out + err)
+
+        code, out, err = self.run_main(
+            customer_status.main,
+            ["--customers-dir", self.customers, "--month", MONTH],
+        )
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("Customers: 1", out)
+        self.assertIn("acme-widgets", out)
+        self.assertNotIn("KingVacua-own-repo", out + err)
+        self.assertNotIn("demo-widgets", out + err)
+
+    def test_watch_and_dispatch_write_no_report_for_own_or_demo(self):
+        scans = []
+
+        def scan_client(repository):
+            scans.append(repository)
+            return [], []
+
+        outcome = customers_watch.watch_customers(
+            self.customers, scan_client, date=MONTH + "-01"
+        )
+        self.assertFalse(outcome["failed"], outcome)
+        self.assertEqual(scans, ["acme/widgets"])
+        self.assertEqual([row["folder"] for row in outcome["outcomes"]], ["acme-widgets"])
+        self.assertEqual(snapshot_tree(self.own), self.own_before)
+        self.assertEqual(snapshot_tree(self.demo), self.demo_before)
+
+        class DispatchClient:
+            def __init__(self):
+                self.paths = []
+
+            def get(self, path):
+                self.paths.append(path)
+                if path.endswith("/contents/.github/workflows"):
+                    return []
+                if "/contents/" in path:
+                    return {}
+                return {"private": False}
+
+        dispatch_client = DispatchClient()
+        dispatch = customer_dispatch.monthly_pass(
+            self.customers,
+            dispatch_client,
+            MONTH + "-01",
+            runner=type("Runner", (), {"run": lambda self, *a, **k: None})(),
+        )
+        self.assertFalse(dispatch["failed"], dispatch)
+        self.assertEqual(len(dispatch["lines"]), 1)
+        self.assertIn("acme/widgets", dispatch["lines"][0])
+        self.assertTrue(dispatch_client.paths)
+        self.assertTrue(
+            all("acme/widgets" in path for path in dispatch_client.paths),
+            dispatch_client.paths,
+        )
+        self.assertEqual(snapshot_tree(self.own), self.own_before)
+        self.assertEqual(snapshot_tree(self.demo), self.demo_before)
+
+    def test_payment_and_onboarding_money_paths_skip_own_and_demo(self):
+        for folder in ("KingVacua-own-repo", "demo-widgets"):
+            with self.subTest(folder=folder):
+                folder_path = os.path.join(self.customers, folder)
+                before = snapshot_tree(folder_path)
+                code, out, err = self.run_main(
+                    record_payment.main,
+                    self.record_args(folder=folder),
+                )
+                self.assertNotEqual(code, 0)
+                self.assertIn("not a real customer", err)
+                self.assertEqual(snapshot_tree(folder_path), before)
+                client = FakeClient()
+                outcome = new_customer_issue.open_new_customer_issue(
+                    "KingVacua/own-repo" if folder == "KingVacua-own-repo" else "demo/widgets",
+                    folder,
+                    "first-report.md",
+                    REPO,
+                    client=client,
+                    customers_dir=self.customers,
+                )
+                self.assertEqual(outcome["action"], "none")
+                self.assertEqual(client.posts, [])
+                self.assertIn("no issue opened", outcome["line"])
+                with self.assertRaises(first_report.FirstReportError):
+                    first_report.run_first_report(
+                        folder_path,
+                        lambda repository: ([], []),
+                        date=MONTH + "-01",
+                        customers_dir=self.customers,
+                    )
+                self.assertEqual(snapshot_tree(folder_path), before)
+
+        client = FakeClient()
+        opened = new_customer_issue.open_new_customer_issue(
+            "acme/widgets",
+            "acme-widgets",
+            "first-report.md",
+            REPO,
+            client=client,
+            customers_dir=self.customers,
+        )
+        self.assertEqual(opened["action"], "opened")
+        self.assertEqual(len(client.posts), 1)
+        self.assertIn("Amount: $19.77 a month", client.posts[0][1]["body"])
+        report = first_report.run_first_report(
+            self.outside,
+            lambda repository: ([], []),
+            date=MONTH + "-01",
+            customers_dir=self.customers,
+        )
+        self.assertTrue(os.path.isfile(report["report_path"]))
+
+    def test_same_month_twice_opens_one_dues_issue_with_marker(self):
+        client = FakeClient()
+        args = [
+            "--customers-dir",
+            self.customers,
+            "--repo",
+            REPO,
+            "--date",
+            MONTH + "-01",
+        ]
+        first_code, first_out, first_err = self.run_main(owner_dues.main, args, client=client)
+        self.assertEqual(first_code, 0, (first_out, first_err))
+        self.assertEqual(len(client.posts), 1)
+        first = client.posts[0][1]["body"]
+        self.assertIn("<!-- owner-dues:2026-12 -->", first)
+        self.assertNotIn("KingVacua-own-repo", first)
+        self.assertNotIn("demo-widgets", first)
+        second_code, second_out, second_err = self.run_main(owner_dues.main, args, client=client)
+        self.assertEqual(second_code, 0, (second_out, second_err))
+        self.assertEqual(len(client.posts), 1)
+        self.assertIn("already exists; no new issue opened", second_out)
+        self.assertEqual(len(client.issues), 1)
+        self.assertEqual(client.issues[0]["title"], owner_dues.issue_title(MONTH))
+        self.assertIn("<!-- owner-dues:2026-12 -->", client.issues[0]["body"])
+
+        client.issues[0]["state"] = "closed"
+        third_code, third_out, third_err = self.run_main(owner_dues.main, args, client=client)
+        self.assertEqual(third_code, 0, (third_out, third_err))
+        self.assertEqual(len(client.posts), 1)
+        self.assertEqual(len(client.issues), 1)
+        self.assertIn("already exists; no new issue opened", third_out)
 
 
 if __name__ == "__main__":

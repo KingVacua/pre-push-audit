@@ -435,15 +435,16 @@ def check_customer_mail(root):
     """Check that each customer report has a mail body with the amount due."""
     try:
         import customers_watch
-        from customer_status import is_example_folder
+        import owner_dues
     except ImportError:
         return []
     customers_dir = os.path.join(root, "customers")
     if not os.path.isdir(customers_dir):
         return []
+    skipped = set(owner_dues.skipped_folders(customers_dir))
     findings = []
     for folder in sorted(os.listdir(customers_dir)):
-        if folder.startswith(".") or is_example_folder(folder):
+        if folder.startswith(".") or folder in skipped:
             continue
         folder_path = os.path.join(customers_dir, folder)
         if not os.path.isdir(folder_path):
