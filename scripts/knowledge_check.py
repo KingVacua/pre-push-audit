@@ -157,6 +157,7 @@ RULE_SCRIPT_DEFAULTS = {
     120: "check_date_rollover_guard",
     121: "check_money_filter_guard",
     122: "check_owner_dues_issue_guard",
+    123: "check_owner_dues_billing_guard",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.

@@ -91,6 +91,7 @@ CANDIDATE_NAMES = frozenset(
 ALLOWED_FILES = {
     "scripts/owner_dues.py": "shared money filter helper itself",
     "scripts/check_money_filter_guard.py": "the rule script names the banned patterns and this allow list",
+    "scripts/check_owner_dues_billing_guard.py": "the rule script reads owner_dues.py, add_customer_from_request.py and customers/index.json to enforce the demo and own-repo billing guard",
     "scripts/add_customer_from_request.py": "reads and refreshes the customer index to add a folder; sends no money, report, ledger, cancel or mail result",
     "scripts/rehearsal_safety.py": "validates throwaway rehearsal customer stores; never bills a real customer folder",
     "scripts/customer_rehearsal.py": "temporary onboarding rehearsal over throwaway folders; never bills a real customer folder",
