@@ -138,6 +138,93 @@ class WorkflowYamlTest(unittest.TestCase):
         self.workflow("{name: ci, on: [push], jobs: {t: {runs-on: ubuntu-latest}}}\n")
         self.assertEqual(self.check(), [])
 
+    def test_valid_flow_map_and_multiline_flow_list_parse(self):
+        text = (
+            "# Purpose: Test workflow YAML.\n"
+            "# State: live\n"
+            "name: ci\n"
+            "on: [push]\n"
+            "permissions: {}\n"
+            "jobs:\n"
+            "  t:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    timeout-minutes: 5\n"
+            "    strategy:\n"
+            "      matrix:\n"
+            "        include:\n"
+            "          - {python: '3.15'}\n"
+            "        node-version: [\n"
+            "          '4',\n"
+            "          '5',\n"
+            "        ]\n"
+            "    steps:\n"
+            "      - run: echo ok\n"
+        )
+        self.workflow(text)
+        self.assertEqual(self.check(), [])
+        doc = wy.check_workflows.load_yaml(text, strict=True)
+        matrix = doc.data["jobs"]["t"]["strategy"]["matrix"]
+        self.assertEqual(matrix["include"][0]["python"], "3.15")
+        self.assertEqual(matrix["node-version"], ["4", "5"])
+
+    def test_valid_scalar_continuations_and_anchor_block_parse(self):
+        text = (
+            "# Purpose: Test workflow YAML.\n"
+            "# State: live\n"
+            "name: ci\n"
+            "on: [push]\n"
+            "permissions: {}\n"
+            "jobs:\n"
+            "  t:\n"
+            "    runs-on: ubuntu-latest\n"
+            "    timeout-minutes: 5\n"
+            "    steps:\n"
+            "      - name: Check output\n"
+            "        if: always() && steps.test.outputs.code != '' &&\n"
+            "          steps.test.outputs.code != '0'\n"
+            "        run:\n"
+            "          echo \"BUILD_DIR=$(realpath ${{ github.workspace }}/../build)\" >> \"$GITHUB_ENV\"\n"
+            "      - name: Download runtime\n"
+            "        run: &download-runtime |\n"
+            "          set -e\n"
+            "          echo ok\n"
+            "      - name: Reuse runtime\n"
+            "        run: *download-runtime\n"
+        )
+        self.workflow(text)
+        self.assertEqual(self.check(), [])
+        doc = wy.check_workflows.load_yaml(text, strict=True)
+        steps = doc.data["jobs"]["t"]["steps"]
+        self.assertIn("steps.test.outputs.code != '0'", steps[0]["if"])
+        self.assertIn("BUILD_DIR=", steps[0]["run"])
+        self.assertEqual(steps[1]["run"], steps[2]["run"])
+
+    def test_strict_still_rejects_unclosed_flow_and_trailing_quote_text(self):
+        cases = (
+            "matrix:\n  include:\n    - {python: '3.15'\n",
+            "matrix:\n  include:\n    - {python: '3.15' extra}\n",
+        )
+        for body in cases:
+            with self.subTest(body=body):
+                text = (
+                    "# Purpose: Test workflow YAML.\n"
+                    "# State: live\n"
+                    "name: ci\n"
+                    "on: [push]\n"
+                    "permissions: {}\n"
+                    "jobs:\n"
+                    "  t:\n"
+                    "    runs-on: ubuntu-latest\n"
+                    "    timeout-minutes: 5\n"
+                    "    strategy:\n"
+                    + "".join("      " + line + "\n" for line in body.splitlines())
+                    + "    steps:\n"
+                    "      - run: echo ok\n"
+                )
+                self.workflow(text)
+                found = self.check()
+                self.assertTrue(any(": P43 " in line for line in found), found)
+
     def test_check_all_includes_p42(self):
         self.workflow("name: ci\non: [push]\n")
         rules = {finding[2] for finding in check_all.check_repo(self.tmp, "o/r")}
