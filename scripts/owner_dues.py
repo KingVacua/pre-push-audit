@@ -46,6 +46,7 @@ DEFAULT_OWNER = "KingVacua"
 DEFAULT_REPO = "KingVacua/pre-push-audit"
 PRICE_AMOUNT = re.compile(r"\$([0-9]+(?:\.[0-9]+)?)")
 MARKER = "owner-dues:%s"
+EXAMPLE_PREFIX = "EXAMPLE-"
 
 
 class ApiError(Exception):
@@ -167,9 +168,14 @@ def _repository_owner(folder, customers_dir, entry, repository=""):
     return folder.split("-", 1)[0].casefold()
 
 
+def is_example_folder(folder):
+    """True for the made-up example customer folder."""
+    return str(folder or "").strip().upper().startswith(EXAMPLE_PREFIX)
+
+
 def _is_skipped(customers_dir, folder, entry, repository=""):
     """True when a folder is an example, demo or KingVacua own repository."""
-    if customer_status.is_example_folder(folder):
+    if is_example_folder(folder):
         return True
     if entry.get("demo") is True:
         return True
@@ -178,7 +184,7 @@ def _is_skipped(customers_dir, folder, entry, repository=""):
 
 def is_skipped_folder(customers_dir, folder, repository=""):
     """True when one folder must not be billed, even before it is created."""
-    if customer_status.is_example_folder(folder):
+    if is_example_folder(folder):
         return True
     entry = {}
     if customers_dir and os.path.isdir(customers_dir):

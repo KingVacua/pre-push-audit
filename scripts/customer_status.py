@@ -45,7 +45,6 @@ from decimal import Decimal
 
 CUSTOMERS_DIR = "customers"
 OVERDUE_DAYS = 32
-EXAMPLE_PREFIX = "EXAMPLE-"
 CUSTOMER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 MAX_CUSTOMER_NAME = 200
 MAX_ERROR_LINE = 300
@@ -330,8 +329,10 @@ def load_customers(customers_dir=CUSTOMERS_DIR):
 
 
 def is_example_folder(folder):
-    """True for the made-up example customer folder."""
-    return str(folder or "").strip().upper().startswith(EXAMPLE_PREFIX)
+    """True for the made-up example customer folder (shared owner_dues rule)."""
+    import owner_dues
+
+    return owner_dues.is_example_folder(folder)
 
 
 def is_overdue(record, today):

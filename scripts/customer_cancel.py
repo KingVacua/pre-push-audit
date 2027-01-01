@@ -284,7 +284,7 @@ def scan_cancels(customers_dir, customers=None, records=None):
         if not os.path.isdir(top):
             continue
         if name in skipped:
-            if customer_status.is_example_folder(name):
+            if owner_dues.is_example_folder(name):
                 for rel in _other_cancel_files(top, name):
                     if rel == CANCEL_FILE:
                         findings.append(
