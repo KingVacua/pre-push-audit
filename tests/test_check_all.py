@@ -129,7 +129,7 @@ class NightlyStepTest(unittest.TestCase):
         self.work = os.path.join(self.tmp, "run")
         self.scripts = os.path.join(self.work, "scripts")
         os.makedirs(self.scripts)
-        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py", "check_workflow_commands.py", "check_workflow_permissions.py", "check_workflow_arguments.py", "check_workflow_secrets.py", "check_gate_tools.py", "check_doc_commands.py", "check_workflow_yaml.py", "check_workflow_shell.py", "check_workflow_git.py", "workflow_text.py", "github_request.py", "check_self_check_guard.py", "check_vacuainterval_registry.py", "check_privileged_writers.py", "check_roles_bot.py", "check_playwright_runner.py", "check_dependabot_manifest.py", "check_unittest_discover.py", "check_workflow_paths.py", "check_workflow_shape.py", "check_workflow_names.py", "schedule_map.py", "schedule_health.py", "heal_missed_schedules.py", "check_heal_workflow.py", "check_gate_timeout.py", "check_preflight_guard.py", "check_flake_guard.py", "check_rehearsal_guard.py", "check_report_guard.py", "check_site_payload_guard.py", "check_gdscript_gate.py", "check_job_permissions.py", "check_run_cancellation.py", "check_scheduled_concurrency.py", "check_workflow_timeouts.py", "check_test_requirements.py", "check_organizer_commit_guard.py", "check_launch_gate.py", "check_redirected_log_guard.py", "check_bundle_guard.py", "check_scheduled_retry_guard.py", "check_bridge_ready_guard.py", "check_godot_pytest_skip_guard.py", "check_timing_failure_guard.py", "check_scheduled_dispatch.py", "check_caps_drift.py", "check_workflow_liveness.py", "check_generated_drift.py", "check_date_rollover_guard.py", "check_money_filter_guard.py", "check_owner_dues_issue_guard.py", "check_owner_dues_billing_guard.py"):
+        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py", "check_workflow_commands.py", "check_workflow_permissions.py", "check_workflow_arguments.py", "check_workflow_secrets.py", "check_gate_tools.py", "check_doc_commands.py", "check_workflow_yaml.py", "check_workflow_shell.py", "check_workflow_git.py", "workflow_text.py", "github_request.py", "check_self_check_guard.py", "check_vacuainterval_registry.py", "check_privileged_writers.py", "check_roles_bot.py", "check_playwright_runner.py", "check_dependabot_manifest.py", "check_unittest_discover.py", "check_workflow_paths.py", "check_workflow_shape.py", "check_workflow_names.py", "schedule_map.py", "schedule_health.py", "heal_missed_schedules.py", "check_heal_workflow.py", "check_gate_timeout.py", "check_preflight_guard.py", "check_flake_guard.py", "check_rehearsal_guard.py", "check_report_guard.py", "check_site_payload_guard.py", "check_gdscript_gate.py", "check_job_permissions.py", "check_run_cancellation.py", "check_scheduled_concurrency.py", "check_workflow_timeouts.py", "check_test_requirements.py", "check_organizer_commit_guard.py", "check_launch_gate.py", "check_redirected_log_guard.py", "check_bundle_guard.py", "check_scheduled_retry_guard.py", "check_bridge_ready_guard.py", "check_godot_pytest_skip_guard.py", "check_timing_failure_guard.py", "check_scheduled_dispatch.py", "check_caps_drift.py", "check_workflow_liveness.py", "check_generated_drift.py", "check_date_rollover_guard.py", "check_money_filter_guard.py", "check_owner_dues_issue_guard.py", "check_owner_dues_billing_guard.py", "check_customer_yaml_guard.py"):
             shutil.copy(os.path.join(ROOT, "scripts", name), os.path.join(self.scripts, name))
         self.target = os.path.join(self.tmp, "clone")
         os.makedirs(os.path.join(self.target, ".github", "workflows"))
@@ -309,7 +309,7 @@ class WeeklyStepTest(unittest.TestCase):
         self.work = os.path.join(self.tmp, "run")
         self.scripts = os.path.join(self.work, "scripts")
         os.makedirs(self.scripts)
-        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py", "check_workflow_commands.py", "check_workflow_permissions.py", "check_workflow_arguments.py", "check_workflow_secrets.py", "check_gate_tools.py", "check_doc_commands.py", "check_workflow_yaml.py", "check_workflow_shell.py", "check_workflow_git.py", "workflow_text.py", "github_request.py", "check_self_check_guard.py", "check_vacuainterval_registry.py", "check_privileged_writers.py", "check_roles_bot.py", "check_playwright_runner.py", "check_dependabot_manifest.py", "check_unittest_discover.py", "check_workflow_paths.py", "check_workflow_shape.py", "check_workflow_names.py", "schedule_map.py", "schedule_health.py", "heal_missed_schedules.py", "check_heal_workflow.py", "check_gate_timeout.py", "check_preflight_guard.py", "check_flake_guard.py", "check_rehearsal_guard.py", "check_report_guard.py", "check_site_payload_guard.py", "check_gdscript_gate.py", "check_job_permissions.py", "check_run_cancellation.py", "check_scheduled_concurrency.py", "check_workflow_timeouts.py", "check_test_requirements.py", "check_organizer_commit_guard.py", "check_launch_gate.py", "check_redirected_log_guard.py", "check_bundle_guard.py", "check_scheduled_retry_guard.py", "check_bridge_ready_guard.py", "check_godot_pytest_skip_guard.py", "check_timing_failure_guard.py", "check_scheduled_dispatch.py", "check_caps_drift.py", "check_workflow_liveness.py", "check_generated_drift.py", "check_date_rollover_guard.py", "check_money_filter_guard.py", "check_owner_dues_issue_guard.py", "check_owner_dues_billing_guard.py"):
+        for name in ("check_all.py", "check_workflows.py", "collect_rules.py", "hardening_rules.py", "check_workflow_state.py", "check_schedule_freshness.py", "check_test_customers.py", "check_workflow_commands.py", "check_workflow_permissions.py", "check_workflow_arguments.py", "check_workflow_secrets.py", "check_gate_tools.py", "check_doc_commands.py", "check_workflow_yaml.py", "check_workflow_shell.py", "check_workflow_git.py", "workflow_text.py", "github_request.py", "check_self_check_guard.py", "check_vacuainterval_registry.py", "check_privileged_writers.py", "check_roles_bot.py", "check_playwright_runner.py", "check_dependabot_manifest.py", "check_unittest_discover.py", "check_workflow_paths.py", "check_workflow_shape.py", "check_workflow_names.py", "schedule_map.py", "schedule_health.py", "heal_missed_schedules.py", "check_heal_workflow.py", "check_gate_timeout.py", "check_preflight_guard.py", "check_flake_guard.py", "check_rehearsal_guard.py", "check_report_guard.py", "check_site_payload_guard.py", "check_gdscript_gate.py", "check_job_permissions.py", "check_run_cancellation.py", "check_scheduled_concurrency.py", "check_workflow_timeouts.py", "check_test_requirements.py", "check_organizer_commit_guard.py", "check_launch_gate.py", "check_redirected_log_guard.py", "check_bundle_guard.py", "check_scheduled_retry_guard.py", "check_bridge_ready_guard.py", "check_godot_pytest_skip_guard.py", "check_timing_failure_guard.py", "check_scheduled_dispatch.py", "check_caps_drift.py", "check_workflow_liveness.py", "check_generated_drift.py", "check_date_rollover_guard.py", "check_money_filter_guard.py", "check_owner_dues_issue_guard.py", "check_owner_dues_billing_guard.py", "check_customer_yaml_guard.py"):
             shutil.copy(os.path.join(ROOT, "scripts", name), os.path.join(self.scripts, name))
         self.target = os.path.join(self.work, "Orca")
         os.makedirs(os.path.join(self.target, ".github", "workflows"))
@@ -849,6 +849,124 @@ class RuleRunnerTest(unittest.TestCase):
                 self.assertEqual(len(lines), 1, combined)
                 self.assertIn("unknown skip rule", lines[0])
                 self.assertIn("99", lines[0])
+
+
+class RuleRegistrationTest(unittest.TestCase):
+    """Every registered P rule must be documented and every rule on disk wired."""
+
+    SEPARATE_WORKFLOW_RULES = {
+        "check_missing_secrets.py": "P81 runs in check-workflows.yml as its own step",
+        "check_shared_drift.py": "P57 and P65 run in check-workflows.yml and pre-push-audit.yml",
+        "check_test_timing.py": "P58 runs in weekly-audit.yml",
+        "check_time_fragility.py": "P59 runs in pre-push-audit.yml",
+    }
+
+    def registered_p_numbers(self):
+        numbers = set()
+        for spec, _script in check_all.RULE_SCRIPTS:
+            for match in re.finditer(r"P(\d+)(?:\s*-\s*P(\d+))?", spec):
+                first = int(match.group(1))
+                last = int(match.group(2) or first)
+                numbers.update(range(first, last + 1))
+        return numbers
+
+    def test_every_registered_p_rule_is_in_readme_runbook_and_knowledge_index(self):
+        import knowledge_check
+
+        numbers = self.registered_p_numbers()
+        self.assertTrue(numbers)
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            readme = handle.read()
+        rows = knowledge_check.parse_rules(readme)
+        readme_numbers = {number for number, _line, _text in rows}
+
+        with open(
+            os.path.join(ROOT, "plans", "knowledge", "ci-causes.md"),
+            encoding="utf-8",
+        ) as handle:
+            causes = handle.read()
+        guard_k = {}
+        current_k = None
+        for line in causes.splitlines():
+            if line.startswith("## "):
+                match = re.search(r"\(K-(\d+)\)", line)
+                current_k = match.group(1) if match else None
+                continue
+            if not line.startswith("Guard:"):
+                continue
+            head = line.split(" - ", 1)[0]
+            for match in re.finditer(r"\bP(\d+)\b", head):
+                if current_k is not None:
+                    guard_k.setdefault(int(match.group(1)), current_k)
+
+        with open(os.path.join(ROOT, "docs", "RUNBOOK.md"), encoding="utf-8") as handle:
+            runbook = handle.read()
+
+        self.assertEqual(
+            [],
+            sorted(numbers - readme_numbers),
+            "P rules in scripts/check_all.py are missing from the README P rule table",
+        )
+        self.assertEqual(
+            [],
+            sorted(numbers - set(guard_k)),
+            "P rules in scripts/check_all.py are missing from the knowledge index Guard lines",
+        )
+        missing_runbook = sorted(
+            "P%d (K-%s)" % (number, guard_k[number])
+            for number in numbers
+            if guard_k.get(number) and ("### K-%s - " % guard_k[number]) not in runbook
+        )
+        self.assertEqual(
+            [],
+            missing_runbook,
+            "P rules in scripts/check_all.py are missing from docs/RUNBOOK.md",
+        )
+
+    def test_every_rule_script_on_disk_is_wired_into_check_all_or_a_workflow(self):
+        import knowledge_check
+
+        scripts_dir = os.path.join(ROOT, "scripts")
+        registered = {script for _spec, script in check_all.RULE_SCRIPTS}
+        exempt = set(knowledge_check.NON_GUARD_CHECK_SCRIPTS) | set(
+            knowledge_check.KNOWN_DUPLICATE_CHECK_SCRIPTS
+        )
+        workflow_text = ""
+        workflows_dir = os.path.join(ROOT, ".github", "workflows")
+        for name in sorted(os.listdir(workflows_dir)):
+            if not name.endswith((".yml", ".yaml")):
+                continue
+            with open(os.path.join(workflows_dir, name), encoding="utf-8") as handle:
+                workflow_text += "\n" + handle.read()
+
+        for name, reason in sorted(self.SEPARATE_WORKFLOW_RULES.items()):
+            self.assertIn(
+                "python3 scripts/%s" % name,
+                workflow_text,
+                "separate workflow rule %s is no longer invoked: %s" % (name, reason),
+            )
+
+        unwired = []
+        for name in sorted(os.listdir(scripts_dir)):
+            if not name.startswith("check_") or not name.endswith(".py"):
+                continue
+            if name == "check_all.py" or name in registered or name in exempt:
+                continue
+            if name in self.SEPARATE_WORKFLOW_RULES:
+                continue
+            with open(os.path.join(scripts_dir, name), encoding="utf-8") as handle:
+                text = handle.read()
+            is_rule_script = name.endswith("_guard.py") or bool(
+                re.search(r"^RULE\s*=\s*[\"']P\d+[\"']", text, re.M)
+            )
+            if is_rule_script:
+                unwired.append(name)
+        self.assertEqual(
+            [],
+            unwired,
+            "rule scripts exist in scripts/ but are not wired into scripts/check_all.py",
+        )
+
 
 
 if __name__ == "__main__":

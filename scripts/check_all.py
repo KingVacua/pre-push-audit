@@ -17,7 +17,7 @@ P39 in `check_workflow_secrets.py`, P41 in `check_gate_tools.py`, P42 in
 `check_workflow_shape.py`, P56 in `check_workflow_names.py`, P60 in
 `schedule_map.py`, P61 in `schedule_health.py`, P62 in `heal_missed_schedules.py`, P63 in
 `check_heal_workflow.py`, P66 in `check_gate_timeout.py`, P67 in `check_preflight_guard.py`, P68 in `check_flake_guard.py`, P69 in `check_rehearsal_guard.py`, P70 in `check_report_guard.py`, P71 in `check_site_payload_guard.py`, P72 in `check_gdscript_gate.py`, P73 in `check_job_permissions.py`, P74 in `check_run_cancellation.py`, P78 in `check_scheduled_concurrency.py`, P79 in `check_workflow_permissions.py`, P83 in `check_workflow_timeouts.py`, P106 in `check_test_requirements.py`, P107 in `check_organizer_commit_guard.py`, P108 in
-`check_launch_gate.py`, P109 in `check_redirected_log_guard.py`, P110 in `check_bundle_guard.py`, P111 in `check_scheduled_retry_guard.py`, P112 in `check_bridge_ready_guard.py`, P113 in `check_godot_pytest_skip_guard.py`, P114 in `check_timing_failure_guard.py`, P116 in `check_scheduled_dispatch.py`, P117 in `check_caps_drift.py`, P118 in `check_workflow_liveness.py`, P119 in `check_generated_drift.py`, P120 in `check_date_rollover_guard.py`, P121 in `check_money_filter_guard.py`, P122 in `check_owner_dues_issue_guard.py`, and P123 in `check_owner_dues_billing_guard.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
+`check_launch_gate.py`, P109 in `check_redirected_log_guard.py`, P110 in `check_bundle_guard.py`, P111 in `check_scheduled_retry_guard.py`, P112 in `check_bridge_ready_guard.py`, P113 in `check_godot_pytest_skip_guard.py`, P114 in `check_timing_failure_guard.py`, P116 in `check_scheduled_dispatch.py`, P117 in `check_caps_drift.py`, P118 in `check_workflow_liveness.py`, P119 in `check_generated_drift.py`, P120 in `check_date_rollover_guard.py`, P121 in `check_money_filter_guard.py`, P122 in `check_owner_dues_issue_guard.py`, P123 in `check_owner_dues_billing_guard.py`, and P124 in `check_customer_yaml_guard.py`. It also runs scripts/intake_rehearsal.py offline with the pinned site fixture on
 a checkout that carries the intake files, so a broken payload key fails the
 run. This file runs all of them and prints one
 list.
@@ -122,6 +122,7 @@ RULE_SCRIPTS = (
     ("P121", "check_money_filter_guard.py"),
     ("P122", "check_owner_dues_issue_guard.py"),
     ("P123", "check_owner_dues_billing_guard.py"),
+    ("P124", "check_customer_yaml_guard.py"),
 )
 
 _IMPORT_ERRORS = {}
@@ -477,6 +478,12 @@ try:
 except (Exception, SystemExit) as error:
     check_owner_dues_billing_guard = _import_failed(
         "check_owner_dues_billing_guard", "P123", "check_owner_dues_billing_guard.py", error
+    )
+try:
+    import check_customer_yaml_guard
+except (Exception, SystemExit) as error:
+    check_customer_yaml_guard = _import_failed(
+        "check_customer_yaml_guard", "P124", "check_customer_yaml_guard.py", error
     )
 
 INTAKE_REHEARSAL_FILES = (
@@ -1483,6 +1490,15 @@ def check_repo(
         "check_findings",
         "P123",
         "check_owner_dues_billing_guard.py",
+        (root, repo_name),
+        timeout=timeout,
+    )
+    findings += _call_checker(
+        "check_customer_yaml_guard",
+        check_customer_yaml_guard,
+        "check_findings",
+        "P124",
+        "check_customer_yaml_guard.py",
         (root, repo_name),
         timeout=timeout,
     )
