@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import tarfile
+import tempfile
 import unittest
 import urllib.error
 from unittest import mock
@@ -418,12 +419,110 @@ class ScheduleHealthTest(unittest.TestCase):
         self.assertEqual(schedule_health.stale_threshold_minutes(60), 240)
         self.assertEqual(schedule_health.stale_threshold_minutes(61), 182)
 
-    def test_shipped_allowlist_exempts_no_workflow(self):
+    def known_failing_workflows(self):
+        """Return the three known external FAILING workflows explained by K-208."""
+        return [
+            (
+                "KingVacua/pre-push-audit",
+                ".github/workflows/check-workflows.yml",
+                "FAILING",
+            ),
+            (
+                "KingVacua/pre-push-audit",
+                ".github/workflows/customer-trial.yml",
+                "FAILING",
+            ),
+            ("KingVacua/vacua-site", ".github/workflows/live-watch.yml", "FAILING"),
+        ]
+
+    def known_failing_results(self):
+        """Return one synthetic P61 result per known FAILING workflow."""
+        results = []
+        for repo, workflow, state in self.known_failing_workflows():
+            entry = {
+                "repo": repo,
+                "workflow": workflow,
+                "line": 1,
+                "crons": [{"cron": "0 0 * * *", "line": 1, "gap_minutes": 1440}],
+            }
+            record = schedule_health._base_record(entry)
+            record["state"] = state
+            record["reason"] = "last 3 runs all failed"
+            results.append(
+                {
+                    "repo": repo,
+                    "error": None,
+                    "parse_errors": [],
+                    "workflows": [record],
+                    "api_errors": 0,
+                }
+            )
+        return results
+
+    def test_shipped_allowlist_explains_known_failing_workflows(self):
         entries, errors = schedule_health.load_allowlist(
             schedule_health.DEFAULT_ALLOWLIST
         )
         self.assertEqual(errors, [])
-        self.assertEqual(entries, [])
+        self.assertEqual(
+            [(item["repo"], item["workflow"], item["state"]) for item in entries],
+            self.known_failing_workflows(),
+        )
+        for item in entries:
+            self.assertIn("K-208", item["reason"])
+        report = schedule_health.build_report(
+            self.known_failing_results(),
+            allow_entries=entries,
+            allow_errors=errors,
+            allow_path=schedule_health.DEFAULT_ALLOWLIST,
+        )
+        self.assertEqual(schedule_health.report_exit_code(report), 0)
+        self.assertEqual(report["summary"]["FAILING"], 0)
+        self.assertEqual(report["summary"]["hidden_by_allowlist"], 3)
+        self.assertEqual(report["summary"]["allowlist_errors"], 0)
+        for item in report["repos"]:
+            record = item["workflows"][0]
+            self.assertEqual(record["state"], "FAILING")
+            self.assertTrue(record["allowlisted"])
+
+    def test_break_real_allowlist_dropped_entry_or_blank_reason_fails(self):
+        with open(
+            schedule_health.DEFAULT_ALLOWLIST, encoding="utf-8"
+        ) as handle:
+            shipped = json.load(handle)
+        self.assertEqual(len(shipped["entries"]), 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            dropped = os.path.join(tmp, "dropped.json")
+            broken = dict(shipped)
+            broken["entries"] = shipped["entries"][1:]
+            with open(dropped, "w", encoding="utf-8") as handle:
+                json.dump(broken, handle)
+            entries, errors = schedule_health.load_allowlist(dropped)
+            self.assertEqual(errors, [])
+            report = schedule_health.build_report(
+                self.known_failing_results(),
+                allow_entries=entries,
+                allow_errors=errors,
+                allow_path=dropped,
+            )
+            self.assertEqual(schedule_health.report_exit_code(report), 1)
+            self.assertEqual(report["summary"]["FAILING"], 1)
+            self.assertEqual(report["summary"]["hidden_by_allowlist"], 2)
+            blank = os.path.join(tmp, "blank.json")
+            no_reason = json.loads(json.dumps(shipped))
+            no_reason["entries"][0]["reason"] = ""
+            with open(blank, "w", encoding="utf-8") as handle:
+                json.dump(no_reason, handle)
+            entries, errors = schedule_health.load_allowlist(blank)
+            self.assertTrue(errors)
+            self.assertIn("one-line reason is missing", errors[0]["message"])
+            report = schedule_health.build_report(
+                self.known_failing_results(),
+                allow_entries=entries,
+                allow_errors=errors,
+                allow_path=blank,
+            )
+            self.assertEqual(schedule_health.report_exit_code(report), 1)
 
     def test_three_failures_in_a_row_fail(self):
         code, out, err, _client = self.run_main("failing")
