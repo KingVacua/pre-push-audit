@@ -1,0 +1,34 @@
+# Purpose: Apply the P125 patch once on the P125 branch.
+# State: parked (temporary helper deleted before the pull request is final)
+name: p125 apply patch
+on:
+  push:
+    branches: [p125-owner-dues-issue-guard]
+permissions:
+  contents: write
+concurrency:
+  group: p125-apply-patch
+  cancel-in-progress: false
+jobs:
+  apply:
+    if: github.event.head_commit.message == 'Add P122 owner dues issue guard'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+      - name: Apply P125 patch and regenerate
+        run: |
+          python3 - <<'PY'
+          import base64
+          import gzip
+          import subprocess
+          with open("p125_patch.b64", encoding="utf-8") as handle:
+              patch = handle.read()
+          subprocess.run(["git", "apply", "-"], input=gzip.decompress(base64.b64decode(patch)), check=True)
+          PY
+          python3 scripts/make_runbook.py
+          python3 scripts/knowledge_check.py --write-report .
+          git›HK\]ZY]LWÜ]Ú˜ˆÚ]ÛÛ™šYÈ\Ù\‹›˜[YH™Ú]X‹XXÝ[ÛœÖØ›ÝH‚ˆÚ]ÛÛ™šYÈ\Ù\‹™[XZ[NNŽŠÙÚ]X‹XXÝ[ÛœÖØ›ÝP\Ù\œË››Ü™\K™Ú]X‹˜ÛÛH‚ˆÚ]YPBˆYˆHÚ]Y™ˆKXØXÚYK\]ZY]È[‚ˆÚ]ÛÛ[Z][H\HLHÝÛ™\ˆY\È\ÜÝYHÝX\™Ú[™Ù\È‚ˆÚ]\ÚˆšB
