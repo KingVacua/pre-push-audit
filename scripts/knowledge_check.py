@@ -155,6 +155,7 @@ RULE_SCRIPT_DEFAULTS = {
     118: "check_workflow_liveness",
     119: "check_generated_drift",
     120: "check_date_rollover_guard",
+    121: "check_money_filter_guard",
 }
 # These rules are enforced by a separate workflow step or by the tested live
 # break helper rather than imported into check_all.py.

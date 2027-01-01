@@ -77,6 +77,9 @@ jobs:
       - name: Check date rollover guard
         run: python3 scripts/check_date_rollover_guard.py . --repo-name KingVacua/pre-push-audit --clock-rollover
 
+      - name: Check money filter guard
+        run: python3 scripts/check_money_filter_guard.py . --repo-name KingVacua/pre-push-audit
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 

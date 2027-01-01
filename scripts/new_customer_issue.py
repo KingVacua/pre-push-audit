@@ -44,6 +44,7 @@ import urllib.request
 
 import add_customer_from_request as onboarding
 import customer_scan
+import owner_dues
 from customers_watch import MONTHLY_PRICE
 
 API = "https://api.github.com"
@@ -231,15 +232,13 @@ def open_new_customer_issue(
     folder = os.path.basename(str(folder or "").rstrip("/"))
     if not folder:
         folder = customer_scan.report_slug(repository)
-    if folder.upper().startswith(onboarding.EXAMPLE_PREFIX):
+    if owner_dues.is_example_folder(folder):
         return {
             "action": "none",
             "issue": None,
             "body": "",
             "line": "EXAMPLE- folder; no issue opened.",
         }
-    import owner_dues
-
     if owner_dues.is_skipped_folder(customers_dir or "", folder, repository):
         return {
             "action": "none",
@@ -403,7 +402,7 @@ def main(argv=None, client=None):
         folder = os.path.basename(str(args.folder or "").rstrip("/"))
         if not folder:
             folder = customer_scan.report_slug(repository)
-        if folder.upper().startswith(onboarding.EXAMPLE_PREFIX):
+        if owner_dues.is_example_folder(folder):
             print("EXAMPLE- folder; no issue opened.")
             return 0
         report_path = args.report_path or ("customers/%s/FIRST-REPORT.md" % folder)

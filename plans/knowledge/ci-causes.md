@@ -4012,3 +4012,23 @@ Did not work: filtering only by `EXAMPLE-` missed own-repo and demo folders; kee
 Guard: manual - `tests/test_money_hardening.py::SkippedFolderMoneyPathTest` locks the shared filter across all money paths and outside billing; `tests/test_owner_dues.py` locks the same-month marker and closed issue block; `tests/test_money_breaks.py` runs real processes and fails if a second dues issue for one month or an own-repo billing can open.
 
 Prevention (K-203): keep the billable-folder rule in one helper in `owner_dues.py` and call it from every money, invoice, report, ledger, cancel and onboarding path. Treat any `owner-dues:<month>` issue, open or closed, as that month's issue, and run tests proving own-repo and demo skip, real outside billing, one issue per month and the break test before merging a money script change.
+
+## 2027-01-01 - money scripts could copy the folder filter or EXAMPLE- rule again (K-204) - pre-push-audit
+
+Seen: 2027-01-01
+
+Symptom: after the shared money filter and its tests landed, a new or changed script could write its own skip or EXAMPLE- rule or stop calling `owner_dues` and still pass review and tests until a demo or own-repo folder billed again.
+
+Status: closed.
+
+Cause (K-204): the billable-folder rule lived in `owner_dues.py`, but no checker rule scanned customer and money scripts for a local copy of the skip rule or a hardcoded `EXAMPLE-` check. Only `tests/test_money_hardening.py` covered the paths that existed at the time.
+
+Evidence: before this change `scripts/` had no `check_money_filter_guard.py` and `scripts/check_all.py` ran only rules P1 to P120; a script that listed `customers_dir` and filtered `name.upper().startswith("EXAMPLE-")` or the KingVacua owner locally had no review-time failure. `tests/fixtures/money_filter_guard/copied/scripts/billing.py` reproduces the copy and now fails P121 with the file, line and K-204; `scripts/check_money_filter_guard.py` reports `0 findings` on the current repository. `scripts/owner_dues.py` now owns the shared `EXAMPLE-` predicate (`is_example_folder`), and `customer_status.py`, `customer_cancel.py` and `new_customer_issue.py` call it instead of repeating the prefix check.
+
+Fixed by: added `scripts/check_money_filter_guard.py` (P121) to scan production Python scripts that read customer folders or write money, report, ledger, cancel, mail, status or onboarding results; fail when one defines its own skip or filter logic or hardcodes an `EXAMPLE-`, demo or KingVacua check, and require a call to `owner_dues.is_skipped_folder`, `skipped_folders`, `list_customers` or `list_customers_for_month`; allow only the exact allow list named in the script with one-line reasons (`owner_dues.py` helper, guard itself, index-only onboarding, rehearsal harnesses and sandbox). Wired P121 into `scripts/check_all.py`, `scripts/knowledge_check.py`, both workflows, `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `docs/RUNBOOK.md` and `reports/guard-breaks-2026-12-17.md`. Added `tests/test_money_filter_guard.py` and fixtures, including a break test that injects a copied filter into `money_summary.py`.
+
+Did not work: relying only on `tests/test_money_hardening.py::SkippedFolderMoneyPathTest`; allow-listing whole money paths; skipping tests or all `check_*` scripts; checking only for the text `EXAMPLE-` without requiring the shared helper call; weakening any existing check or editing another repository.
+
+Guard: P121 - `scripts/check_money_filter_guard.py` scans all customer and money scripts and fails a copied skip or `EXAMPLE-` rule with file, line and K-204; `tests/test_money_filter_guard.py` proves a copied filter fails, a helper caller passes, the helper and allow-listed files are not flagged, and a break test fails on a copied filter in `money_summary.py`.
+
+Prevention (K-204): keep the billable-folder skip rule in `scripts/owner_dues.py` only. Call its shared helper from every path that reads customer folders or writes a money, report, ledger, cancel, mail, status or onboarding result. Do not hardcode `EXAMPLE-`, demo or own-repo checks in another script, keep the allow list exact with one-line reasons, and run `python3 scripts/check_money_filter_guard.py . --repo-name KingVacua/pre-push-audit` before merging any customer or money script change.
