@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "changed_at": "2027-01-01T07:49:21Z",
+  "changed_at": "2027-01-01T10:20:06Z",
   "window_local": "02:00-03:00",
   "window_tz": "America/Chicago",
   "window_utc": "08:00-09:00 UTC",
@@ -19,16 +19,23 @@
     {
       "repo": "KingVacua/Orca",
       "state": "ok",
-      "checked_at": "2027-01-01T03:55:16Z",
+      "checked_at": "2027-01-01T09:19:21Z",
       "maintenance": false,
       "newest": {
-        "workflow": "self-check",
+        "workflow": "heal schedule backstop",
         "sha": "d68411a",
-        "conclusion": "in_progress",
-        "started_at": "2027-01-01T03:55:07Z"
+        "conclusion": "queued",
+        "started_at": "2027-01-01T09:19:18Z"
       },
       "failed": [],
-      "late": [],
+      "late": [
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": "2027-01-01T03:54:46Z",
+          "reason": "quiet for 324 minutes"
+        }
+      ],
       "healed": [],
       "skipped": []
     },
@@ -40,18 +47,18 @@
     {
       "repo": "KingVacua/Stocks-Financial",
       "state": "ok",
-      "checked_at": "2027-01-01T05:55:43Z",
-      "maintenance": false,
-      "newest": {
-        "workflow": "self-check",
-        "sha": "82f83da",
-        "conclusion": "in_progress",
-        "started_at": "2027-01-01T05:55:32Z"
-      },
+      "checked_at": "2027-01-01T08:09:51Z",
+      "maintenance": true,
+      "newest": null,
       "failed": [],
       "late": [],
       "healed": [],
-      "skipped": []
+      "skipped": [
+        {
+          "workflow": "-",
+          "reason": "maintenance window: status only"
+        }
+      ]
     },
     {
       "repo": "KingVacua/VacuaInterval",
@@ -91,16 +98,29 @@
     {
       "repo": "KingVacua/VacuaInterval-Canon",
       "state": "ok",
-      "checked_at": "2027-01-01T07:49:17Z",
+      "checked_at": "2027-01-01T10:19:55Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
         "sha": "063ea56",
         "conclusion": "in_progress",
-        "started_at": "2027-01-01T07:48:55Z"
+        "started_at": "2027-01-01T10:19:46Z"
       },
       "failed": [],
-      "late": [],
+      "late": [
+        {
+          "workflow": "heal schedule backstop",
+          "file": "heal-backstop.yml",
+          "last": "2027-01-01T07:48:33Z",
+          "reason": "quiet for 151 minutes"
+        },
+        {
+          "workflow": "heal missed schedules",
+          "file": "heal-schedules.yml",
+          "last": "2027-01-01T07:48:53Z",
+          "reason": "quiet for 151 minutes"
+        }
+      ],
       "healed": [],
       "skipped": []
     },
@@ -155,21 +175,15 @@
     {
       "repo": "KingVacua/pre-push-audit",
       "state": "ok",
-      "checked_at": "2027-01-01T05:56:30Z",
+      "checked_at": "2027-01-01T10:19:51Z",
       "maintenance": false,
       "newest": {
-        "workflow": "self-check",
-        "sha": "5dbe2cc",
-        "conclusion": "in_progress",
-        "started_at": "2027-01-01T05:56:19Z"
+        "workflow": "uptime",
+        "sha": "f697f89",
+        "conclusion": "pending",
+        "started_at": "2027-01-01T10:19:44Z"
       },
-      "failed": [
-        {
-          "workflow": "workflow checker",
-          "run_id": 53042251521,
-          "conclusion": "failure"
-        }
-      ],
+      "failed": [],
       "late": [],
       "healed": [],
       "skipped": [
@@ -182,13 +196,13 @@
     {
       "repo": "KingVacua/vacua-bridge",
       "state": "ok",
-      "checked_at": "2027-01-01T07:16:15Z",
+      "checked_at": "2027-01-01T09:59:12Z",
       "maintenance": false,
       "newest": {
         "workflow": "self-check",
         "sha": "713860e",
         "conclusion": "in_progress",
-        "started_at": "2027-01-01T07:16:00Z"
+        "started_at": "2027-01-01T09:59:00Z"
       },
       "failed": [],
       "late": [],
