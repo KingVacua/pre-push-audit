@@ -6,15 +6,18 @@ Usage:
     python3 scripts/owner_dues.py --customers-dir customers --repo KingVacua/pre-push-audit --date 2026-12-01
 
 The script lists every real customer folder under `--customers-dir`, skips the
-made-up `EXAMPLE-` folder, and opens exactly one issue for the month, assigned
-to KingVacua. The issue lists each customer folder, the amount due from the
-one `MONTHLY_PRICE` constant in `customers_watch.py`, the total due, and the
-mail body path to send with the payment link. When a customer's mail body file
-is missing, the issue lists that customer under a plain `Mail body missing:`
-line with the path, so the owner never follows a link to a file that does not
-exist. If an issue for the month already exists, the script leaves it in place
-and opens no second issue. It exits nonzero with one plain line naming the
-file when a customer ledger or cancel file is corrupt, misplaced or invalid.
+made-up `EXAMPLE-` folder, folders marked `"demo": true` in
+`customers/index.json`, and folders whose repository owner is KingVacua, and
+opens exactly one issue for the month, assigned to KingVacua. The issue lists
+each customer folder, the amount due from the one `MONTHLY_PRICE` constant in
+`customers_watch.py`, the total due, the mail body path to send with the
+payment link, and one line with the number of skipped demo or own-repo entries.
+When a customer's mail body file is missing, the issue lists that customer
+under a plain `Mail body missing:` line with the path, so the owner never
+follows a link to a file that does not exist. If an issue for the month
+already exists, the script leaves it in place and opens no second issue. It
+exits nonzero with one plain line naming the file when a customer ledger or
+cancel file is corrupt, misplaced or invalid.
 
 The script sends no mail and takes no money. It writes no repository files.
 
@@ -87,8 +90,13 @@ def body_has_marker(body, marker):
     return re.search(r"(?m)^\s*%s\s*$" % escaped, text) is not None
 
 
-def list_customers(customers_dir):
-    """Return every real customer folder name, sorted, with EXAMPLE- skipped."""
+INDEX_FILE = "index.json"
+OWN_OWNER = DEFAULT_OWNER.casefold()
+REPOSITORY_LINE = re.compile(r"(?im)^\s*(?:[-*]\s*)?Repository\s*:\s*(\S+)")
+
+
+def _candidate_folders(customers_dir):
+    """Return safe customer folder names, sorted, before skip rules."""
     if not os.path.isdir(customers_dir):
         raise OSError("customer folder does not exist or is not a directory")
     names = []
@@ -100,10 +108,81 @@ def list_customers(customers_dir):
             continue
         if not os.path.isdir(path):
             continue
-        if customer_status.is_example_folder(name):
-            continue
         names.append(name)
     return names
+
+
+def _index_entries(customers_dir):
+    """Return customers/index.json entries by folder name."""
+    index_path = os.path.join(customers_dir, INDEX_FILE)
+    if os.path.islink(index_path):
+        raise ValueError("customer index is a symlink; refusing to use it")
+    if not os.path.isfile(index_path):
+        return {}
+    try:
+        with open(index_path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise ValueError("customer index cannot be read: %s" % _reason(error)) from error
+    if not isinstance(data, dict):
+        raise ValueError("customer index is not a JSON object")
+    entries = data.get("customers")
+    if not isinstance(entries, list):
+        raise ValueError("customer index has no customers list")
+    by_folder = {}
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        folder = item.get("folder")
+        if isinstance(folder, str) and folder:
+            by_folder[folder] = item
+    return by_folder
+
+
+def _repository_from_readme(folder_path):
+    """Return the repository name from one customer README, or an empty string."""
+    path = os.path.join(folder_path, "README.md")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return ""
+    match = REPOSITORY_LINE.search(text)
+    if not match:
+        return ""
+    return repository_name(match.group(1))
+
+
+def _repository_owner(folder, customers_dir, entry):
+    """Return the casefolded repository owner for one customer folder."""
+    folder_path = os.path.join(customers_dir, folder)
+    repository = _repository_from_readme(folder_path)
+    if not repository:
+        repository = str(entry.get("repository") or "")
+    text = repository_name(repository).strip("/")
+    if "/" in text:
+        return text.split("/", 1)[0].casefold()
+    return folder.split("-", 1)[0].casefold()
+
+
+def skipped_folders(customers_dir):
+    """Return folders skipped as examples, demos or KingVacua own repositories."""
+    candidates = _candidate_folders(customers_dir)
+    index = _index_entries(customers_dir)
+    skipped = []
+    for name in candidates:
+        entry = index.get(name) or {}
+        demo = entry.get("demo") is True
+        own = _repository_owner(name, customers_dir, entry) == OWN_OWNER
+        if customer_status.is_example_folder(name) or demo or own:
+            skipped.append(name)
+    return skipped
+
+
+def list_customers(customers_dir):
+    """Return every billable customer folder, sorted, skipping examples, demos and own repos."""
+    skipped = set(skipped_folders(customers_dir))
+    return [name for name in _candidate_folders(customers_dir) if name not in skipped]
 
 
 def list_customers_for_month(customers_dir, month):
@@ -242,6 +321,7 @@ def render_body(customers, month, customers_dir="customers"):
     if findings:
         raise ValueError("; ".join(findings))
     customers = customer_cancel.active_customers(cancels, customers, month)
+    skipped = skipped_folders(customers_dir)
     amount = monthly_amount()
     total = amount * len(customers)
     missing = missing_mail_bodies(customers, month, customers_dir)
@@ -258,6 +338,7 @@ def render_body(customers, month, customers_dir="customers"):
         "",
         "Amount due: %s per customer." % MONTHLY_PRICE,
         "Customers: %d." % len(customers),
+        "Skipped entries: %d (demo or own-repo, not billed)." % len(skipped),
         "Total due: %s for %s." % (format_amount(total), month),
         "",
         "## Customers",
@@ -430,6 +511,9 @@ def open_monthly_issue(customers_dir, repo, owner, date, client):
             if not all_customers
             else "All customers are cancelled. No issue opened."
         )
+        skipped = skipped_folders(customers_dir)
+        if skipped:
+            line += " Skipped entries: %d (demo or own-repo, not billed)." % len(skipped)
         return {
             "month": month,
             "customers": [],

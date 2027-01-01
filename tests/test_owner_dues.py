@@ -3,6 +3,7 @@
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import sys
@@ -73,6 +74,21 @@ class OwnerDuesTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.customers = os.path.join(self.tmp.name, "customers")
         os.makedirs(self.customers)
+
+    def write_index(self, entries):
+        with open(
+            os.path.join(self.customers, "index.json"), "w", encoding="utf-8"
+        ) as handle:
+            json.dump(
+                {
+                    "schema_version": 1,
+                    "updated": "2027-01-01T00:00:00Z",
+                    "customers": entries,
+                },
+                handle,
+                indent=2,
+            )
+            handle.write("\n")
 
     def add_customer(self, name, month=None, mail=True):
         folder = os.path.join(self.customers, name)
@@ -159,7 +175,135 @@ class OwnerDuesTest(unittest.TestCase):
         self.assertNotIn("EXAMPLE-owner-repo", body)
         self.assertNotIn("example-owner", body)
         self.assertIn("Total due: $19.77 for 2026-12.", body)
+        self.assertIn("Skipped entries: 1 (demo or own-repo, not billed).", body)
         self.assertTrue(os.path.isdir(example))
+
+    def test_real_outside_customer_still_bills_with_zero_skipped(self):
+        self.add_customer("acme-widgets")
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        body = client.posts[0][1]["body"]
+        self.assertIn("Customers: 1.", body)
+        self.assertIn("Skipped entries: 0 (demo or own-repo, not billed).", body)
+        self.assertIn("acme-widgets", body)
+        self.assertIn("Total due: $19.77 for 2026-12.", body)
+
+    def test_kingvacua_own_repo_is_never_billed(self):
+        self.add_customer("acme-widgets")
+        own = self.add_customer("KingVacua-internal-repo")
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        body = client.posts[0][1]["body"]
+        self.assertIn("Customers: 1.", body)
+        self.assertIn("Skipped entries: 1 (demo or own-repo, not billed).", body)
+        self.assertIn("acme-widgets", body)
+        self.assertNotIn("KingVacua-internal-repo", body)
+        self.assertIn("Total due: $19.77 for 2026-12.", body)
+        self.assertTrue(os.path.isdir(own))
+
+    def test_demo_marked_folder_is_never_billed(self):
+        self.add_customer("acme-widgets")
+        demo = self.add_customer("demo-widgets")
+        self.write_index(
+            [
+                {
+                    "folder": "demo-widgets",
+                    "repository": "demo/widgets",
+                    "state": "ready to send",
+                    "demo": True,
+                    "updated": "2027-01-01T00:00:00Z",
+                }
+            ]
+        )
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        body = client.posts[0][1]["body"]
+        self.assertIn("Customers: 1.", body)
+        self.assertIn("Skipped entries: 1 (demo or own-repo, not billed).", body)
+        self.assertIn("acme-widgets", body)
+        self.assertNotIn("demo-widgets", body)
+        self.assertIn("Total due: $19.77 for 2026-12.", body)
+        self.assertTrue(os.path.isdir(demo))
+
+    def test_skipped_count_includes_examples_own_and_demo(self):
+        self.add_customer("acme-widgets")
+        self.add_customer("KingVacua-own-repo")
+        self.add_customer("demo-widgets")
+        self.add_customer("EXAMPLE-owner-repo")
+        self.write_index(
+            [
+                {
+                    "folder": "demo-widgets",
+                    "repository": "demo/widgets",
+                    "state": "ready to send",
+                    "demo": True,
+                    "updated": "2027-01-01T00:00:00Z",
+                }
+            ]
+        )
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(client.posts), 1)
+        body = client.posts[0][1]["body"]
+        self.assertIn("Customers: 1.", body)
+        self.assertIn("Skipped entries: 3 (demo or own-repo, not billed).", body)
+        self.assertIn("acme-widgets", body)
+        for skipped in ("KingVacua-own-repo", "demo-widgets", "EXAMPLE-owner-repo"):
+            self.assertNotIn(skipped, body)
+        self.assertIn("Total due: $19.77 for 2026-12.", body)
+
+    def test_only_skipped_entries_open_nothing_and_name_skipped_count(self):
+        self.add_customer("KingVacua-pre-push-audit")
+        self.add_customer("demo-widgets")
+        self.write_index(
+            [
+                {
+                    "folder": "demo-widgets",
+                    "repository": "demo/widgets",
+                    "state": "ready to send",
+                    "demo": True,
+                    "updated": "2027-01-01T00:00:00Z",
+                }
+            ]
+        )
+        client = FakeClient()
+        code, out, err = self.run_main(client)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(client.posts, [])
+        self.assertIn("No customer folders. No issue opened.", out)
+        self.assertIn("Skipped entries: 2 (demo or own-repo, not billed).", out)
+
+    def test_refresh_index_preserves_demo_marker(self):
+        import add_customer_from_request
+
+        self.add_customer("demo-widgets")
+        self.write_index(
+            [
+                {
+                    "folder": "demo-widgets",
+                    "repository": "demo/widgets",
+                    "state": "waiting for a first report",
+                    "demo": True,
+                    "updated": "2027-01-01T00:00:00Z",
+                }
+            ]
+        )
+        add_customer_from_request.refresh_index(
+            self.customers, now="2027-01-01T00:00:00Z"
+        )
+        with open(
+            os.path.join(self.customers, "index.json"), encoding="utf-8"
+        ) as handle:
+            data = json.load(handle)
+        self.assertEqual(len(data["customers"]), 1)
+        self.assertIs(data["customers"][0].get("demo"), True)
 
     def test_second_run_opens_no_duplicate(self):
         self.add_customer("acme-widgets")

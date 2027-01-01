@@ -245,10 +245,10 @@ class MoneyCycleTest(unittest.TestCase):
 
     def test_real_2026_12_mail_body_passes(self):
         self.add_customer(
-            "KingVacua-pre-push-audit",
-            mail_text=good_mail("KingVacua-pre-push-audit"),
+            "outside-customer",
+            mail_text=good_mail("outside-customer"),
         )
-        client = FakeClient([due_issue(MONTH, customers=["KingVacua-pre-push-audit"])])
+        client = FakeClient([due_issue(MONTH, customers=["outside-customer"])])
         code, out, err = self.run_main(client)
         self.assertEqual(code, 0, err)
         self.assertEqual(client.opened, [])

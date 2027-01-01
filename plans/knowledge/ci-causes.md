@@ -3972,3 +3972,23 @@ Guard: manual - `tests/test_workflow_yaml.py` locks the valid flow-map, multi-li
 Prevention (K-201): add a strict-parser test case for every valid YAML form seen in a real workflow before treating a parse error as a repository finding. Keep invalid forms rejected, keep findings strict, and never update a baseline to hide a real finding.
 
 Status: closed.
+
+## 2027-01-01 - owner dues billed a KingVacua demo repository (K-202) - pre-push-audit
+
+Seen: 2027-01-01
+
+Symptom: the monthly owner dues issue #346 `Collect $19.77 from each customer for 2027-01` billed `customers/KingVacua-pre-push-audit/` and claimed 2026-12 arrears for Jermont's own demo repository.
+
+Status: closed.
+
+Cause (K-202): `scripts/owner_dues.py` `list_customers` skipped only dotfiles, unsafe names, symlinks and folders whose name starts with `EXAMPLE-` through `customer_status.is_example_folder`. It never checked the repository owner or a demo marker in `customers/index.json`, so the demo folder `customers/KingVacua-pre-push-audit` (repository `KingVacua/pre-push-audit`, added 2026-12-16) was treated as a billable outside customer and its earlier report produced a 2026-12 arrears line too.
+
+Evidence: issue #346 opened 2027-01-01T16:04:26Z by github-actions[bot] has label marker `owner-dues:2027-01`, body `Customers: 1.`, `Total due: $19.77 for 2027-01.`, the line `- customers/KingVacua-pre-push-audit/ - $19.77 a month.` and `- customers/KingVacua-pre-push-audit/: owes for earlier months 2026-12; total owed $19.77.` `customers/index.json` held the entry `KingVacua-pre-push-audit` with repository `KingVacua/pre-push-audit` and state `ready to send`; `customers/EXAMPLE-owner-repo` also existed. Before this fix `list_customers` had only the `customer_status.is_example_folder(name)` skip and no owner or index check. The hand-run of `owner_dues.py` after the fix skips the own-repo and EXAMPLE folders and opens no issue.
+
+Fixed by: `scripts/owner_dues.py` now skips any folder whose repository owner is KingVacua (read from the customer README, the index entry, or the folder name prefix), any folder marked `"demo": true` in `customers/index.json`, and any `EXAMPLE-` folder. Every dues issue body states `Skipped entries: N (demo or own-repo, not billed).`; the no-customer output names the skipped count too. Real outside customers bill, total and price exactly as before. `customers/index.json` marks `KingVacua-pre-push-audit` with `"demo": true` without deleting the folder, and `scripts/add_customer_from_request.py` keeps the marker on an index refresh. Added tests in `tests/test_owner_dues.py` and a real-process break test in `tests/test_money_breaks.py`; no price, money handling or baseline changed.
+
+Did not work: deleting the demo folder would lose its history and it could be added again; changing only issue #346 would let the next monthly run bill it again; a folder-name-only check missed the repository owner and a demo marker in the index; skipping real customers or lowering the price was not allowed.
+
+Guard: manual - `tests/test_owner_dues.py` locks outside billing, KingVacua owner skip, demo marker skip, skipped count and marker preservation; `tests/test_money_breaks.py::MoneyBreakTest.test_owner_dues_never_bills_own_repo_entry` runs `owner_dues` in a real process and fails if an own-repo entry bills; no P rule was added.
+
+Prevention (K-202): never derive billable customers from folder names alone. Skip every folder whose repository owner is KingVacua or that is marked demo or example in `customers/index.json`, keep real outside customers unchanged, print the skipped count on every dues issue body so a demo can never look like a paying customer, and preserve the marker when the index is refreshed. Test outside billing, own-repo skip, demo skip, skipped count and a break test that fails if an own-repo entry bills before merging a money script change.
