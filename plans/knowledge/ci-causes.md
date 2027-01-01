@@ -3930,3 +3930,25 @@ Guard: P119 - `scripts/check_generated_drift.py` and `tests/test_generated_drift
 Prevention (K-199): after changing the knowledge note or any generated CI fix data, run `python3 scripts/check_generated_drift.py . --repo-name KingVacua/pre-push-audit --check` and regenerate `app/data/ci_fixes.json`, `app/data/ci_fixes_state.json` and `docs/RUNBOOK.md` in the same change. Keep the rule ids, numbering and titles in the note and every mirror in step; run the check before the audit gates, never edit it to skip a missing rule, and report which generated pairs are covered and which live-data snapshots cannot be checked automatically.
 
 Status: closed.
+
+## 2027-01-01 - new-year rollover broke a test that asserted a literal year (K-200) - pre-push-audit
+
+Seen: 2027-01-01
+
+Symptom: the keepalive hardening test passed every run in 2026, then failed on the first run of 2027 after the clock rolled over from 2026 to 2027.
+
+Status: closed.
+
+Cause (K-200): `tests/test_keeper_hardening.py` asserted the literal year `"2026-"` against `.github/keepalive.md`, a line written by `scripts/self_check.py` from the current UTC date. The assertion matched every day of 2026 and could not match on the first run of 2027. No test may assert a hardcoded year, month or date string that production code derives from the clock; the test must derive the expected value from the same clock rule or inject a fixed clock, and where a fixture really needs a fixed date, pin the clock in the test instead of the text.
+
+Evidence: before the fix `tests/test_keeper_hardening.py` line 246 had `self.assertIn("2026-", handle.read())` after calling `self_check.main` keepalive, while `scripts/self_check.py` writes the line from `now.strftime("%Y-%m-%d")` with `now = now or dt.datetime.now(dt.timezone.utc)`. The merged fix in `f697f89468e1833023a7cd142bd6640dc92ae674` derives the expected prefix from the same UTC clock, `self.assertIn(dt.datetime.now(dt.timezone.utc).strftime("%Y-"), handle.read())`. A scan of every Python test in the 18 contract repositories found no other live same-pattern violation; the fixed keepalive assertion was the only violation. `scripts/check_date_rollover_guard.py` reports 0 findings on `KingVacua/pre-push-audit` and on all 18 contract repositories, the violating fixture fails P120 and the derived and pinned fixtures pass, and the `--clock-rollover` check passes at `2027-12-31 23:59 UTC` and at `2028-01-01 00:01 UTC`.
+
+Fixed by: recorded K-200 and added `scripts/check_date_rollover_guard.py` (rule P120) with `tests/test_date_rollover_guard.py` and fixtures under `tests/fixtures/date_rollover_guard/`. The guard reads every Python test file and every production Python module that both calls the clock and formats a date. It fails when a test references that production code, asserts a literal 4-digit year or ISO date, and does not pin the clock, pass a fixed date argument, or carry a reviewed `# P120 allowed: <reason>` marker; a marker with no reason fails too. The `--clock-rollover` flag runs the affected keepalive test with the clock frozen at `2027-12-31 23:59 UTC` and at `2028-01-01 00:01 UTC` and prints one line for each check that passed. Wired P120 into `scripts/check_all.py`, `scripts/knowledge_check.py`, `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `reports/guard-breaks-2026-12-17.md`, `.github/workflows/pre-push-audit.yml` and `.github/workflows/check-workflows.yml`; no other repository needed a test edit and no existing check was weakened.
+
+Did not work: keeping the literal year, accepting any date in the assertion, or waiting for the next New Year run to notice the rollover; the test still failed on the first run of the new year. Checking only the changed repository would also miss the same pattern elsewhere, so the guard scans every Python test in a checkout and `check_all.py` runs it on every contract repository.
+
+Guard: P120 - `scripts/check_date_rollover_guard.py` and `tests/test_date_rollover_guard.py::DateRolloverP120Test` prove a violating literal-year fixture fails, a derived expected value and a pinned-clock fixture pass, the reverted keepalive literal-year assertion fails, a marker without a reason fails, the CLI exits 1 on a violation and 0 on a derived value, the two frozen-clock rollover checks print their pass lines, and `check_all.py`, `knowledge_check.py`, the README and both workflows are wired. `tests/fixtures/date_rollover_guard/` holds the violating, derived and pinned fixtures.
+
+Prevention (K-200): no test may assert a hardcoded year, month or date string that production code derives from the clock. Derive the expected value in the test from the same clock rule, or inject or pin a fixed clock; where a fixture really needs a fixed date, pin the clock in the test instead of the text. After changing a test or date output, run `python3 scripts/check_date_rollover_guard.py . --repo-name KingVacua/pre-push-audit --clock-rollover`; keep P120 in `scripts/check_all.py` and the blocking workflow steps, use `# P120 allowed: <reason>` only for a reviewed fixed fixture, and never loosen the assertion.
+
+Status: closed.
