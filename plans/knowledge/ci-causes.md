@@ -4009,7 +4009,7 @@ Fixed by: kept one shared filter in `scripts/owner_dues.py` (`_is_skipped`, `is_
 
 Did not work: filtering only by `EXAMPLE-` missed own-repo and demo folders; keeping separate filters in each script let new money paths drift; checking only open issues let a closed month issue be duplicated; deleting demo folders or changing prices was not allowed.
 
-Guard: manual - `tests/test_money_hardening.py::SkippedFolderMoneyPathTest` locks the shared filter across all money paths and outside billing; `tests/test_owner_dues.py` locks the same-month marker and closed issue block; `tests/test_money_breaks.py` runs real processes and fails if a second dues issue for one month or an own-repo billing can open.
+Guard: P121 and P122 - `scripts/check_money_filter_guard.py` scans every customer and money script and fails a copied skip or `EXAMPLE-` rule with file, line and K-204 (`tests/test_money_filter_guard.py`, including a break test on `money_summary.py`); `scripts/check_owner_dues_issue_guard.py` reads `scripts/owner_dues.py` and fails a state filter in `find_existing_issue` or a `list_issues` query that is not `state=all` with file, line and K-205 (`tests/test_owner_dues_issue_guard.py`, including a break test on the real `owner_dues.py`). `tests/test_owner_dues.py` and `tests/test_money_breaks.py` still lock the same-month marker and closed issue block.
 
 Prevention (K-203): keep the billable-folder rule in one helper in `owner_dues.py` and call it from every money, invoice, report, ledger, cancel and onboarding path. Treat any `owner-dues:<month>` issue, open or closed, as that month's issue, and run tests proving own-repo and demo skip, real outside billing, one issue per month and the break test before merging a money script change.
 
@@ -4032,3 +4032,23 @@ Did not work: relying only on `tests/test_money_hardening.py::SkippedFolderMoney
 Guard: P121 - `scripts/check_money_filter_guard.py` scans all customer and money scripts and fails a copied skip or `EXAMPLE-` rule with file, line and K-204; `tests/test_money_filter_guard.py` proves a copied filter fails, a helper caller passes, the helper and allow-listed files are not flagged, and a break test fails on a copied filter in `money_summary.py`.
 
 Prevention (K-204): keep the billable-folder skip rule in `scripts/owner_dues.py` only. Call its shared helper from every path that reads customer folders or writes a money, report, ledger, cancel, mail, status or onboarding result. Do not hardcode `EXAMPLE-`, demo or own-repo checks in another script, keep the allow list exact with one-line reasons, and run `python3 scripts/check_money_filter_guard.py . --repo-name KingVacua/pre-push-audit` before merging any customer or money script change.
+
+## 2027-01-01 - closed month could be billed twice because owner dues skipped closed issues (K-205) - pre-push-audit
+
+Seen: 2027-01-01
+
+Symptom: after a monthly dues issue was closed, running owner dues again for the same month could open a second issue and bill the same customers twice.
+
+Status: closed.
+
+Cause (K-205): `owner_dues.find_existing_issue` skipped issues with `state == "closed"`, and `list_issues` had to request all states, but no review-time rule stopped a later change from restoring a closed-state skip, removing the marker check, or changing `state=all` to `state=open`; only tests in `tests/test_owner_dues.py` and `tests/test_money_breaks.py` covered it.
+
+Evidence: before this change `scripts/` had no `check_owner_dues_issue_guard.py` and `scripts/check_all.py` ran only rules P1 to P121; a change that restored `if issue.get("state") == "closed": continue` in `find_existing_issue` or changed the `list_issues` query from `state=all` to `state=open` passed every P rule. `tests/fixtures/owner_dues_issue_guard/closed_skip/scripts/owner_dues.py` and `open_only/scripts/owner_dues.py` reproduce both breaks and now fail P122 with the file, line and K-205; `scripts/check_owner_dues_issue_guard.py` reports `0 findings` on the current repository.
+
+Fixed by: added `scripts/check_owner_dues_issue_guard.py` (P122) to read `scripts/owner_dues.py` when present, require the `MARKER = "owner-dues:%s"` constant, require `find_existing_issue` to check `body_has_marker` and not inspect issue state, and require `list_issues` to request `"state": "all"`; findings name the file, line and K-205. Wired P122 into `scripts/check_all.py`, `scripts/knowledge_check.py`, both workflows, `README.md`, `docs/OPERATIONS.md`, `docs/SERVICE-RUNBOOK.md`, `docs/RUNBOOK.md` and `reports/guard-breaks-2026-12-17.md`. Added `tests/test_owner_dues_issue_guard.py` and fixtures, including a break test that injects a closed-state skip and an open-only query into the real `scripts/owner_dues.py`.
+
+Did not work: relying only on `tests/test_owner_dues.py` and `tests/test_money_breaks.py`; checking only that the marker string exists without requiring `state=all` or rejecting a state filter; allow-listing `owner_dues.py`; weakening any existing check or editing another repository.
+
+Guard: P122 - `scripts/check_owner_dues_issue_guard.py` scans `scripts/owner_dues.py` and fails a state filter in `find_existing_issue`, a missing `body_has_marker` call, a `list_issues` query that is not `state=all`, or a changed marker constant with file, line and K-205; `tests/test_owner_dues_issue_guard.py` proves the closed-skip and open-only fixtures fail, the clean fixture and absent file pass, the CLI reports file, line and summary, and a break test fails on the real `owner_dues.py`.
+
+Prevention (K-205): keep `owner_dues.find_existing_issue` independent of issue state and keep `list_issues` on `state=all`, so any open or closed `owner-dues:<month>` issue blocks a second issue for that month. Run `python3 scripts/check_owner_dues_issue_guard.py . --repo-name KingVacua/pre-push-audit` before merging any `owner_dues.py` change.
