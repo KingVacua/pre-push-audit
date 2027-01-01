@@ -1,6 +1,8 @@
 name: apply keepalive fix
 on:
-  workflow_dispatch:
+  push:
+    branches: [fix/keepalive-year-test]
+    paths: ['.github/workflows/apply-keepalive-fix.yml']
 permissions:
   contents: write
 concurrency:
