@@ -5,3 +5,4 @@ switches a `schedule:` workflow off after 60 days without repository
 activity; this line is that activity.
 - 2026-12-14 monthly keepalive
 - 2026-12-15 monthly keepalive
+- 2027-01-01 monthly keepalive
