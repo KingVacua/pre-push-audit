@@ -243,7 +243,7 @@ class SelfCheckHardeningTest(TempCase):
         code, out, err = self.call_main(self_check.main, ["keepalive", "--path", ".github/keepalive.md"])
         self.assertEqual(code, 0, err)
         with open(link, encoding="utf-8") as handle:
-            self.assertIn("2026-", handle.read())
+            self.assertIn(dt.datetime.now(dt.timezone.utc).strftime("%Y-"), handle.read())
 
 
 class HealHardeningTest(TempCase):
