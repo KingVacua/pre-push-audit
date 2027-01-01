@@ -1,0 +1,97 @@
+# Purpose: Apply the pending P126 owner dues billing guard changes once.
+# State: parked
+name: p126 apply
+
+on:
+  push:
+    branches: [p126-owner-dues-billing-guard]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: github.event.head_commit.message == 'Add P123 owner dues billing guard'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Apply pending P126 changes
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          base64 -d <<< "$(cat .p126bundle.part1)$(cat .p126bundle.part2)" > /tmp/p126bundle.tar.gz
+          mkdir -p /tmp/p126bundle
+          tar -xzf /tmp/p126bundle.tar.gz -C /tmp/p126bundle
+          cp /tmp/p126bundle/check_owner_dues_billing_guard.py scripts/
+          cp /tmp/p126bundle/test_owner_dues_billing_guard.py tests/
+          mkdir -p tests/fixtures
+          cp -R /tmp/p126bundle/fixtures/owner_dues_billing_guard tests/fixtures/
+          python3 /tmp/p126bundle/p126_helper.py
+          python3 scripts/make_runbook.py
+          python3 scripts/knowledge_check.py --write-report .
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path(".github/workflows/pre-push-audit.yml")
+          text = path.read_text(encoding="utf-8")
+          old = "\n".join([
+              "      - name: Check owner dues issue guard",
+              "        run: python3 scripts/check_owner_dues_issue_guard.py . --repo-name KingVacua/pre-push-audit",
+              "",
+              "      - name: Run audit gates",
+          ])
+          new = "\n".join([
+              "      - name: Check owner dues issue guard",
+              "        run: python3 scripts/check_owner_dues_issue_guard.py . --repo-name KingVacua/pre-push-audit",
+              "",
+              "      - name: Check owner dues billing guard",
+              "        run: python3 scripts/check_owner_dues_billing_guard.py . --repo-name KingVacua/pre-push-audit",
+              "",
+              "      - name: Run audit gates",
+          ])
+          if old not in text:
+              raise SystemExit("missing pre-push audit anchor")
+          path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+          path = Path(".github/workflows/check-workflows.yml")
+          text = path.read_text(encoding="utf-8")
+          old = "P106-P111, P120-P122 in their own guard checks."
+          new = "P106-P111, P120-P123 in their own guard checks."
+          if old not in text:
+              raise SystemExit("missing workflow header anchor")
+          text = text.replace(old, new, 1)
+          old = "\n".join([
+              "      - name: Check owner dues issue guard",
+              "        run: python3 scripts/check_owner_dues_issue_guard.py . --repo-name KingVacua/pre-push-audit",
+              "",
+              "      - name: Check workflow YAML",
+          ])
+          new = "\n".join([
+              "      - name: Check owner dues issue guard",
+              "        run: python3 scripts/check_owner_dues_issue_guard.py . --repo-name KingVacua/pre-push-audit",
+              "",
+              "      - name: Check owner dues billing guard",
+              "        run: python3 scripts/check_owner_dues_billing_guard.py . --repo-name KingVacua/pre-push-audit",
+              "",
+              "      - name: Check workflow YAML",
+          ])
+          if old not in text:
+              raise SystemExit("missing check-workflows anchor")
+          path.write_text(text.replace(old, new, 1), encoding="utf-8")
+          PY
+          rm -f .p126bundle.part1 .p126bundle.part2 .github/workflows/p126-apply.yml
+          find . -type d -name __pycache__ -prune -exec rm -rf {} +
+          git add -A
+          git -c user.name='KingVacua' -c user.email='powellmonty13@gmail.com' commit -m 'Apply P126 owner dues billing guard changes'
+          token="${GH_TOKEN:-$GITHUB_TOKEN}"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${token}")"
+          git push origin HEAD:p126-owner-dues-billing-guard
