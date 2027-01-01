@@ -459,8 +459,7 @@ jobs:
             # P24 compares every action pin across the repo's canonical
             # workflows. Each action must use one full commit SHA in every
             # workflow where it appears, even when the root ci-audit.yml does
-            # not use it. It fails this run when a pin moves or dif
-fers, and it
+            # not use it. It fails this run when a pin moves or differs, and it
             # prints a finding when the check itself cannot run: a run that
             # stops with an error is not a clean run.
             # BEGIN P24 STEP
@@ -602,6 +601,7 @@ fers, and it
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: |
           set -Eeuo pipefail
+
           # P81 checks every cloned repository against the names its GitHub
           # API lists. A missing GH_TOKEN prints one skipped line and exits 0.
           python3 scripts/check_missing_secrets.py . \
