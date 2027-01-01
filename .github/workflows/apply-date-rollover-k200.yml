@@ -16,73 +16,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
-      - name: Apply workflow patch and commit
+      - name: Create patched workflow blobs
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           cat <<'EOF' | base64 -d | gzip -dc > /tmp/wf.patch
           H4sIAAAAAAACA9VUTW+cMBC98ytGyqGtWLPAfiU5bdVjWzVqq0o9IQMDuAEb2Sbb/fcdm2WrJJtkI/VSDiCbN2/ejJ+nFFUFjNXCAp9H9GmGfL5T+rZq1c7MiwaLW3ZcR/uuhfw8XCBkib8Bi8t8tVhEUbLK0wQRkjheL5cBY+zcjEEYhmdn3W6BJZvZBkL/3m4DuIBKqw48OpvQWc9tY6J+P4Ob1RK4LOm7Ook0De/RI0fU+ilKyTs8UK7jEWEIUg4tZh3vD39S/8dxNMhbpnaSTagpeM1uNosx2+ZyJLINCg31wHU5pjWgpNsFKerGtvtjqihgFxR3Ba24QwNCPqocdSeMEUoe8l0uTqCs6FAN1kFGJUlMspIkcdhRDUm/pygKwn+cefYg9bhK4+c0UGO/NyiBLF2orueapHyz2H+R+MbQFtWjKt85H4EadmQsF+b3uFRSFLwdkW9v0uTdDDSSmbUBvEO9p1WviMpgWzHPARa7vuUWgddcSGMdm7AuW9cJa7GEqTpfwlHXyOczOREPFEys3tRpGs/WELrPFdkafqncXAcwPgyc967hg1dTabpneqDG8h7k0OUkfUKC+3EN/d42Si7INFr09nCVMsKbrNSisu7UIxoMrlTmuOGjkPUPXgx83mtk/WAaxodSUKlBeEpE6dqhVdsqqnE8ogn4rAYXl01xmY87XwyBilbRUJgIgvB0i47H8fP9509n9eZozz3v2le1p3x+xt7HPzliH8MOEzZfF6sqKaNolVZXi3j50oQ9QfTUgD0BdVbcLJ0T6f2SEWuUqLmzP50qB++ss5p9DHytG50BHMP/5sqvdFtHbE2ZHt7WnJsGGqVuHx0J7f+t+A8iyLZQzQcAAA==
           EOF
           git apply /tmp/wf.patch
-          echo WF_PATCH_APPLIED
           python3 - <<'PY'
           import base64, json, os, urllib.error, urllib.request
-
           repo = os.environ["GITHUB_REPOSITORY"]
           token = os.environ["GITHUB_TOKEN"]
-          branch = "fix/date-rollover-k200-p120"
-          headers = {
-              "Authorization": "Bearer " + token,
-              "Accept": "application/vnd.github+json",
-              "X-GitHub-Api-Version": "2022-11-28",
-              "Content-Type": "application/json",
-          }
-
-          def api(method, path, payload=None):
-              data = json.dumps(payload).encode("utf-8") if payload is not None else None
-              req = urllib.request.Request("https://api.github.com" + path, data=data, headers=headers, method=method)
-              try:
-                  with urllib.request.urlopen(req) as response:
-                      body = response.read().decode("utf-8")
-                      return response.status, json.loads(body) if body else {}
-              except urllib.error.HTTPError as error:
-                  body = error.read().decode("utf-8")
-                  return error.code, body
-
-          head = os.popen("git rev-parse HEAD").read().strip()
-          tree_sha = os.popen("git rev-parse HEAD^{tree}").read().strip()
-          print("HEAD=" + head)
-          entries = []
+          headers = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json"}
           for path in (".github/workflows/check-workflows.yml", ".github/workflows/pre-push-audit.yml"):
               content = open(path, "rb").read()
-              status, blob = api("POST", "/repos/%s/git/blobs" % repo, {"content": base64.b64encode(content).decode("ascii"), "encoding": "base64"})
-              print("BLOB %s %s" % (path, status))
-              if status not in (200, 201):
-                  print("BLOB_ERROR=%s %s" % (status, blob))
+              data = json.dumps({"content": base64.b64encode(content).decode("ascii"), "encoding": "base64"}).encode("utf-8")
+              req = urllib.request.Request("https://api.github.com/repos/%s/git/blobs" % repo, data=data, headers=headers, method="POST")
+              try:
+                  with urllib.request.urlopen(req) as response:
+                      blob = json.loads(response.read().decode("utf-8"))
+                      print("BLOB_SHA %s %s" % (path, blob["sha"]))
+              except urllib.error.HTTPError as error:
+                  print("BLOB_FAIL %s %s %s" % (path, error.code, error.read().decode("utf-8")))
                   raise SystemExit(1)
-              entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]})
-          deletes = [".github/workflows/apply-date-rollover-k200.yml"] + [".github/rollover-parts/part-%02d" % i for i in range(13)]
-          for path in deletes:
-              entries.append({"path": path, "mode": "100644", "type": "blob", "sha": None})
-          status, tree = api("POST", "/repos/%s/git/trees" % repo, {"base_tree": tree_sha, "tree": entries})
-          print("TREE=%s" % status)
-          if status not in (200, 201):
-              print("TREE_ERROR=%s %s" % (status, tree))
-              raise SystemExit(1)
-          status, commit = api("POST", "/repos/%s/git/commits" % repo, {"message": "Record K-200 and guard date rollover tests (P120)", "tree": tree["sha"], "parents": [head]})
-          print("COMMIT=%s" % status)
-          if status not in (200, 201):
-              print("COMMIT_ERROR=%s %s" % (status, commit))
-              raise SystemExit(1)
-          sha = commit["sha"]
-          print("WORKFLOW_COMMIT_SHA=" + sha)
-          status, ref = api("PATCH", "/repos/%s/git/refs/heads/%s" % (repo, branch), {"sha": sha, "force": False})
-          print("PATCH_REF=%s" % status)
-          if status in (200, 201):
-              print("BRANCH_UPDATED=" + sha)
-          else:
-              print("BRANCH_UPDATE_FAILED=%s %s" % (status, ref))
           PY
