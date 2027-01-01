@@ -47,8 +47,10 @@ class MoneyFilterGuardP121Test(unittest.TestCase):
         self.assertEqual(allowed, [])
         self.assertIn("scripts/owner_dues.py", guard.ALLOWED_FILES)
         self.assertIn("scripts/add_customer_from_request.py", guard.ALLOWED_FILES)
+        self.assertIn("app/customers.py", guard.ALLOWED_FILES)
+        self.assertIn("scripts/link_check.py", guard.ALLOWED_FILES)
         for rel, reason in guard.ALLOWED_FILES.items():
-            self.assertTrue(rel.startswith("scripts/"), rel)
+            self.assertTrue(rel.endswith(".py"), rel)
             self.assertTrue(str(reason).strip(), rel)
             self.assertNotIn("\n", reason)
 

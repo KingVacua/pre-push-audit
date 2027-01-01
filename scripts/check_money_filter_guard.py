@@ -99,6 +99,8 @@ ALLOWED_FILES = {
     "scripts/lifecycle_rehearsal.py": "temporary lifecycle rehearsal over throwaway folders; never bills a real customer folder",
     "scripts/intake_rehearsal.py": "temporary intake rehearsal over throwaway folders; never bills a real customer folder",
     "scripts/customer_sandbox.py": "writes a sandbox proof folder for an explicit repository; does not select or bill customer folders",
+    "app/customers.py": "vacua-site owner page reads customers/index.json for display; never reads folders or bills",
+    "scripts/link_check.py": "vacua-site link checker probes the public /customers/index.json route; never reads folders or bills",
 }
 
 SKIP_PARTS = {
