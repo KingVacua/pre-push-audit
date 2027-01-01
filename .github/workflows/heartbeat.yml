@@ -14,8 +14,8 @@ name: uptime
 
 on:
   schedule:
-    # Every 15 minutes, off the busy :00 minute.
-    - cron: '2,17,32,47 * * * *'
+    # Every hour at :17 UTC, off the busy :00 minute.
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions: {}
