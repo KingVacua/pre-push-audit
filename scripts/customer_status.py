@@ -430,8 +430,8 @@ def collect_money_status(customers_dir, month, customer=None, errors=None):
         ) from error
     if customer is not None:
         customer = str(customer)
-        if is_example_folder(customer):
-            raise ValueError("EXAMPLE- folders cannot be shown: %s" % _short(customer))
+        if owner_dues.is_skipped_folder(customers_dir, customer):
+            raise ValueError("skipped folders cannot be shown: %s" % _short(customer))
         name_problem = customer_name_problem(customer)
         if name_problem:
             raise ValueError("invalid customer folder name: %s" % name_problem)
@@ -675,8 +675,11 @@ def _run_reports(args, today):
             today = dt.datetime.now(dt.timezone.utc).date()
 
     records, errors = load_customers(args.customers_dir)
-    records = [record for record in records if not is_example_folder(record["folder"])]
-    errors = [error for error in errors if not is_example_folder(error["folder"])]
+    import owner_dues
+
+    skipped = set(owner_dues.skipped_folders(args.customers_dir))
+    records = [record for record in records if record["folder"] not in skipped]
+    errors = [error for error in errors if error["folder"] not in skipped]
     for record in records:
         print(format_line(record, today))
     for error in errors:

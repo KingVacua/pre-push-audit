@@ -586,10 +586,13 @@ def build_report(
     rows.sort(key=sort_key)
     today = now.date()
     records, errors = customer_status.load_customers(customers_dir)
+    import owner_dues
+
+    skipped = set(owner_dues.skipped_folders(customers_dir))
     customers = []
     report_month = today.strftime("%Y-%m")
     for record in records:
-        if customer_status.is_example_folder(record["folder"]):
+        if record["folder"] in skipped:
             continue
         missing_current_month = customer_status.missing_current_month(record, today)
         customers.append(
@@ -620,7 +623,7 @@ def build_report(
                 "message": safety.safe_text(error["message"], 400),
             }
             for error in errors
-            if not customer_status.is_example_folder(error["folder"])
+            if error["folder"] not in skipped
         ],
     }
 

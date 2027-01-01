@@ -224,6 +224,7 @@ def open_new_customer_issue(
     name="",
     note="",
     price=MONTHLY_PRICE,
+    customers_dir=None,
 ):
     """Open, comment on, or leave alone the one new-customer issue."""
     repository = onboarding.clean_repository_address(repository)
@@ -236,6 +237,15 @@ def open_new_customer_issue(
             "issue": None,
             "body": "",
             "line": "EXAMPLE- folder; no issue opened.",
+        }
+    import owner_dues
+
+    if owner_dues.is_skipped_folder(customers_dir or "", folder, repository):
+        return {
+            "action": "none",
+            "issue": None,
+            "body": "",
+            "line": "Skipped folder %s; no issue opened." % folder,
         }
     report_path = " ".join(str(report_path or "").split())
     if not report_path:
@@ -361,6 +371,11 @@ def main(argv=None, client=None):
     )
     parser.add_argument("--owner", default=DEFAULT_OWNER, help="issue assignee")
     parser.add_argument("--token", default="", help="GitHub token")
+    parser.add_argument(
+        "--customers-dir",
+        default="customers",
+        help="customer folder root (default: customers)",
+    )
     args = parser.parse_args(argv)
 
     repository = ""
@@ -409,6 +424,7 @@ def main(argv=None, client=None):
             client=client,
             name=request.get("name", ""),
             note=request.get("note", ""),
+            customers_dir=args.customers_dir,
         )
     except Exception as error:  # noqa: BLE001 - one plain line naming repo and error
         print(

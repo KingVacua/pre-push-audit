@@ -153,16 +153,37 @@ def _repository_from_readme(folder_path):
     return repository_name(match.group(1))
 
 
-def _repository_owner(folder, customers_dir, entry):
+def _repository_owner(folder, customers_dir, entry, repository=""):
     """Return the casefolded repository owner for one customer folder."""
     folder_path = os.path.join(customers_dir, folder)
-    repository = _repository_from_readme(folder_path)
-    if not repository:
-        repository = str(entry.get("repository") or "")
-    text = repository_name(repository).strip("/")
+    found = _repository_from_readme(folder_path)
+    if not found:
+        found = str(entry.get("repository") or "")
+    if not found:
+        found = str(repository or "")
+    text = repository_name(found).strip("/")
     if "/" in text:
         return text.split("/", 1)[0].casefold()
     return folder.split("-", 1)[0].casefold()
+
+
+def _is_skipped(customers_dir, folder, entry, repository=""):
+    """True when a folder is an example, demo or KingVacua own repository."""
+    if customer_status.is_example_folder(folder):
+        return True
+    if entry.get("demo") is True:
+        return True
+    return _repository_owner(folder, customers_dir, entry, repository) == OWN_OWNER
+
+
+def is_skipped_folder(customers_dir, folder, repository=""):
+    """True when one folder must not be billed, even before it is created."""
+    if customer_status.is_example_folder(folder):
+        return True
+    entry = {}
+    if customers_dir and os.path.isdir(customers_dir):
+        entry = _index_entries(customers_dir).get(folder) or {}
+    return _is_skipped(customers_dir, folder, entry, repository)
 
 
 def skipped_folders(customers_dir):
@@ -172,9 +193,7 @@ def skipped_folders(customers_dir):
     skipped = []
     for name in candidates:
         entry = index.get(name) or {}
-        demo = entry.get("demo") is True
-        own = _repository_owner(name, customers_dir, entry) == OWN_OWNER
-        if customer_status.is_example_folder(name) or demo or own:
+        if _is_skipped(customers_dir, name, entry):
             skipped.append(name)
     return skipped
 
@@ -243,7 +262,7 @@ def customer_problems(customers_dir, month):
     problems.extend(ledger_findings)
     for error in errors:
         folder = error.get("folder")
-        if customer_status.is_example_folder(folder):
+        if folder not in real_customers:
             continue
         if customer_cancel.is_cancelled(cancels, folder, month):
             continue
@@ -253,7 +272,7 @@ def customer_problems(customers_dir, month):
     expected = monthly_amount()
     for record in records:
         folder = record.get("folder")
-        if customer_status.is_example_folder(folder):
+        if folder not in real_customers:
             continue
         if customer_cancel.is_cancelled(cancels, folder, month):
             continue
@@ -405,12 +424,10 @@ def render_body(customers, month, customers_dir="customers"):
 
 
 def find_existing_issue(issues, month, title):
-    """Return the first open issue for this month, or None."""
+    """Return the first issue for this month, open or closed, or None."""
     marker = MARKER % month
     for issue in issues:
         if not isinstance(issue, dict):
-            continue
-        if str(issue.get("state") or "open").lower() == "closed":
             continue
         if str(issue.get("title") or "") == title:
             return issue

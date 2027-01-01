@@ -304,6 +304,13 @@ def dispatch_repository(
     if mode not in MODES:
         raise DispatchError("Refused: mode must be report-only or report-and-commit.")
     repo = parse_repository(repo)
+    import owner_dues
+
+    slug = customer_scan.report_slug(repo)
+    if owner_dues.is_skipped_folder(customers_dir, slug, repo):
+        raise DispatchError(
+            "Refused: %s is a demo or own-repo folder and is not billed." % repo
+        )
     check_repository(client, repo)
     files, unreadable = fetch_workflow_files(client, repo)
     date = today.isoformat() if hasattr(today, "isoformat") else str(today)
@@ -390,20 +397,18 @@ def monthly_pass(customers_dir, client, today, commit=False, runner=subprocess.r
             ],
         }
     records, errors = customer_status.load_customers(customers_dir)
-    errors = [
-        error
-        for error in errors
-        if not customer_status.is_example_folder(error.get("folder"))
-    ]
     import customer_cancel
     import customers_watch
+    import owner_dues
     import payment_ledger
 
+    skipped = set(owner_dues.skipped_folders(customers_dir))
+    errors = [
+        error for error in errors if error.get("folder") not in skipped
+    ]
     month = date[:7]
     customers = [
-        record["folder"]
-        for record in records
-        if not customer_status.is_example_folder(record["folder"])
+        record["folder"] for record in records if record["folder"] not in skipped
     ]
     cancels, _cancel_findings = customer_cancel.scan_cancels(
         customers_dir, customers
@@ -415,7 +420,7 @@ def monthly_pass(customers_dir, client, today, commit=False, runner=subprocess.r
     changed_paths = []
     failed = False
     for record in records:
-        if customer_status.is_example_folder(record["folder"]):
+        if record["folder"] in skipped:
             continue
         folder = record["folder"]
         if customer_cancel.is_cancelled(cancels, folder, month):
