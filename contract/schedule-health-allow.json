@@ -1,5 +1,24 @@
 {
   "schema_version": 1,
   "about": "Known and explained quiet scheduled workflows that P61 hides from the state counts and exit code. Each entry needs repo, workflow, state and a one-line reason. An entry with no reason, a missing workflow, or a workflow that now reports a healthy state fails rule P61.",
-  "entries": []
+  "entries": [
+    {
+      "repo": "KingVacua/pre-push-audit",
+      "workflow": ".github/workflows/check-workflows.yml",
+      "state": "FAILING",
+      "reason": "last 3 main runs failed on the external vacua-site K-182 numbering gap (P119) and the live site runtime check; site owner queue (K-208)"
+    },
+    {
+      "repo": "KingVacua/pre-push-audit",
+      "workflow": ".github/workflows/customer-trial.yml",
+      "state": "FAILING",
+      "reason": "outside repo baselines rose in home-assistant/core and python/cpython; owner baseline review is pending (K-208)"
+    },
+    {
+      "repo": "KingVacua/vacua-site",
+      "workflow": ".github/workflows/live-watch.yml",
+      "state": "FAILING",
+      "reason": "site live-watch runs failed in the vacua-site repository; site owner queue (K-208)"
+    }
+  ]
 }
