@@ -83,6 +83,9 @@ jobs:
       - name: Check owner dues issue guard
         run: python3 scripts/check_owner_dues_issue_guard.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check owner dues billing guard
+        run: python3 scripts/check_owner_dues_billing_guard.py . --repo-name KingVacua/pre-push-audit
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 
