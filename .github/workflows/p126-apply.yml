@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
 
       - name: Apply pending P126 changes
@@ -90,8 +90,9 @@ jobs:
           find . -type d -name __pycache__ -prune -exec rm -rf {} +
           git add -A
           git -c user.name='KingVacua' -c user.email='powellmonty13@gmail.com' commit -m 'Apply P126 owner dues billing guard changes'
+          if [ -n "${GH_TOKEN:-}" ]; then echo "GH_TOKEN is set"; else echo "GH_TOKEN is empty"; fi
           token="${GH_TOKEN:-$GITHUB_TOKEN}"
           export GIT_CONFIG_COUNT=1
           export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(base64 -w0 <<< "x-access-token:${token}")"
-          git push origin HEAD:p126-owner-dues-billing-guard
+          git push origin HEAD:p126-owner-dues-billing-guard 2>&1 | tee /tmp/push.log
