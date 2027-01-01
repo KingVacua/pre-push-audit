@@ -3,6 +3,8 @@ on:
   push:
     branches:
       - fix/customer-trial-parse-2027-01-01
+    paths:
+      - '.github/p120/go'
 permissions: {}
 jobs:
   apply:
