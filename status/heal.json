@@ -246,6 +246,7 @@
     "heal|KingVacua/pre-push-audit|.github/workflows/self-check.yml": "2027-01-01T14:43:06Z"
   },
   "reruns": {
+    "KingVacua/pre-push-audit|customer-trial|53157434781": "2027-01-01T15:36:30Z",
     "KingVacua/pre-push-audit|flake ledger|51697390424": "2026-12-25T05:11:10Z",
     "KingVacua/pre-push-audit|pr preflight|51911693072": "2026-12-26T10:30:32Z",
     "KingVacua/pre-push-audit|pr preflight|52182848880": "2026-12-28T02:21:26Z",
