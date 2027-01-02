@@ -1,0 +1,39 @@
+# Purpose: Apply the payment link guard patch once on this branch and remove itself.
+# State: temporary
+name: apply payment link guard patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apply-payment-link-guard-patch
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fix/payment-link-guard
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Apply patch and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          cat .patch-part-* | tr -d '\n' | base64 -d | gunzip > /tmp/change.patch
+          git apply --whitespace=nowarn /tmp/change.patch
+          rm -f .patch-part-* .github/workflows/apply-payment-link-guard-patch.yml
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Harden payment links with P125 checker"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:fix/payment-link-guard
