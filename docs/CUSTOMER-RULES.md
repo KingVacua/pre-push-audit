@@ -96,13 +96,15 @@ the top or on each job keeps the limit clear.
 Each new monthly report has a plain `Payment:` line. It says
 `Payment: $19.77 due for <YYYY-MM>.` using `MONTHLY_PRICE`, or
 `Payment: paid for <YYYY-MM>.` when the ledger shows that month already paid.
-A month covered by a `cancel.json` stop month gets no new report. There is no
-card data and no payment link.
+The due line puts the PayPal and Cash App links from `PAYMENT_LINKS` next to
+the charge. A month covered by a `cancel.json` stop month gets no new report.
+There is no card data.
 
 Next to each new report, the script writes a mail body at
 `customers/<owner>-<repo>/reports/<YYYY-MM>-mail.txt`. Its header says
 `Status: ready to send. Not sent.` The message has a short subject, the month,
-the due or paid amount, `The report is attached.`, and the cancel line
+the due or paid amount with the PayPal and Cash App links from `PAYMENT_LINKS`
+when a payment is due, `The report is attached.`, and the cancel line
 `To cancel, reply to this email before the 1st of next month.` It has no
 internal names, file paths, workflow names or tokens.
 

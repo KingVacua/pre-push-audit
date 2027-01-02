@@ -650,9 +650,9 @@ def _validate_monthly_output(
     ):
         if not os.path.isfile(path) or os.path.getsize(path) <= 0:
             raise AssertionError("%s is missing or empty: %s" % (label, path))
-    payment_line = "Payment: %s due for %s." % (
-        customers_watch.due_amount(),
-        month,
+    payment_line = "%s\n%s" % (
+        customers_watch.due_line(month),
+        customers_watch.PAYMENT_LINKS,
     )
     text = _read_text(markdown_path)
     if not text.startswith(

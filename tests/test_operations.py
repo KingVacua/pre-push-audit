@@ -10,6 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "scripts")
 sys.path.insert(0, SCRIPTS)
 
+import customers_watch  # noqa: E402
 import operations_check  # noqa: E402
 
 PAGE = """# Operations
@@ -402,10 +403,10 @@ class OperationsCheckTest(unittest.TestCase):
             "Subject: Your monthly report for %s\n\n"
             "Hello,\n\n"
             "Your monthly report for %s is ready. The report is attached.\n\n"
-            "Payment: $19.77 due for %s.\n\n"
+            "%s\n\n"
             "To cancel, reply to this email before the 1st of next month.\n\n"
             "Thank you.\n"
-        ) % (month, month, month)
+        ) % (month, month, customers_watch.payment_line(month))
 
     def test_customer_mail_body_with_wrong_due_line_fails(self):
         self.add_customer_report(

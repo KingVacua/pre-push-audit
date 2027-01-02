@@ -18,8 +18,9 @@ The script opens one issue assigned to KingVacua titled
 `New customer: <owner>/<repo>` with the exact HTML comment marker
 `new-customer:<folder>`. The body is short and plain: the customer repository,
 the folder, the path to FIRST-REPORT.md, the amount from the one
-`MONTHLY_PRICE` constant, the one step for Jermont, and a line that recording a
-payment later clears the month.
+`MONTHLY_PRICE` constant, the PayPal and Cash App links from `PAYMENT_LINKS`,
+the one step for Jermont, and a line that recording a payment later clears the
+month.
 
 If an open issue with the marker already exists, the script adds one comment
 only when the facts changed; otherwise it leaves the issue alone. If only a
@@ -45,7 +46,7 @@ import urllib.request
 import add_customer_from_request as onboarding
 import customer_scan
 import owner_dues
-from customers_watch import MONTHLY_PRICE
+from customers_watch import MONTHLY_PRICE, PAYMENT_LINKS
 
 API = "https://api.github.com"
 DEFAULT_OWNER = "KingVacua"
@@ -124,6 +125,7 @@ def render_body(
         "Customer folder: customers/%s" % folder,
         "First report: %s" % report_path,
         "Amount: %s" % price,
+        PAYMENT_LINKS,
     ]
     clean_name = plain_text(name, onboarding.MAX_NAME_LENGTH)
     if clean_name:

@@ -340,9 +340,9 @@ def _validate_written_files(month, customers_dir, previous_month):
                 "report JSON previous month is %r for %s, expected %r"
                 % (data.get("previous_month"), folder, previous_month)
             )
-        expected_line = "Payment: %s due for %s." % (
-            customers_watch.due_amount(),
-            month,
+        expected_line = "%s\n%s" % (
+            customers_watch.due_line(month),
+            customers_watch.PAYMENT_LINKS,
         )
         if data.get("payment_line") != expected_line:
             raise AssertionError(

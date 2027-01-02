@@ -37,10 +37,10 @@ def good_mail(folder, month):
         "Subject: Your monthly report for %s\n\n"
         "Hello,\n\n"
         "Your monthly report for %s is ready. The report is attached.\n\n"
-        "Payment: $19.77 due for %s.\n\n"
+        "%s\n\n"
         "To cancel, reply to this email before the 1st of next month.\n\n"
         "Thank you.\n"
-    ) % (month, month, month)
+    ) % (month, month, customers_watch.payment_line(month))
 
 
 def due_issue(month, customers, number=50):

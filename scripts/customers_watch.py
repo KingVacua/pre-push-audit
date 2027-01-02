@@ -17,9 +17,10 @@ for the customer, and a Payment line that says `$19.77 due for <month>` from
 `MONTHLY_PRICE`, or `paid` when the ledger shows that month paid. A cancelled
 month gets no new report. The mail body next to the report says `Status: ready
 to send. Not sent.` in its header and has a subject, the month, the payment
-line, the report attached line and the cancel line from the runbook. It has
-no internal names, paths, workflow names or tokens, no card data and no
-payment link. The script writes only under
+line, the report attached line and the cancel line from the runbook. The
+due line carries the PayPal and Cash App links from `PAYMENT_LINKS`. It has
+no internal names, paths, workflow names or tokens and no card data. The
+script writes only under
 `customers/<owner>-<repo>/reports/`. It never sends mail and never takes
 payment.
 
@@ -43,6 +44,10 @@ import customer_status
 import customer_trial
 
 MONTHLY_PRICE = "$19.77 a month"
+PAYMENT_LINKS = (
+    "PayPal: https://paypal.me/VacuaInterval/19.77USD\n"
+    "Cash App: https://cash.app/$JermontPowell6/19.77"
+)
 READY_TO_SEND_LINE = "Status: ready to send. Not sent."
 REPORT_ATTACHED_LINE = "The report is attached."
 CANCEL_LINE = "To cancel, reply to this email before the 1st of next month."
@@ -324,11 +329,16 @@ def due_amount():
     return MONTHLY_PRICE.split()[0]
 
 
+def due_line(month):
+    """One plain payment due line for a month, without the payment links."""
+    return "Payment: %s due for %s." % (due_amount(), month)
+
+
 def payment_line(month, paid=False):
-    """One plain payment line for a monthly report."""
+    """One plain payment line for a monthly report with the payment links."""
     if paid:
         return "Payment: paid for %s." % month
-    return "Payment: %s due for %s." % (due_amount(), month)
+    return "%s\n%s" % (due_line(month), PAYMENT_LINKS)
 
 
 def mail_subject(month):
@@ -347,7 +357,7 @@ def mail_problems(month, text):
         problems.append("is missing the subject for %s" % month)
     due_lines = (payment_line(month), payment_line(month, paid=True))
     if not any(line in text for line in due_lines):
-        problems.append("does not hold the due line `%s`" % payment_line(month))
+        problems.append("does not hold the due line `%s`" % due_line(month))
     if REPORT_ATTACHED_LINE not in text:
         problems.append("is missing the report attached line")
     if CANCEL_LINE not in text:

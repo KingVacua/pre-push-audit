@@ -158,6 +158,12 @@ class OwnerDuesTest(unittest.TestCase):
         self.assertIn("reports/2026-12-mail.txt", body)
         self.assertIn("<owner>-<repo>", body)
         self.assertIn("payment link", body)
+        self.assertIn(customers_watch.PAYMENT_LINKS, body)
+        for link in (
+            "https://paypal.me/VacuaInterval/19.77USD",
+            "https://cash.app/$JermontPowell6/19.77",
+        ):
+            self.assertEqual(body.count(link), 1)
         self.assertIn("sends no mail and takes no money", body)
         self.assertIn("Opened issue #101 for 2026-12", out)
         self.assertEqual(owner_dues.MONTHLY_PRICE, customers_watch.MONTHLY_PRICE)

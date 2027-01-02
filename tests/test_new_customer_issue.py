@@ -15,6 +15,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import check_workflows  # noqa: E402
+import customers_watch  # noqa: E402
 import new_customer_issue  # noqa: E402
 
 REPO = "KingVacua/pre-push-audit"
@@ -105,6 +106,12 @@ class NewCustomerIssueTest(unittest.TestCase):
         self.assertIn("Customer folder: customers/acme-widgets", body)
         self.assertIn("First report: customers/acme-widgets/FIRST-REPORT.md", body)
         self.assertIn("Amount: $19.77 a month", body)
+        self.assertIn(customers_watch.PAYMENT_LINKS, body)
+        for link in (
+            "https://paypal.me/VacuaInterval/19.77USD",
+            "https://cash.app/$JermontPowell6/19.77",
+        ):
+            self.assertEqual(body.count(link), 1)
         self.assertIn("Read the first report and send it with the payment link.", body)
         self.assertIn("Recording a payment later clears the month.", body)
 

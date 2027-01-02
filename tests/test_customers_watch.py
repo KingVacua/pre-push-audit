@@ -118,11 +118,8 @@ def snapshot(root):
 def p31_report_problems(report, mail, data, month):
     """Return the P31 guard failures for one monthly report's outputs."""
     problems = []
-    expected_payment = "Payment: %s due for %s." % (
-        customers_watch.due_amount(),
-        month,
-    )
-    if expected_payment not in report.splitlines():
+    expected_payment = customers_watch.payment_line(month)
+    if expected_payment not in report:
         problems.append("missing Payment line")
     for problem in customers_watch.mail_problems(month, mail):
         problems.append("mail body " + problem)
@@ -278,6 +275,12 @@ class CustomersWatchTest(unittest.TestCase):
             "Payment: $19.77 due for 2026-11.",
             report.splitlines(),
         )
+        self.assertIn(customers_watch.PAYMENT_LINKS, report)
+        for link in (
+            "https://paypal.me/VacuaInterval/19.77USD",
+            "https://cash.app/$JermontPowell6/19.77",
+        ):
+            self.assertEqual(report.count(link), 1)
         self.assertNotIn("payment link", report.lower())
         self.assertNotIn("card", report.lower())
         mail_path = os.path.join(reports, "2026-11-mail.txt")
@@ -288,6 +291,12 @@ class CustomersWatchTest(unittest.TestCase):
         self.assertIn("Subject: Your monthly report for 2026-11", mail)
         self.assertIn("The report is attached.", mail)
         self.assertIn("Payment: $19.77 due for 2026-11.", mail)
+        self.assertIn(customers_watch.PAYMENT_LINKS, mail)
+        for link in (
+            "https://paypal.me/VacuaInterval/19.77USD",
+            "https://cash.app/$JermontPowell6/19.77",
+        ):
+            self.assertEqual(mail.count(link), 1)
         self.assertIn(customers_watch.CANCEL_LINE, mail)
         self.assertNotIn("payment link", mail.lower())
         self.assertNotIn("acme/widgets", mail)
@@ -296,7 +305,7 @@ class CustomersWatchTest(unittest.TestCase):
             data = json.load(handle)
         self.assertEqual(
             data["payment_line"],
-            "Payment: $19.77 due for 2026-11.",
+            customers_watch.payment_line("2026-11"),
         )
         self.assertEqual(p31_report_problems(report, mail, data, "2026-11"), [])
 
@@ -450,6 +459,7 @@ class CustomersWatchTest(unittest.TestCase):
         self.assertNotIn("$19.77 due", report)
         self.assertEqual(saved["payment_line"], "Payment: paid for 2026-11.")
         self.assertIn("Payment: paid for 2026-11.", mail)
+        self.assertNotIn(customers_watch.PAYMENT_LINKS, mail)
         self.assertEqual(customers_watch.mail_problems("2026-11", mail), [])
 
     def test_cancelled_month_is_skipped(self):
