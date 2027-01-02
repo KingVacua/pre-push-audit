@@ -3,6 +3,8 @@
 name: apply payment link guard patch
 
 on:
+  push:
+    branches: [fix/payment-link-guard]
   workflow_dispatch:
 
 permissions:
