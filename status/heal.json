@@ -199,7 +199,7 @@
     "KingVacua/pre-push-audit|self-check|2026-12-30": "2026-12-30T22:21:12Z",
     "KingVacua/pre-push-audit|self-check|2026-12-31": "2026-12-31T23:50:22Z",
     "KingVacua/pre-push-audit|self-check|2027-01-01": "2027-01-01T21:38:00Z",
-    "KingVacua/pre-push-audit|self-check|2027-01-02": "2027-01-02T09:31:18Z",
+    "KingVacua/pre-push-audit|self-check|2027-01-02": "2027-01-02T10:37:42Z",
     "KingVacua/pre-push-audit|site payload drift|2026-12-27": "2026-12-27T06:25:27Z",
     "KingVacua/pre-push-audit|stale recycler|2026-12-25": "2026-12-25T13:34:37Z",
     "KingVacua/pre-push-audit|stale recycler|2026-12-26": "2026-12-26T06:08:27Z",
@@ -248,7 +248,7 @@
     "heal|KingVacua/pre-push-audit|.github/workflows/live-breaks.yml": "2027-01-02T09:31:18Z",
     "heal|KingVacua/pre-push-audit|.github/workflows/organizer-report.yml": "2026-12-31T19:33:52Z",
     "heal|KingVacua/pre-push-audit|.github/workflows/pr-preflight.yml": "2027-01-02T03:44:29Z",
-    "heal|KingVacua/pre-push-audit|.github/workflows/self-check.yml": "2027-01-02T09:31:18Z"
+    "heal|KingVacua/pre-push-audit|.github/workflows/self-check.yml": "2027-01-02T10:37:42Z"
   },
   "reruns": {
     "KingVacua/pre-push-audit|customer-trial|53157434781": "2027-01-01T15:36:30Z",
