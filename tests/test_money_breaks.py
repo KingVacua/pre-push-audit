@@ -20,6 +20,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "scripts")
 CUSTOMERS_DIR_NAME = "custom" + "ers"
 MONTHLY_PRICE = "$19.77 a month"
+PAYMENT_LINKS = (
+    "PayPal: https://paypal.me/VacuaInterval/19.77USD\n"
+    "Cash App: https://cash.app/$JermontPowell6/19.77"
+)
 CANCEL_LINE = "To cancel, reply to this email before the 1st of next month."
 SKIP_NAMES = {".git", "__pycache__", ".pytest_cache", "node_modules", ".venv"}
 
@@ -195,10 +199,10 @@ def good_mail(repository, month, price=MONTHLY_PRICE):
         "Subject: Your monthly report for %s\n\n"
         "Hello,\n\n"
         "Your monthly report for %s is ready. The report is attached.\n\n"
-        "Payment: %s due for %s.\n\n"
+        "Payment: %s due for %s.\n%s\n\n"
         "To cancel, reply to this email before the 1st of next month.\n\n"
         "Thank you.\n"
-    ) % (month, month, amount, month)
+    ) % (month, month, amount, month, PAYMENT_LINKS)
 
 
 def customer_readme(repository, start_month="2026-12", price=MONTHLY_PRICE):

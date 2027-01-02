@@ -157,6 +157,13 @@ class MonthlyMoneyCycleTest(unittest.TestCase):
         self.assertIn("Payment: $19.77 due for 2026-12.", report)
         self.assertTrue(mail.startswith(customers_watch.READY_TO_SEND_LINE + "\n"))
         self.assertIn("Payment: $19.77 due for 2026-12.", mail)
+        for text in (report, mail):
+            self.assertIn(customers_watch.PAYMENT_LINKS, text)
+            for link in (
+                "https://paypal.me/VacuaInterval/19.77USD",
+                "https://cash.app/$JermontPowell6/19.77",
+            ):
+                self.assertEqual(text.count(link), 1)
         self.assertIn(customers_watch.CANCEL_LINE, mail)
         self.assertFalse(os.path.exists(os.path.join(example, "reports")))
 

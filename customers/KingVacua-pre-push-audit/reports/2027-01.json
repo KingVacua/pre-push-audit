@@ -25,7 +25,7 @@
     "fix": "If you want tighter limits, start with `permissions: {}` and give each job only the permissions it needs."
   },
   "customer_line": "kingvacua/pre-push-audit for 2027-01: 12 findings (0 High, 0 Medium, 12 Low). Findings fixed: 0. Findings still open: 6. Findings new: 6. Worst finding: Low \u2014 Top permission block is not empty (advice) in `.github/workflows/check-workflows.yml`, line 49.",
-  "payment_line": "Payment: $19.77 due for 2027-01.",
+  "payment_line": "Payment: $19.77 due for 2027-01.\nPayPal: https://paypal.me/VacuaInterval/19.77USD\nCash App: https://cash.app/$JermontPowell6/19.77",
   "findings": [
     {
       "file": ".github/workflows/check-workflows.yml",

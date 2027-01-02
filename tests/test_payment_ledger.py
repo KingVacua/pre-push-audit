@@ -16,6 +16,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import check_money_cycle  # noqa: E402
+import customers_watch  # noqa: E402
 import money_summary  # noqa: E402
 import owner_dues  # noqa: E402
 import payment_ledger  # noqa: E402
@@ -35,10 +36,10 @@ def good_mail(folder, month=MONTH):
         "Subject: Your monthly report for %s\n\n"
         "Hello,\n\n"
         "Your monthly report for %s is ready. The report is attached.\n\n"
-        "Payment: $19.77 due for %s.\n\n"
+        "%s\n\n"
         "To cancel, reply to this email before the 1st of next month.\n\n"
         "Thank you.\n"
-    ) % (month, month, month)
+    ) % (month, month, customers_watch.payment_line(month))
 
 
 def due_issue(month, customers, number=50):

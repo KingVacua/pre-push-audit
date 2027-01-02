@@ -10,8 +10,9 @@ made-up `EXAMPLE-` folder, folders marked `"demo": true` in
 `customers/index.json`, and folders whose repository owner is KingVacua, and
 opens exactly one issue for the month, assigned to KingVacua. The issue lists
 each customer folder, the amount due from the one `MONTHLY_PRICE` constant in
-`customers_watch.py`, the total due, the mail body path to send with the
-payment link, and one line with the number of skipped demo or own-repo entries.
+`customers_watch.py`, the PayPal and Cash App links from `PAYMENT_LINKS`, the
+total due, the mail body path to send with the payment link, and one line with
+the number of skipped demo or own-repo entries.
 When a customer's mail body file is missing, the issue lists that customer
 under a plain `Mail body missing:` line with the path, so the owner never
 follows a link to a file that does not exist. If an issue for the month
@@ -39,7 +40,7 @@ from decimal import Decimal, InvalidOperation
 
 import customer_cancel
 import customer_status
-from customers_watch import MONTHLY_PRICE, mail_problems
+from customers_watch import MONTHLY_PRICE, PAYMENT_LINKS, mail_problems
 
 API = "https://api.github.com"
 DEFAULT_OWNER = "KingVacua"
@@ -362,6 +363,7 @@ def render_body(customers, month, customers_dir="customers"):
         "# %s" % issue_title(month),
         "",
         "Amount due: %s per customer." % MONTHLY_PRICE,
+        PAYMENT_LINKS,
         "Customers: %d." % len(customers),
         "Skipped entries: %d (demo or own-repo, not billed)." % len(skipped),
         "Total due: %s for %s." % (format_amount(total), month),
