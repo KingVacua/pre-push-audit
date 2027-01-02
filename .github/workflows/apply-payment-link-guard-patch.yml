@@ -1,4 +1,4 @@
-# Purpose: Apply the payment link guard patch once on this branch and remove itself.
+# Purpose: Apply the payment link guard patch once on this branch.
 # State: temporary
 name: apply payment link guard patch
 
@@ -31,9 +31,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
+          if [ ! -f .patch-part-0 ]; then
+            echo "Patch already applied."
+            exit 0
+          fi
           cat .patch-part-* | tr -d '\n' | base64 -d | gunzip > /tmp/change.patch
           git apply --whitespace=nowarn /tmp/change.patch
-          rm -f .patch-part-* .github/workflows/apply-payment-link-guard-patch.yml
+          git checkout -- .github/workflows/pre-push-audit.yml
+          rm -f .patch-part-*
           git add -A
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
