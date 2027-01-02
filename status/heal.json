@@ -88,7 +88,7 @@
     "KingVacua/pre-push-audit|live breaks|2026-12-30": "2026-12-30T23:27:50Z",
     "KingVacua/pre-push-audit|live breaks|2026-12-31": "2026-12-31T23:50:22Z",
     "KingVacua/pre-push-audit|live breaks|2027-01-01": "2027-01-01T22:56:01Z",
-    "KingVacua/pre-push-audit|live breaks|2027-01-02": "2027-01-02T16:49:47Z",
+    "KingVacua/pre-push-audit|live breaks|2027-01-02": "2027-01-02T19:47:01Z",
     "KingVacua/pre-push-audit|money summary|2026-12-17": "2026-12-17T12:50:06Z",
     "KingVacua/pre-push-audit|money summary|2026-12-18": "2026-12-18T06:47:39Z",
     "KingVacua/pre-push-audit|money summary|2026-12-19": "2026-12-19T01:24:02Z",
@@ -245,7 +245,7 @@
     "KingVacua/pre-push-audit|workflow checker|2026-12-27": "2026-12-27T06:21:14Z",
     "heal|KingVacua/pre-push-audit|.github/workflows/heal-schedules.yml": "2027-01-02T03:43:58Z",
     "heal|KingVacua/pre-push-audit|.github/workflows/heartbeat.yml": "2027-01-02T16:49:47Z",
-    "heal|KingVacua/pre-push-audit|.github/workflows/live-breaks.yml": "2027-01-02T16:49:47Z",
+    "heal|KingVacua/pre-push-audit|.github/workflows/live-breaks.yml": "2027-01-02T19:47:01Z",
     "heal|KingVacua/pre-push-audit|.github/workflows/organizer-report.yml": "2026-12-31T19:33:52Z",
     "heal|KingVacua/pre-push-audit|.github/workflows/pr-preflight.yml": "2027-01-02T16:49:47Z",
     "heal|KingVacua/pre-push-audit|.github/workflows/self-check.yml": "2027-01-02T16:49:47Z"
