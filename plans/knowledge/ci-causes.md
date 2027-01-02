@@ -4112,3 +4112,84 @@ Guard: P61 - `scripts/schedule_health.py` reads `contract/schedule-health-allow.
 Prevention (K-208): when P61 reports `FAILING`, read each plain line and confirm the cause from that workflow's failed run logs before changing code. If all failures belong to a known external owner queue, add exactly that repo, workflow, `FAILING` state and a one-line reason with the owner and K number to `contract/schedule-health-allow.json`; remove the entry when the workflow turns healthy, because a healthy allowed entry fails. Never widen the grace or gap thresholds, never hide `UNKNOWN`, parse or API errors, and never edit another repository to clear a line. Run `python3 -m unittest tests.test_schedule_health` and `python3 scripts/schedule_health.py` before merging a schedule health change.
 
 Status: closed.
+
+## 2027-01-02 - runtime check failed while the site was closed for construction (K-209) - pre-push-audit
+
+Seen: 2027-01-02
+
+Symptom: the `runtime-check` job in run 53285621159 failed in step `Check the live site` with `FAIL https://vacuainterval.com/: status 503 (expected 200)`, `FAIL https://vacuainterval.com/pricing: status 503 (expected 200 with $9.77)` and `FAIL https://vacuainterval.com/fix-log: status 503 (expected 200)`.
+
+Status: closed.
+
+Cause (K-209): `scripts/failure_triage.py::check_runtime` hardcoded HTTP 200 for `/`, `/pricing` and `/fix-log` and had no construction-mode awareness. The site is closed on purpose with `VACUA_CONSTRUCTION=1`, so all three closed public routes answer 503 with the construction screen and the check could never pass while construction was on. The health route allow list was not the cause (`/healthz` returns 200 by design) and the base URL was not stale (`https://vacuainterval.com` is the configured live URL).
+
+Evidence: the job log lines above all report 503 expected 200; live requests returned HTTP 503 with `<title>Under construction | VacuaInterval</title>`; `/healthz` returned 200 `ok`; the `vacua-site` repository variable `VACUA_CONSTRUCTION=1` exists and `pre-push-audit` has no such variable, so the runtime check reads the live root response when the environment flag is absent.
+
+Fixed by: `check_runtime` now resolves the construction state from an explicit value, then `VACUA_CONSTRUCTION` in the environment, then a live root 503 that names the construction screen. While construction is on, all three closed routes must answer 503 with the construction marker; after cutover they must answer 200 and `/pricing` must still show `$9.77`. `tests/test_failure_triage.py::RuntimeTest` has one test for construction on, one for cutover off, and one proving a closed route returning 200 during construction still fails.
+
+Did not work: expecting `/healthz` to stand in for the buyer pages checks the wrong route; leaving 200 as the only expected status keeps the check red during construction; accepting any status would hide real 404, 500 or missing-price faults.
+
+Guard: P97 - `scripts/failure_triage.py` and `tests/test_failure_triage.py::RuntimeTest` prove the 503 construction state, the 200 cutover state and the failing mixed state; the scheduled `runtime-check` job runs the live check.
+
+Prevention (K-209): every live check that can run during construction must read the construction state before it sets its expected status, keep strict per-state expectations (503 under construction only while the flag or root marker is on, 200 and `$9.77` when off), and prove both states plus a wrong-status failure in tests.
+
+## 2027-01-02 - P108 treated site configuration flags as launch values (K-210) - pre-push-audit
+
+Seen: 2027-01-02
+
+Symptom: the `check` job in run 53285621159 failed first at `KingVacua/vacua-site/.github/workflows/live-watch.yml:28: P108 a missing value is not named in the skip line: job 'watch' uses launch value VACUA_CONSTRUCTION but the gate does not name it (K-87).`, followed by `payment-links-check.yml:19` and `perf-budget.yml:28` P108 findings.
+
+Status: closed.
+
+Cause (K-210): `scripts/check_launch_gate.py` treated every `${{ vars.* }}` and `${{ secrets.* }}` value in a job as a launch value that the shared skip gate must name. `VACUA_CONSTRUCTION` is a mode flag read only in a step already guarded by `steps.launch_gate.outputs.ready == 'true'`, and `VACUA_PAYPAL_LINK` and `VACUA_SQUARE_LINK` feed the weekly payment-link guard, which is not launch-gated. These flags are not launch blockers.
+
+Evidence: the three log lines name `VACUA_CONSTRUCTION` in `live-watch.yml` and `perf-budget.yml` and a scheduled job with no gate in `payment-links-check.yml`; both construction reads sit after the ready guard, and `payment-links-check.yml` uses only `VACUA_PAYPAL_LINK` and `VACUA_SQUARE_LINK` for its link check.
+
+Fixed by: added `NON_LAUNCH_VALUES` for `VACUA_CONSTRUCTION`, `VACUA_PAYPAL_LINK` and `VACUA_SQUARE_LINK` in `scripts/check_launch_gate.py` and excluded them from `_job_launch_values` and `_job_has_launch_env`. An undeclared launch value such as `FIXTURE_EXTRA_TOKEN` still fails P108; new tests prove `VACUA_CONSTRUCTION` in a guarded step and a payment-link guard without a gate pass.
+
+Did not work: editing the `vacua-site` workflows is outside this repository; ignoring every undeclared environment value would hide a real missing launch value; deleting P108 would weaken the launch-gate rule.
+
+Guard: P108 - `scripts/check_launch_gate.py` and `tests/test_launch_gate_guard.py` keep the missing-value, skip-while-ready, network-before-gate and unguarded-step failures, and add the construction-flag and payment-link cases.
+
+Prevention (K-210): classify a config flag as a launch value only when it can block launch; keep construction and payment-link configuration in an explicit non-launch set, and add a test proving a new undeclared token still fails P108.
+
+## 2027-01-02 - process guard had no exact entry for the site payment status writer (K-211) - pre-push-audit
+
+Seen: 2027-01-02
+
+Symptom: the `process-guard` job in run 53285621159 failed first at `KingVacua/vacua-site: pushes to protected branch main: .github/workflows/payment-links-check.yml` and ended with `process guard: 1 finding(s) in 1 of 18 repos.`
+
+Status: closed.
+
+Cause (K-211): `scripts/process_guard.py` rule 4 allowed pushes to a protected branch only for the known customer-report writers in `KingVacua/pre-push-audit`. The site's `payment-links-check.yml` is a known status writer that commits only `app/data/payment_links_status.json` for the owner dashboard, so the guard flagged it as an unauthorized protected-branch push.
+
+Evidence: the job log line above names `KingVacua/vacua-site` and `.github/workflows/payment-links-check.yml`; the workflow commits only the payment-link status file; before this change only the seven `KNOWN_CUSTOMER_WRITERS` in `KingVacua/pre-push-audit` were exempt.
+
+Fixed by: added an exact `KNOWN_STATUS_WRITERS` entry for `("KingVacua/vacua-site", "payment-links-check.yml")` with its one-line reason and skipped that pair in the protected-branch check. Tests prove the exact site pair passes while the same workflow name in another repository still fails.
+
+Did not work: editing `vacua-site` is forbidden from this repository; allowing every `vacua-site` workflow would hide real protected-branch pushes; removing the protected-branch rule would weaken P88.
+
+Guard: P88 - `scripts/process_guard.py` and `tests/test_process_guard.py` keep the protected-branch failure tests and add the exact site status-writer allow case plus the other-repository failure case.
+
+Prevention (K-211): keep protected-branch exceptions to an exact repository and file pair with a stated reason, and add a test that the same file in another repository still fails.
+
+## 2027-01-02 - P119 reported external note numbering gaps as pre-push-audit drift (K-212) - pre-push-audit
+
+Seen: 2027-01-02
+
+Symptom: after the P108 fix, the `check` job still failed on `KingVacua/vacua-site/app/data/ci-causes.md:1` with 23 P119 findings `K-186` to `K-208 is a gap in the numbering (K-1 to K-217) (K-199).`
+
+Status: closed.
+
+Cause (K-212): `scripts/check_generated_drift.py` ran the numbering-gap check on every repository's note, including the external `app/data/ci-causes.md` copy in `KingVacua/vacua-site`. Numbering continuity belongs to the canonical note in `plans/knowledge/ci-causes.md`; the external site note's missing numbers are owned by the site repository and its generated data still matched its own note, so pre-push-audit could not fix them without editing another repository.
+
+Evidence: the check job log lines above name 23 gaps in `KingVacua/vacua-site/app/data/ci-causes.md`; a local P119 run on a fresh `vacua-site` checkout printed the same 23 gaps while the note-to-JSON and note-to-state comparisons reported no missing, extra, duplicate or title findings.
+
+Fixed by: `check_generated_drift.py` now reports numbering gaps only for the canonical `plans/knowledge/ci-causes.md` note. External `app/data/ci-causes.md` notes still fail any missing entry, extra entry, duplicate id or title mismatch. A new test moves the gap fixture to the external note path and expects no drift finding, while the canonical gap fixture still fails.
+
+Did not work: editing `vacua-site` is forbidden from this repository; skipping all P119 checks on external notes would hide generated data drift; adding 23 allow-list entries would hide the same drift the rule exists to catch.
+
+Guard: P119 - `scripts/check_generated_drift.py` and `tests/test_generated_drift.py` keep every canonical drift fixture and add the external-note gap case.
+
+Prevention (K-212): keep numbering-gap enforcement on the canonical note and keep comparing every generated mirror's ids and titles on external notes; never edit another repository to satisfy a local check.
+

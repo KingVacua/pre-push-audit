@@ -46,6 +46,18 @@ import workflow_text as check_workflows
 RULE = "P108"
 CAUSE = "K-87"
 CANONICAL_GATED_REPO = "KingVacua/vacua-site"
+
+# Names that are configuration flags, not launch blockers. VACUA_CONSTRUCTION
+# switches construction mode after the gate is ready; the payment link targets
+# feed the weekly payment link guard, which is not launch-gated. They must not
+# be reported as launch values that the skip line has to name.
+NON_LAUNCH_VALUES = frozenset(
+    {
+        "VACUA_CONSTRUCTION",
+        "VACUA_PAYPAL_LINK",
+        "VACUA_SQUARE_LINK",
+    }
+)
 HELPER_REL = "scripts/launch_gate.py"
 DOC_REL = "docs/audits/launch-gated-workflows.md"
 GATE_MARKER = "scripts/launch_gate.py"
@@ -491,11 +503,7 @@ def _env_launch_values(env):
 
 
 def _job_has_launch_env(job):
-    names = _env_launch_values(job.get("env"))
-    for step in job.get("steps") or []:
-        if isinstance(step, dict):
-            names.update(_env_launch_values(step.get("env")))
-    return bool(names)
+    return bool(_job_launch_values(job))
 
 
 def _job_launch_values(job):
@@ -503,7 +511,7 @@ def _job_launch_values(job):
     for step in job.get("steps") or []:
         if isinstance(step, dict):
             names.update(_env_launch_values(step.get("env")))
-    return names
+    return names - NON_LAUNCH_VALUES
 
 
 def _workflow_findings(root, repo_name, catalog_index, catalog_names, findings):

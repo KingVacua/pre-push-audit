@@ -168,13 +168,26 @@ class GeneratedDriftP119Test(unittest.TestCase):
             self.assertEqual(report["findings"], [])
             self.assertIn("Compared pairs: none present", "\n".join(report["summary"]))
 
+    def test_external_app_data_note_gaps_are_not_drift_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "repo")
+            shutil.copytree(fixture("gap"), target)
+            os.remove(os.path.join(target, "docs", "RUNBOOK.md"))
+            note = os.path.join(target, "plans", "knowledge", "ci-causes.md")
+            os.makedirs(os.path.join(target, "app", "data"), exist_ok=True)
+            shutil.move(note, os.path.join(target, "app", "data", "ci-causes.md"))
+            findings = guard.check_findings(target, "KingVacua/vacua-site")
+            self.assertEqual(findings, [], findings)
+            report = guard.check_report(target, "KingVacua/vacua-site")
+            self.assertEqual(report["source"], "app/data/ci-causes.md")
+
     def test_this_repo_is_clean_and_reports_range(self):
         report = guard.check_report(ROOT, "KingVacua/pre-push-audit")
         self.assertEqual(report["findings"], [], "\n".join(item[3] for item in report["findings"]))
         self.assertEqual(report["source"], "plans/knowledge/ci-causes.md")
-        self.assertEqual(report["source_range"], (1, 208))
+        self.assertEqual(report["source_range"], (1, 212))
         summary = "\n".join(report["summary"])
-        self.assertIn("rule range K-1..K-208", summary)
+        self.assertIn("rule range K-1..K-212", summary)
         self.assertIn("docs/RUNBOOK.md <- plans/knowledge/ci-causes.md", summary)
 
     def test_wired_into_check_all_knowledge_workflow_and_readme(self):
