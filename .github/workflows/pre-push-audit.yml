@@ -89,6 +89,9 @@ jobs:
       - name: Check customer YAML guard
         run: python3 scripts/check_customer_yaml_guard.py . --repo-name KingVacua/pre-push-audit
 
+      - name: Check payment link guard
+        run: python3 scripts/check_payment_link_guard.py . --repo-name KingVacua/pre-push-audit
+
       - name: Run audit gates
         run: bash hooks/pre-push-audit.sh --check
 
