@@ -1,0 +1,28 @@
+name: temp apply patch
+
+on:
+  push:
+    branches:
+      - fix/payment-links-apollyon
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/payment-links-apollyon
+      - name: Apply the patch
+        run: |
+          python3 -c 'import base64, glob, gzip; open("/tmp/change.patch","wb").write(gzip.decompress(base64.b64decode("".join(open(p).read().strip() for p in sorted(glob.glob("patch-temp/chunk-*.txt"))))))'
+          git apply --whitespace=nowarn /tmp/change.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "payment links: add PayPal and Cash App links next to the monthly charge"
+          git push
