@@ -4193,3 +4193,23 @@ Guard: P119 - `scripts/check_generated_drift.py` and `tests/test_generated_drift
 
 Prevention (K-212): keep numbering-gap enforcement on the canonical note and keep comparing every generated mirror's ids and titles on external notes; never edit another repository to satisfy a local check.
 
+## 2027-01-02 - payment links could drift out of the one PAYMENT_LINKS constant (K-213) - pre-push-audit
+
+Seen: 2027-01-02
+
+Symptom: after the two payment links moved into `PAYMENT_LINKS` in `scripts/customers_watch.py`, a later change could write either link by hand in a script, template or report text, forget the constant, or bring back the dead old PayPal address and still pass every existing rule until a customer saw a wrong link.
+
+Status: closed.
+
+Cause (K-213): no P rule locked the one `PAYMENT_LINKS` constant or scanned the repository for copied links, the dead old PayPal address or the PayPal handle in template or report text. Only tests in `tests/test_customers_watch.py`, `tests/test_owner_dues.py`, `tests/test_new_customer_issue.py` and the money cycle tests covered the paths that existed at the time.
+
+Evidence: before this change `scripts/` had no `check_payment_link_guard.py` and `scripts/check_all.py` ran only rules P1 to P124. A production script or template that wrote a live PayPal or Cash App link by hand, a report that showed the dead old address, or a removed or changed `PAYMENT_LINKS` constant passed every P rule. The new guard now fails each case with the file, line and K-213, and reports `0 findings` on the current repository.
+
+Fixed by: added `scripts/check_payment_link_guard.py` (P125) to require one top-level `PAYMENT_LINKS` string constant in `scripts/customers_watch.py` with the exact PayPal and Cash App links, refuse either live link written by hand in production files, fail the dead old PayPal address anywhere in the checkout, fail the PayPal handle in template or report text outside the constant, and fail loud when a file cannot be read. Tests and generated customer report files under `customers/*/reports/` may show the live links they assert or deliver; the dead address check still runs on them, and a repository without `scripts/customers_watch.py` is skipped. Wired P125 into `scripts/check_all.py`, `scripts/knowledge_check.py`, `.github/workflows/pre-push-audit.yml`, `README.md`, `plans/knowledge/ci-causes.md`, `docs/RUNBOOK.md` and `reports/guard-breaks-2026-12-17.md`. Added `tests/test_payment_link_guard.py`, including the clean fixture, hand-written PayPal and Cash App cases, dead address, handle text, missing or changed constant, unreadable-file loud fail, CLI data and a break test on the real `scripts/owner_dues.py`.
+
+Did not work: relying only on the existing tests that pin the output links; scanning tests and generated customer report output as production text would flag the expected links and weaken the tests; editing the site repository from this repository is forbidden; skipping a repository that lacks `scripts/customers_watch.py` keeps the all-repository check from crying wolf on repositories with no customer payment files.
+
+Guard: P125 - `scripts/check_payment_link_guard.py` reads the checkout when `scripts/customers_watch.py` exists and fails a missing or changed `PAYMENT_LINKS` constant, a hand-written live link, the dead old PayPal address anywhere, or the PayPal handle in template or report text with file, line and K-213; `tests/test_payment_link_guard.py` proves the failing fixtures, clean fixture, skip case, unreadable-file loud fail and a break test on the real `scripts/owner_dues.py`.
+
+Prevention (K-213): keep both payment links in the one `PAYMENT_LINKS` constant in `scripts/customers_watch.py` and import it wherever a report, mail body or issue body needs the links. Never copy either link into a script, template or report text, never use the dead old PayPal address, and do not let the PayPal handle stand alone in template or report text. Run `python3 scripts/check_payment_link_guard.py . --repo-name KingVacua/pre-push-audit` before merging any payment link, report template or customer output change.
+
