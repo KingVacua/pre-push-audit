@@ -353,6 +353,33 @@ class ProcessGuardTest(unittest.TestCase):
         self.assertIn("pushes to protected branch main", lines[0])
         self.assertIn(".github/workflows/writer.yml", lines[0])
 
+    def test_known_site_payment_status_writer_push_to_main_is_allowed(self):
+        files = clean_files()
+        files[".github/workflows/payment-links-check.yml"] = PUSH_MAIN_WORKFLOW
+        code, lines, _fetch = self.run_guard(
+            {
+                "KingVacua/vacua-site": {
+                    "files": files,
+                    "protected": {"main": True},
+                }
+            }
+        )
+        self.assertEqual(code, 0, lines)
+
+    def test_site_payment_status_writer_in_other_repo_is_flagged(self):
+        files = clean_files()
+        files[".github/workflows/payment-links-check.yml"] = PUSH_MAIN_WORKFLOW
+        code, lines, _fetch = self.run_guard(
+            {
+                "KingVacua/Other": {
+                    "files": files,
+                    "protected": {"main": True},
+                }
+            }
+        )
+        self.assertEqual(code, 1, lines)
+        self.assertIn("pushes to protected branch main", lines[0])
+
     def test_push_to_status_branch_passes(self):
         files = clean_files()
         files[".github/workflows/writer.yml"] = PUSH_STATUS_WORKFLOW

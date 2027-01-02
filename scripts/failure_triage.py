@@ -1038,16 +1038,59 @@ def runtime_failure_verdict(url, check, detail, cls="real-code", k_entry="K-47",
     return verdict
 
 
-def check_runtime(fetch=None, base=DEFAULT_BASE_URL, print_lines=True):
-    """Return (exit_code, result lines). Checks root, /pricing and /fix-log."""
+CONSTRUCTION_MARKER = "under construction"
+CONSTRUCTION_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def _construction_marker(body):
+    return CONSTRUCTION_MARKER in str(body or "").lower()
+
+
+def _runtime_construction(fetch, base, construction=None, environ=None):
+    """Return True when the live site is closed for construction.
+
+    Uses an explicit value when given, then VACUA_CONSTRUCTION from the
+    environment, and otherwise reads the live root response: a 503 that names
+    the construction screen means construction is on. A timeout or any other
+    response means the full live checks run.
+    """
+    if construction is not None:
+        return bool(construction)
+    source = os.environ if environ is None else environ
+    raw = str(source.get("VACUA_CONSTRUCTION", "")).strip().lower()
+    if raw:
+        return raw in CONSTRUCTION_ENV_VALUES
+    try:
+        status, body = fetch(base + "/")
+    except Exception:
+        return False
+    return status == 503 and _construction_marker(body)
+
+
+def check_runtime(fetch=None, base=DEFAULT_BASE_URL, print_lines=True, construction=None, environ=None):
+    """Return (exit_code, result lines). Checks root, /pricing and /fix-log.
+
+    While construction mode is on, the three closed public routes must answer
+    503 with the construction screen. After cutover they must answer 200, and
+    /pricing must still carry the expected price.
+    """
     fetch = fetch or fetch_url
     base = base.rstrip("/")
     results = []
-    checks = (
-        ("root", base + "/", lambda status, body: status == 200, "200"),
-        ("pricing", base + "/pricing", lambda status, body: status == 200 and "$9.77" in body, "200 with $9.77"),
-        ("fix-log", base + "/fix-log", lambda status, body: status == 200, "200"),
-    )
+    under_construction = _runtime_construction(fetch, base, construction, environ)
+    if under_construction:
+        closed = lambda status, body: status == 503 and _construction_marker(body)
+        checks = (
+            ("root", base + "/", closed, "503 under construction"),
+            ("pricing", base + "/pricing", closed, "503 under construction"),
+            ("fix-log", base + "/fix-log", closed, "503 under construction"),
+        )
+    else:
+        checks = (
+            ("root", base + "/", lambda status, body: status == 200, "200"),
+            ("pricing", base + "/pricing", lambda status, body: status == 200 and "$9.77" in str(body), "200 with $9.77"),
+            ("fix-log", base + "/fix-log", lambda status, body: status == 200, "200"),
+        )
     failed = False
     for name, url, ok_fn, expected in checks:
         try:
@@ -1066,11 +1109,14 @@ def check_runtime(fetch=None, base=DEFAULT_BASE_URL, print_lines=True):
             results.extend("  " + item for item in verdict.lines() if item.startswith(("class:", "cause:", "evidence:", "plan:")))
             continue
         if ok_fn(status, body):
-            extra = " with $9.77" if name == "pricing" and "$9.77" in body else ""
+            if under_construction:
+                extra = " under construction"
+            else:
+                extra = " with $9.77" if name == "pricing" and "$9.77" in body else ""
             results.append("PASS %s: status %s%s" % (url, status, extra))
             continue
         failed = True
-        if name == "pricing" and status == 200 and "$9.77" not in body:
+        if not under_construction and name == "pricing" and status == 200 and "$9.77" not in body:
             results.append("FAIL %s: status 200 but the body has no $9.77" % url)
             verdict = runtime_failure_verdict(url, name, "returned HTTP 200 but the body has no $9.77", "data-or-db", "K-81")
         elif status is None:

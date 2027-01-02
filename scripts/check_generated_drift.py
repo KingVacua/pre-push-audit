@@ -451,9 +451,13 @@ def check_report(root, repo_name=""):
     # in the contract carry an older note and no generated data; skip those.
     if any_ci_data or has_runbook_pair:
         report["findings"] += _duplicate_findings(source_entries, source_rel, repo_name, "source")
-        report["findings"] += _gap_findings(
-            [entry["id"] for entry in source_entries], reserved, source_rel, repo_name, source_entries
-        )
+        # Numbering continuity is owned by the canonical note. An external
+        # repository's app/data copy can have its own numbering gaps without the
+        # generated data drifting; keep comparing its ids and titles below.
+        if source_rel == "plans/knowledge/ci-causes.md":
+            report["findings"] += _gap_findings(
+                [entry["id"] for entry in source_entries], reserved, source_rel, repo_name, source_entries
+            )
 
     if any_ci_data:
         report["compared"].append(

@@ -402,6 +402,45 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(all(line.startswith("PASS ") for line in results))
         self.assertIn("$9.77", results[1] + " ")
 
+    def test_construction_state_expects_503_on_closed_routes(self):
+        closed = (
+            503,
+            "<title>Under construction | VacuaInterval</title><p>Under construction.</p>",
+        )
+        code, results = triage.check_runtime(
+            fetch=self.fetch(root=closed, pricing=closed, fixlog=closed),
+            print_lines=False,
+        )
+        self.assertEqual(code, 0, results)
+        self.assertEqual(len(results), 3)
+        self.assertTrue(all(line.startswith("PASS ") for line in results))
+        self.assertTrue(all("status 503 under construction" in line for line in results))
+        self.assertFalse(any("$9.77" in line for line in results))
+
+    def test_cutover_state_expects_200_routes_and_price(self):
+        code, results = triage.check_runtime(
+            fetch=self.fetch(), print_lines=False, construction=False
+        )
+        self.assertEqual(code, 0, results)
+        self.assertEqual(len(results), 3)
+        self.assertTrue(all(line.startswith("PASS ") for line in results))
+        self.assertIn("status 200 with $9.77", results[1])
+
+    def test_construction_state_fails_when_a_closed_route_returns_200(self):
+        closed = (503, "Under construction.")
+        code, results = triage.check_runtime(
+            fetch=self.fetch(
+                root=closed,
+                pricing=(200, "<html>$9.77</html>"),
+                fixlog=closed,
+            ),
+            print_lines=False,
+        )
+        self.assertEqual(code, 1)
+        text = "\n".join(results)
+        self.assertIn("FAIL https://vacuainterval.com/pricing: status 200 (expected 503 under construction)", text)
+        self.assertTrue(any(line.startswith("PASS https://vacuainterval.com/fix-log") for line in results))
+
     def test_missing_pricing_route_is_classified(self):
         code, results = triage.check_runtime(
             fetch=self.fetch(pricing=(404, "not found")), print_lines=False

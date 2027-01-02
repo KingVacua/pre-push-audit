@@ -17,7 +17,9 @@ API with GET requests only and checks five rules:
    writers in KingVacua/pre-push-audit (`customer-intake.yml`,
    `customer-monthly.yml`, `customer-onboard.yml`, `customer-scan.yml`,
    `customers-watch.yml`, `customer-trial.yml` and `free-owner-run.yml`, which
-   commits the append-only free run record). A push with a branch variable in
+   commits the append-only free run record), and the one site status writer in
+   KingVacua/vacua-site (`payment-links-check.yml`, which commits only the money
+   link status file for the owner dashboard). A push with a branch variable in
    the refspec (`$branch`) is dynamic and is skipped; a bare `git push` or a
    push of `HEAD` targets the default branch.
 5. Every workflow with a `schedule:` trigger also declares
@@ -81,6 +83,11 @@ KNOWN_CUSTOMER_WRITERS = frozenset(
         "free-owner-run.yml",
     }
 )
+KNOWN_STATUS_WRITERS = {
+    ("KingVacua/vacua-site", "payment-links-check.yml"): (
+        "commits only app/data/payment_links_status.json for the owner dashboard"
+    ),
+}
 WORKFLOW_PATH = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
 DEPLOY_OR_RELEASE = re.compile(r"(^|[^a-z])(deploy|deployment|release)([^a-z]|$)")
 AGENTS_PATTERNS = (
@@ -411,6 +418,8 @@ def check_repo(repo, token, api_url=DEFAULT_API, fetch=None):
                 "scheduled workflow has no workflow_dispatch trigger: %s" % path
             )
         if repo == CUSTOMER_WRITER_REPO and filename in KNOWN_CUSTOMER_WRITERS:
+            continue
+        if (repo, filename) in KNOWN_STATUS_WRITERS:
             continue
         jobs = data.get("jobs") if isinstance(data, dict) else None
         if not isinstance(jobs, dict):

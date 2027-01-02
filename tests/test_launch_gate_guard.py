@@ -151,6 +151,36 @@ class LaunchGateP108Test(unittest.TestCase):
         self.assertIn("missing value is not named", findings[0][3])
         self.assertIn("FIXTURE_EXTRA_TOKEN", findings[0][3])
 
+    def test_construction_flag_in_guarded_step_passes_p108(self):
+        workflow = os.path.join(self.root, *WORKFLOW.split("/"))
+        with open(workflow, encoding="utf-8") as handle:
+            text = handle.read()
+        text = text.replace(
+            "          FIXTURE_TOKEN: ${{ secrets.FIXTURE_TOKEN }}\n        run: python3 scripts/fixture_work.py",
+            "          FIXTURE_TOKEN: ${{ secrets.FIXTURE_TOKEN }}\n"
+            "          VACUA_CONSTRUCTION: ${{ vars.VACUA_CONSTRUCTION }}\n"
+            "        run: python3 scripts/fixture_work.py",
+        )
+        with open(workflow, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        self.assertEqual(guard.check_findings(self.root, GATED_REPO), [])
+
+    def test_payment_link_guard_without_gate_passes_p108(self):
+        self.write(
+            "/".join([".github", "workflows", "payment-links-check.yml"]),
+            "name: payment links check\n"
+            "on:\n  schedule:\n    - cron: \"49 18 * * 1\"\n  workflow_dispatch:\n\n"
+            "permissions: {}\n\nconcurrency:\n  group: payment-links-${{ github.ref }}\n  cancel-in-progress: false\n\n"
+            "jobs:\n  check:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n"
+            "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n"
+            "      - name: Check links\n        env:\n"
+            "          VACUA_PAYPAL_LINK: ${{ vars.VACUA_PAYPAL_LINK }}\n"
+            "          VACUA_SQUARE_LINK: ${{ vars.VACUA_SQUARE_LINK }}\n"
+            "        run: python3 scripts/payment_links_check.py\n",
+        )
+        findings = guard.check_findings(self.root, GATED_REPO)
+        self.assertFalse(any("payment-links-check.yml" in item[0] for item in findings), findings)
+
     def test_gate_not_reading_a_needed_value_fails_p108(self):
         path = os.path.join(self.root, *WORKFLOW.split("/"))
         with open(path, encoding="utf-8") as handle:
